@@ -1,0 +1,19 @@
+# Decisions (ADRs)
+
+Architecture Decision Records. One file per decision, numbered sequentially, using
+[`TEMPLATE.md`](TEMPLATE.md).
+
+| ADR | Decision | Status |
+|---|---|---|
+| [0001](0001-v1-platform-support.md) | v1 supports Shopify, WooCommerce, BigCommerce; Adobe Commerce deferred | accepted |
+
+## Rules
+
+- **Append-only.** A decision that turns out to be wrong is never edited or deleted — it is
+  **superseded** by a new ADR that says so, and the old one's status changes to point at its
+  replacement. The record of having been wrong is the value.
+- **A decision isn't real until it's here.** Discussion lives in the planning and spec docs;
+  the choice that got made, and what it cost, lives in an ADR. If you cannot find it here,
+  it was not decided — it was merely discussed.
+- **Write the "makes harder to change later" line honestly.** It is the line future-you will
+  actually need.

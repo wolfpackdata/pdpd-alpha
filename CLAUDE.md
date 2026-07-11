@@ -10,11 +10,33 @@ This repo follows the Wolfpack GitHub SOP (the `github-gitflow` and `create-gith
 skills + the `wolfpackdata/wp-github-sop` repo). Nothing here overrides it — see those
 for branching, commits, PRs, labels, versioning, and releases.
 
+### Repo specifics
+- **Version strings:** none yet (no manifest/package file). When one exists, list every file
+  carrying a version here so a bump PR can't miss one.
+- **Changelog:** root [`CHANGELOG.md`](CHANGELOG.md).
+- **Round reports:** [`build-notes/reports/vX.Y.Z-report.md`](build-notes/reports/) —
+  [`TEMPLATE.md`](build-notes/reports/TEMPLATE.md) is there.
+- **Development timeline:** [`build-notes/development-timeline.md`](build-notes/development-timeline.md).
+  Append-only, at merge time, when a merge earns an entry. Never a source of truth.
+- **Branch protection:** **not enforced.** GitHub rejects branch protection for private repos
+  on this plan (403, "Upgrade to GitHub Pro"). Never-commit-directly to `main`/`develop` holds
+  as a convention here — nothing but discipline stops a direct push. Revisit if the repo goes
+  public or the plan changes.
+
 ## Notion workspace
 Work that touches my Notion team space follows the Wolfpack Notion SOP (the
 `notion-create-project` / `-task` / `-product` / `-client` and `notion-link-task-github`
 skills + the `wolfpackdata/wp-notion-team` repo's `docs/notion-sop/`). Nothing here
 overrides it — the live Notion team space is authoritative for icons, templates, and schema.
+
+### This repo's Notion pages (permanent)
+- **Product:** [pdpd-alpha](https://app.notion.com/p/399c70e5c7b4804c93e1d6eaf3c7685e) — the
+  Wolfpack Product this repo implements. **This mapping does not change.**
+- **Current project:** [pdpd R&D + Specification](https://app.notion.com/p/399c70e5c7b48093b76ed64c0a34a24c)
+  — the project all work is under until the specification is done.
+
+Tasks created for this repo link both. Per the task-status lifecycle, a task I am *working*
+goes to `AI processing` at the start and `AI Done` when finished — and `AI Done` means done.
 
 ## What this repo is
 **pdpd** (to be hosted at **pdpd.ai**) — an e-commerce frontend tool for working a catalog of
@@ -22,5 +44,40 @@ up to millions of **Product Description Pages**: fixing, generating, beautifying
 experimenting with, optimizing, categorizing, A/B testing, measuring, and version
 controlling them.
 
-Alpha-stage: no build/test surface yet. Once one exists, record the build/test commands here
-and stand up the PR CI workflow the SOP expects.
+Alpha-stage: **no build/test surface yet.** Once one exists, record the build/test commands
+here and stand up the PR CI workflow the SOP expects. Until then, PRs state
+`Local verification: N/A — docs only`.
+
+## The documentation workflow
+The repo is currently in **pre-planning**. Documents flow in one direction and nothing skips
+a stage — [`docs/README.md`](docs/README.md) is the map:
+
+```
+Loom recordings → docs/pre-planning/transcripts/  (verbatim, immutable)
+               → docs/pre-planning/summaries/     (categorized; edited with Ry until settled)
+               → docs/planning/ + docs/spec/ + docs/design/
+               → docs/decisions/                  (ADRs — the record of what got chosen)
+```
+
+Two rules that matter more than the rest:
+
+- **Never write a planning, spec, or design document straight from a transcript.** The
+  settled summary is the only sanctioned input — it is the artifact Ry has actually reviewed.
+- **Transcripts are never edited.** Not even typos. Ambiguity gets resolved in the summary,
+  which cites the transcript.
+
+### Planning-phase docs: batched PRs
+Planning documents churn fast through editing rounds, so a PR per file edit is the wrong
+ceremony. Instead: **one issue and branch per chunk of work** (e.g. "summarize transcript
+batch 2"), several commits, one PR into `develop`. Everything else in the SOP is unchanged —
+`docs/` prefix, Conventional Commits, plain `#N` references, `fixed-on-develop` after merge,
+and issues stay open until Ry closes them. **This carve-out covers documentation only.** Once
+code lands, full one-issue-one-PR discipline applies.
+
+## Application-spec requirement — do not drop it
+[`docs/spec/07-test-instance.md`](docs/spec/07-test-instance.md) specs an **isolated-profile
+test instance**: a factory-fresh pdpd that runs beside Ry's production instance without
+touching its data, via a single overridable data directory and an overridable port, set
+**per-process only**. This is required by Ry's application-spec SOP for any app he will both
+use and test, and it is an **architectural** decision — the data-directory seam has to exist
+before the first line of storage code, not be retrofitted after.

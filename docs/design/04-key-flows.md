@@ -1,0 +1,22 @@
+# Key Flows
+
+> **Status:** placeholder — not yet written.
+> **Built from:** the settled pre-planning-summary-docs in [`docs/pre-planning/summaries/`](../pre-planning/summaries/), plus the reference material in [`references/`](references/).
+> **Blocked on:** the first transcripts, summaries, and design references.
+
+## Purpose
+
+The screens, in order, for the journeys that matter. A flow is not done until its failure and empty states are drawn.
+
+## To cover
+
+- [ ] Connect a store (URL or repo) and first ingest
+- [ ] Ask for a change in natural language, review it, apply it
+- [ ] Bulk operation across a large slice of the catalog
+- [ ] Set up an A/B test and read its result
+- [ ] Roll back a change
+- [ ] Failure, empty, and loading states for each of the above
+
+## Open questions
+
+- [ ] _(none recorded yet)_

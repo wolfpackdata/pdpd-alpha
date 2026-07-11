@@ -1,0 +1,20 @@
+# Scope & Non-Goals
+
+> **Status:** placeholder — not yet written.
+> **Built from:** the settled pre-planning-summary-docs in [`docs/pre-planning/summaries/`](../pre-planning/summaries/).
+> **Blocked on:** the first Loom transcripts and their summaries.
+
+## Purpose
+
+The fence around v1. A feature is in scope, deliberately out, or deferred — and each has a stated reason. Non-goals are as load-bearing as goals: they are what stops the roadmap from eating itself.
+
+## To cover
+
+- [ ] In scope for v1
+- [ ] Deliberately out of scope, and why (e.g. Adobe Commerce — see decisions/0001)
+- [ ] Deferred to a later version, with the trigger that would pull it forward
+- [ ] Explicit non-goals — things pdpd will not become
+
+## Open questions
+
+- [ ] _(none recorded yet)_

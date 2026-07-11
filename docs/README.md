@@ -1,0 +1,59 @@
+# pdpd — documentation
+
+How a rough idea becomes a built feature in this repo. Documents flow **downward**; each
+stage is the source material for the next, and nothing skips a stage.
+
+```
+  Loom recordings (Ry, stream of consciousness)
+        │
+        ▼
+  pre-planning/transcripts/     raw transcript text, committed verbatim, never edited
+        │
+        ▼  Claude summarizes into categories
+  pre-planning/summaries/       the "pre-planning-summary-docs"
+        │
+        ▼  Ry edits + discusses with Claude until they are right
+  pre-planning/summaries/       (revised — these become the authoritative input)
+        │
+        ├──────────────┬────────────────┐
+        ▼              ▼                ▼
+  planning/         spec/            design/
+  what & why        how it works     how it looks & feels
+  (PRD, scope,      (functional,     (principles, IA,
+   roadmap,          technical,       design system,
+   pricing, GTM)     data, adapters)  flows)
+        │
+        ▼
+  decisions/        ADRs — the record of choices made along the way
+  research/         standing background research (market, competitors, platforms)
+```
+
+## The folders
+
+| Folder | Holds | Written by |
+|---|---|---|
+| [`pre-planning/transcripts/`](pre-planning/transcripts/) | Raw Loom transcripts, verbatim. **Never edited** — they are the primary source. | Ry (recorded), pasted in |
+| [`pre-planning/summaries/`](pre-planning/summaries/) | Pre-planning-summary-docs: transcripts formatted and broken into categories, then edited through conversation. | Claude, edited by Ry |
+| [`planning/`](planning/) | Product-level docs: what we're building, for whom, in what order, at what price. | Claude, from the summaries |
+| [`spec/`](spec/) | The application specification: functional behavior, architecture, data model, platform adapters. | Claude, from the summaries |
+| [`design/`](design/) | Design specification, plus reference material (example apps, screenshots). | Claude + Ry |
+| [`decisions/`](decisions/) | Architecture Decision Records — one file per decision, append-only. | Whoever makes the call |
+| [`research/`](research/) | Standing background research that informs everything above. | Ry / Claude |
+
+## Rules
+
+- **Transcripts are immutable.** Fix nothing in them — not typos, not garbled words. If a
+  transcript is wrong or unclear, that gets resolved in the *summary*, which cites it.
+- **Every downstream doc traces upward.** A planning or spec document should be able to
+  point at the summary section (and through it, the transcript) that justifies it. Where
+  it can't, it's an assumption — mark it as one.
+- **Nothing here is a decision until it's in `decisions/`.** Discussion and drafts live in
+  the docs; the choice that got made, and why, gets an ADR.
+- **Placeholders are honest.** A stub says it's a stub. Never leave a document looking
+  finished when it isn't.
+
+## Workflow conventions
+
+Planning-phase documents use **batched docs PRs**: one issue and branch per chunk of work
+(e.g. "summarize transcript batch 2"), several commits, one PR into `develop`. See the root
+[`CLAUDE.md`](../CLAUDE.md) for the full repo conventions.

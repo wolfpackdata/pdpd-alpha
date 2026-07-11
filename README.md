@@ -22,8 +22,13 @@ page:
 
 ## Status
 
-Alpha. This repo currently holds background research (`docs/research/`) ahead of the first
-implementation.
+Alpha — **pre-planning**. No code yet. The repo currently holds background research and the
+document tree that the specification will be built in.
+
+Work flows in one direction: Loom recordings → verbatim transcripts → categorized
+pre-planning summaries (edited with Ry until settled) → planning, specification, and design
+documents → ADRs. See **[docs/README.md](docs/README.md)** for the map, and
+[docs/decisions/](docs/decisions/) for what has actually been decided so far.
 
 ## Repository conventions
 

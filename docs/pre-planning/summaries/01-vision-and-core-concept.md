@@ -6,16 +6,22 @@
 | **Recorded** | 2026-07-13 |
 | **Summarized** | 2026-07-13 |
 | **Status** | draft → **under review** → settled |
-| **Editing rounds** | **Round 1 — 2026-07-13** (Ry ruled on 7 of 29 questions; see [§13](#13-open-questions--contradictions)) |
+| **Editing rounds** | **Round 1 — 2026-07-13** (7 rulings) · **Round 2 — 2026-07-13** (the business model, end to end; see [§13](#13-open-questions--contradictions)) |
 
 > **Not settled.** Nothing in [`planning/`](../../planning/), [`spec/`](../../spec/), or
 > [`design/`](../../design/) may be written from this document until its status reads
 > `settled`. [§13](#13-open-questions--contradictions) is the agenda for getting it there.
 >
 > **Round 1 rulings are folded in below** and marked **[RULED — R1]**. Six of the seven
-> blocking questions are answered; the seventh (Q17, the preservation judge) was handed back
+> blocking questions were answered; the seventh (Q17, the preservation judge) was handed back
 > to Claude as a research task, and Q5/Q20 (version-control storage) as a recommendation to
-> bring back. Everything still tagged `[UNCLEAR]` or `[EXPLORING]` remains open.
+> bring back.
+>
+> **Round 2 rulings** are marked **[RULED — R2]** and close the business model: the tier
+> structure and its meter, the free tier's exact boundaries, and — the one with real
+> architectural teeth — **a verified store connection is now mandatory on every tier**, which
+> overrides the transcript at `[15:03]`. Everything still tagged `[UNCLEAR]` or `[EXPLORING]`
+> remains open.
 
 ## Conviction key
 
@@ -152,6 +158,18 @@ it exists; [EXPLORING] how.** `[08:43]`
 This is the technical crux of the product. Everything about pdpd being trustworthy runs through
 this agent. → [Q17](#publishing--safety)
 
+> **[RULED — R2] The judge runs on every tier, including free.** It costs tokens on users who
+> may never pay, and it runs anyway. The reasoning is the same sentence the whole safety
+> architecture exists to prevent: a free user pasting over their own review widget, app block,
+> or affiliate pixel breaks their store just as thoroughly as a paid one, and blames pdpd just
+> as publicly. Handing someone the loaded gun and withholding the safety is not a pricing
+> strategy. `[Q34 — resolved]`
+>
+> In free mode the judge's output is a **warning, not a gate** — pdpd cannot refuse a publish it
+> isn't performing. It tells the user what their current description carries that the new one
+> would drop, *before* they copy. That warning is also the best free-tier advertisement pdpd has:
+> it demonstrates the thing merchants are actually afraid of, on their own store, for nothing.
+
 ### 4.6 Publishing — the hard constraints
 
 Stated with more force than anything else in the recording. **[DECIDED]**, all of it.
@@ -221,6 +239,17 @@ sites; picking one from inside pdpd should be *"a very frictionless option."* Fo
 pdpd with no store connection, they can paste a test-site URL instead. Any friction between the
 preview path and the live path must be **documented well**. **[EXPLORING]** `[15:03]`
 
+> **[RULED — R2] The "no store connection" half of this is superseded.** The transcript's
+> *"users running pdpd with no store connection… can paste a test-site URL instead"* no longer
+> holds: **a verified store connection is mandatory on every tier** (see [§6](#6-data-platforms--integrations)).
+> The reason is one Ry named and no one had raised — **plagiarism**. With no ownership check, a
+> user pastes a *competitor's* PDP URL and pdpd rewrites it for them. There is no low-friction
+> way to prevent that except requiring a login to the store being read.
+>
+> The rest of §4.9 stands: publishing to a **preview/test store you are connected to** remains
+> `[EXPLORING]`, still "maybe, if it's cheap." What died is the anonymous, paste-any-URL entry
+> path — a store connection is the front door, not a convenience. `[Q4 — resolved]`
+
 ### 4.10 Bulk actions — gated on published evidence
 
 The scale play, and the most procedurally specific thing in the recording. **[DECIDED]** `[16:15]`–`[20:23]`
@@ -277,6 +306,30 @@ scope from the beginning because it sets this apart from other tools out there."
 - **Later, at data scale:** with e.g. 10,000 SKUs edited over a year, catalog-wide reports — top
   10 lists, percent changes — *"powerful because they're easy to understand and real-time,
   without needing to do heavy statistics or have massive data models."* **[EXPLORING]** `[22:33]`
+
+> **[RULED — R2] Metrics are in the free tier, deliberately partial.** Reading platform
+> analytics needs a *read* scope, not a write scope, so metrics are free-tier-compatible — and
+> giving away a slice of them is the whole upgrade motion. The free user must **see the tool
+> working** before they will ever ask their boss for a write scope. `[Q32 — resolved]`
+>
+> | | **Free** | **Paid** |
+> |---|---|---|
+> | **KPIs** | Revenue, unit sales, traffic | + **conversion** (where the platform provides it), + the remaining top-5 platform KPIs |
+> | **Windows** | Trailing **30** only | + trailing **90** and **365** |
+> | **SKU coverage** | SKUs **sold in the last 30 days**, plus **every SKU the user has edited** | **Full-catalog tracking** |
+> | **% change vs. pre-edit baseline** | **Yes** — on edited SKUs. This is the point. | Yes, everywhere |
+>
+> The free tier is not a teaser that withholds the punchline: the **pre-edit baseline vs. now
+> comparison is free**, on the pages they actually worked. What's paid is *depth* — longer
+> windows, more KPIs, the whole catalog. A free user can prove pdpd earned money; a paid user
+> can prove it at the scale and confidence a P&L conversation demands.
+>
+> **The full KPI list is a post-build-1 question.** Ry: *"I won't know until I experiment."*
+> Fix the shape now (three KPIs free, conversion + top-5 paid), settle the exact list against a
+> real platform later. The metrics event model must not make that list expensive to change.
+>
+> **Unchanged by tiering:** baselines must start collecting **at first edit**, on every tier,
+> or they are gone forever. A free user's baseline is exactly as irreplaceable as a paid one.
 
 ### 4.12 SEO description generation
 
@@ -337,8 +390,10 @@ and custom sites `[01:36]`; anything that writes to a page beyond its designated
 
 ## 5. User flows
 
-**Flow A — connect.** Sign in → connect Shopify/Woo/BigCommerce (or upload CSS / paste a URL) →
-pdpd ingests styling → pdpd reads the sitemap and learns where PDPs live. `[02:10]`–`[04:13]`
+**Flow A — connect.** Sign in → **connect Shopify/Woo/BigCommerce with a read scope — mandatory,
+every tier, no anonymous path [R2]** → pdpd ingests styling (via the API, or a CSS upload, or a
+URL crawl — these are *style* paths layered on the connection, never a substitute for it) → pdpd
+reads the sitemap and learns where PDPs live. `[02:10]`–`[04:13]`
 
 **Flow B — edit one PDP (the core loop).** Pick a PDP → prompt in natural language → pdpd
 generates option 1 → view before/after side-by-side or in a carousel, rendered in the site's CSS
@@ -346,9 +401,12 @@ generates option 1 → view before/after side-by-side or in a carousel, rendered
 answer *"where should this go?"* → settle on a version → preservation judge compares it to the
 original → approve → **the publish step forks by tier [R1]:**
 
-- **Free / read-only:** pdpd puts the finished description (and SEO text) on the **clipboard**;
-  the user pastes it into their platform's back end. pdpd writes nothing and still records the
-  version. → [Q31](#the-free-read-only-tier--new-questions-from-the-r1-ruling)
+- **Free / read-only:** the judge's findings are shown as a **warning** → pdpd puts the finished
+  description (and SEO text) on the **clipboard**, in the format the *connected platform's*
+  editor actually accepts, with paste instructions to match **[R2]** → the user pastes it into
+  their back end → pdpd **re-reads the public product page** and verifies its own text landed,
+  marking the version `published` on evidence rather than on the user's word **[R2]**. pdpd
+  writes nothing at any point. **One page at a time — no bulk, no CSV, no file export. [R2]**
 - **Paid / connected:** pdpd reads the live page whole, pushes **only the designated field(s)**,
   reads it back, diffs, and files the paper trail.
 
@@ -377,14 +435,31 @@ B and hands the data to an external A/B tool. `[13:19]` `[20:24]`
 - **Written back:** the product description field, or a **user-designated metafield**; an SEO
   field; images into the merchant's media library (implied by *"make sure the images are loading
   into their media library on their site"* `[18:23]`). **Nothing else, ever.**
+- **A verified store connection is mandatory — every tier, no exceptions.** **[RULED — R2]**
+  Free does not mean unauthenticated. Before pdpd will read a PDP, the user must connect the
+  store with a platform read scope, which **proves they have access to the store they are asking
+  us to work on**.
+
+  > **The reason is plagiarism, and it is the argument that settles it.** Ry: *"I don't see how
+  > we could prevent or high-friction site plagiarism without requiring a login to the store."*
+  > With no ownership check, pdpd is a machine for pasting a **competitor's** product URL and
+  > getting a rewritten version back. Nothing else about the product survives that — not the
+  > app-store listing, not the merchant trust story, not the version history (whose account
+  > would a stolen page's history even hang on?).
+  >
+  > **This overrides the transcript at `[15:03]`** (the paste-a-URL, no-connection path) and
+  > demotes the URL-crawl and CSS-upload routes of [§4.1](#41-site--style-ingestion--three-paths)
+  > to what they always really were: **style-ingestion fallbacks layered on a connected store**,
+  > never a way in. `[Q4 — resolved]`
+
 - **Access scope — resolved, and it turned out to be the pricing model.** **[RULED — R1]**
   There are **two tiers of connection, and they are two different products:**
 
   | | **Read-only (forever free)** | **Connected (paid)** |
   |---|---|---|
-  | **Auth** | Read scopes only | A **second, explicit authorization** granting write to the designated field(s) |
-  | **How changes reach the store** | **Copy to clipboard** — the user pastes the new description or SEO text into their platform's back end by hand | pdpd pushes via API |
-  | **What the user gets** | The full editing loop: connect, style ingest, NL editing, before/after render, assets, preservation check, **and version control of what they copied out** | Everything, plus **post-to-site and bulk actions** |
+  | **Auth** | Read scopes only — **but a real, verified store connection [R2]** | A **second, explicit authorization** granting write to the designated field(s) |
+  | **How changes reach the store** | **Copy to clipboard**, one page at a time — the user pastes the new description or SEO text into their platform's back end by hand | pdpd pushes via API |
+  | **What the user gets** | The full editing loop: connect, style ingest, NL editing, before/after render, assets, **the preservation judge [R2]**, and **version control verified by re-reading the public page [R2]** | Everything, plus **post-to-site and bulk actions** |
   | **What pdpd risks** | Nothing. It cannot write. | Everything the hard constraints exist to protect |
 
   This is a very good shape and it does three things at once. It makes the **free tier genuinely
@@ -394,12 +469,45 @@ B and hands the data to an external A/B tool. `[13:19]` `[20:24]`
   puts the **paid line precisely where pdpd takes on risk and cost** — post-to-site and bulk are
   the features that consume tokens and touch live stores. `[Q13, Q28 — partly resolved]`
 
+- **No bulk hand-off in free, in any form.** **[RULED — R2]** All three platforms accept bulk
+  product import by **CSV**, so a "generate 100 descriptions, download a spreadsheet, import it
+  yourself" feature would be *the paid tier, given away* — writing at catalog scale with no write
+  scope and no meter. Free hands over **exactly one description at a time, to the clipboard**. No
+  CSV, no file export, no multi-page output. The paid line is **anything at scale**, whether pdpd
+  pushes it or the user does. `[Q33 — resolved in part]`
+
+- **The clipboard hands over the format the connected platform's editor accepts.** **[RULED — R2]**
+  Shopify's description field has both a rich-text editor and an HTML view, and they behave
+  completely differently; Woo and BigCommerce differ again. pdpd **knows which platform it is
+  connected to** (see the mandatory-connection ruling above — this is a direct dividend of it), so
+  it copies the right thing and shows the matching instruction at the moment of copy. The user is
+  never asked to understand the distinction. `[Q33 — resolved]`
+
+  > Rich text alone would have been *disqualifying*: it cannot carry a `<script>`, an app block,
+  > or a liquid tag — so a rich-text clipboard would **silently undo the preservation judge's
+  > entire job** at the last inch. Whatever we copy must be able to carry everything the judge
+  > just promised to preserve.
+
+- **Free-tier version history hangs on a *verified* publish, not a claim.** **[RULED — R2]** After
+  an export, pdpd **re-reads the public product page** and looks for its own text. Found → the
+  version is marked `published`, with a real timestamp. Not found → it stays `exported`. This
+  needs no write scope and no special read scope (it is a public page), and it is the only option
+  that yields **truth**: a self-reported *"yes, I pasted it"* would poison every metrics baseline
+  built on top of it, and the pre-edit-vs-now comparison is precisely what the free tier exists to
+  show. `[Q31 — resolved]`
+  >
+  > **Worth designing for now, cheap now and expensive later:** the case where the public page
+  > changed but **does not match** what we exported — the user edited further, or their theme
+  > mangled the paste. That is a first-class event (*"your live page doesn't match the version you
+  > exported"*), not an error, and catching it is what stops a mangled paste from looking like
+  > **our** bug on a store we never touched.
+
 - **Consequence for the architecture:** the write path is not a config flag bolted onto the read
   path. **Read-only must be a first-class, fully-supported mode**, not a degraded one — which
   means the publish step is a *plug-in destination* (clipboard | live store | preview store), and
-  version control must work with **no store write access at all** (see [Q19/Q20](#version-control--ab):
-  in free mode there is no "published version" event to hang history on — history has to hang on
-  *"the version the user exported"*).
+  version control must work with **no store write access at all**. In free mode there is no
+  "published version" event to hang history on, so history hangs on **exported → verified-live**,
+  which the public-page re-read supplies (see [Q19/Q20](#version-control--ab)).
 
 ## 7. AI behavior & guardrails
 
@@ -471,28 +579,132 @@ primary thing is building the PDPD application."* `[00:00]`
 
 ## 10. Business model
 
-**Not in the recording — established in editing round 1.** **[RULED — R1]**
+**Not in the recording — established across editing rounds 1 and 2.** R1 set *where the paid
+line sits* (write access). **R2 set how it meters, and closed the tier structure end to end.**
+**[RULED — R1, R2]**
 
-**A forever-free read-only tier, and a paid tier defined by write access.**
+### 10.1 The line
 
-- **Free, forever, read-only.** The user connects (or uploads CSS / pastes a URL), edits PDPs in
-  the sandbox with the full natural-language loop, sees before/after in their own styling, and
-  then **copies the finished description or SEO text to the clipboard** and pastes it into their
-  platform's back end themselves. No write scope is requested. Version control still works on
-  this path.
-- **Paid.** **Post-to-site** and **bulk actions** — the two capabilities that require write
-  authorization, touch live stores, and burn tokens at scale. Gated behind a further auth step.
+**A forever-free read-only tier, and paid tiers defined by write access.** The free tier costs
+pdpd inference but takes on **zero risk to a merchant's store**; the paid tier begins at
+precisely the point where pdpd's costs and liabilities begin. It lets a skeptical front-line user
+prove the tool's value *before* their boss is ever asked to grant a write scope — and it generates
+the thing pdpd needs most in year one: **evidence that the edits are good**, produced by people who
+never had to trust us with write access.
 
-**Why this is the right line** (and worth defending against future pressure to move it): the
-free tier costs pdpd inference but takes on **zero risk to a merchant's store**, and it lets a
-skeptical front-line user prove the tool's value *before* their boss is ever asked to grant a
-write scope. The paid tier begins at precisely the point where pdpd's costs and liabilities
-begin. Free-tier users also generate the thing pdpd needs most in year one: **evidence that the
-edits are good**, produced by people who never had to trust us with write access.
+**This line is worth defending against future pressure to move it.**
 
-**Still open** — the *shape* of the paid tier (per seat / per store / per edited SKU / per bulk
-run / platform-app-store subscription), and how it prices against token cost `[19:58]`. Bulk is
-where cost scales, which argues for at least a usage component. → [Q28](#business-model-1)
+### 10.2 Free — forever
+
+**[RULED — R2]**
+
+| | |
+|---|---|
+| **Store connection** | **Required** (read scope). No anonymous mode — see [§6](#6-data-platforms--integrations). |
+| **Seats** | **Up to 5**, on **1 store** |
+| **Edits** | **Truly unlimited.** No monthly quota, no rate limit. |
+| **Hand-off** | **Clipboard, one page at a time.** No bulk. No CSV. No file export. |
+| **Preservation judge** | **Yes** — every edit, every tier |
+| **Version history** | **Yes**, verified by re-reading the public page |
+| **Metrics** | Revenue / units / traffic · trailing 30 · recently-sold + edited SKUs · **% change vs. pre-edit baseline** |
+
+Free is **five seats, not one** — deliberately mirroring tier 1's seat count, so that the free and
+paid products differ by **exactly one thing: the ability to touch your store.** That is the
+cleanest sentence we can possibly put in front of a nervous merchant or an app-store reviewer, and
+it is worth the extra inference to be able to say it.
+
+Free is **unlimited**, and that is a real cost with no revenue against it. It is accepted on
+purpose: a metered free tier would tell a front-line editor *"you have used up your creativity this
+month,"* which is the precise opposite of the product's thesis `[01:03]`. The bound on free is
+**seats and store count**, not effort.
+
+### 10.3 Paid — three tiers, month-to-month
+
+**[RULED — R2]** All three unlock write access (behind a second, explicit authorization),
+**post-to-site**, and **bulk actions**. **No annual option** — every tier is month-to-month.
+
+| | **Seats** (per store) | **Bulk** | **Credits** |
+|---|---|---|---|
+| **Tier 1** | up to **5** | **$0.01** / PDP published | pre-buy at **25% off** |
+| **Tier 2** | up to **20** | **$0.01** / PDP published | pre-buy at **25% off** |
+| **Tier 3** | **unlimited** | **$0.005** / PDP published | **monthly allotment included**, plus pre-buy at 25% off |
+
+*(Subscription figures are not yet set. The **structure** is what R2 ruled; the numbers are for
+[`planning/05-pricing-and-packaging.md`](../../planning/05-pricing-and-packaging.md).)*
+
+### 10.4 The meter — one PDP successfully published
+
+**[RULED — R2]** The unit is **a product page pdpd actually wrote to a live store in a bulk run.**
+Nothing else ticks: not the pre-flight read, not a page the batch **flagged and skipped** into the
+review bucket, not the end-of-run spot-check. A 100-listing run that buckets 12 bills **88¢**.
+
+The invoice line reads *"88 PDPs published"* — a merchant can predict it, verify it against their
+own store, and never has to ask what counts as one. **That is the whole requirement.** The
+competitive research is unambiguous that Salesforce's `$2/conversation` died precisely because
+nobody could answer that question (see
+[`research/pdp-nl-editor-competitive-research.md`](../../research/pdp-nl-editor-competitive-research.md) §10),
+and *"per-PDP-published"* is the most legible unit the product can offer.
+
+> **The exposure this creates, stated plainly so the pricing doc doesn't discover it later:** we
+> pay tokens to read, judge, and skip every bucketed page, and **bill nothing for them**. A batch
+> we mostly refuse to touch is cheap for the merchant and expensive for us.
+>
+> This is the **correct** incentive — it pays us to pre-flight accurately, and it means the safety
+> machinery can never be accused of padding a bill. But it needs a floor if a user repeatedly
+> bulk-runs a catalog we keep declining to touch. Flag for
+> [`planning/05-pricing-and-packaging.md`](../../planning/05-pricing-and-packaging.md).
+
+### 10.5 The ladder — free → trial → paid
+
+**[RULED — R2]** This is the shape of the whole funnel, and it is unusually good.
+
+1. **Every account starts free.** No write authorization is requested at signup. **Onboarding
+   actively recommends staying on free** to get acquainted with the tool.
+2. **The user pulls the trial themselves, whenever they want** — a **30-day tier-3 trial**, from
+   any free account that hasn't used it. **The offer never expires.** It is not a countdown that
+   starts the moment they sign up; it is a lever sitting there for whenever they are ready.
+3. **The trial waives the subscription, not the meter.** Tier-3 features are free for 30 days —
+   write access, unlimited seats, post-to-site, the full data-science view — but **bulk actions
+   still bill at $0.005 per PDP published.**
+4. **No card to start the trial. A card is required to run bulk.** The payment wall appears at
+   the moment they click *run bulk*, with the cost **estimated before they commit**
+   (*"4,312 PDPs × $0.005 = $21.56"*). Single-page publishing during the trial is free and
+   uncarded — **the trust-building act is never behind a payment form.**
+5. **Downgrade keeps everything** (see [§10.6](#106-downgrade)).
+6. **The trial is re-offerable.** A user who downgrades to free can take tier 3 again, free,
+   **after 6 months**.
+
+> **Why this is right, and why it should survive contact with a growth consultant:** nobody is
+> ever asked to grant write access to their store before they have watched pdpd work on it. The
+> two scary asks — *let us write to your store* and *give us your card* — are **separated**, and
+> each lands at the moment its value is most obvious. And "free" is never a lesser thing a user
+> got stuck with when a clock ran out; it is where they chose to start.
+
+### 10.6 Downgrade
+
+**[RULED — R2]** A user who trials tier 3, bulk-edits 5,000 PDPs, and drops to free on day 31
+**keeps all of it**: every published version, every pristine original, every paper trail, and the
+metrics on all 5,000 SKUs. The free metrics view simply now applies to a much larger set of edited
+SKUs.
+
+**They lose the abilities, not the record.** Write access and bulk are revoked; the store stays
+connected on its read scope; the editing loop keeps working; new edits go to the clipboard.
+
+> This is not generosity, it is the strongest upgrade argument the product can build: **every day
+> a downgraded user does not pay, the evidence that they should gets stronger** — their ROI charts
+> keep accruing on 5,000 pages pdpd edited, in a tool that will no longer publish for them.
+
+### 10.7 Still open
+
+- **The subscription prices themselves.** R2 ruled the structure; the numbers are for the pricing
+  doc.
+- **The exact paid KPI list** — a **post-build-1 question**, by Ry's explicit call: *"I won't know
+  until I experiment."* The *shape* is fixed (see [§4.11](#411-metrics--roi--in-scope-from-day-one)):
+  three KPIs free, conversion + the full top-5 paid, plus the longer windows and full-catalog
+  tracking. The metrics **event model must not make that list expensive to change.**
+- **A floor for the skipped-page exposure** in [§10.4](#104-the-meter--one-pdp-successfully-published).
+- **Agencies / multi-store.** Tiers are priced **per store**, which answers this by default rather
+  than by design. Still worth a deliberate look → [Q3](#users--personas-1).
 
 ## 11. Competitive positioning
 
@@ -503,21 +715,22 @@ and should be reconciled against this summary rather than restated here. → [Q2
 
 ## 12. Scope calls
 
-**Updated with round-1 rulings.**
+**Updated with round-1 and round-2 rulings.**
 
 | In v1 | Deliberately out (permanent) | v2 / later |
 |---|---|---|
 | Shopify, WooCommerce, BigCommerce `[01:36]` | **Creating any page on a merchant's site** `[09:21]` | **All A/B** — engine, version marking, and data hand-off alike **[R1]** |
-| Style ingestion: URL, upload, platform API `[02:10]` | **Writing outside the designated field(s)** `[10:01]` | Catalog-wide reporting, top-10 lists, the data-science layer `[22:33]` — needs a year of data to say anything true |
+| Style ingestion: URL, upload, platform API `[02:10]` — **all layered on a required store connection [R2]** | **Writing outside the designated field(s)** `[10:01]` | Catalog-wide reporting, top-10 lists, the data-science layer `[22:33]` — needs a year of data to say anything true |
 | Single-PDP NL editing in a sandbox `[04:45]` | **Modifying theme or CSS assets** — *"just like a front-end employee couldn't"* **[R1]** | Magento / Adobe Commerce, custom sites `[01:36]` (see [ADR 0001](../../decisions/0001-v1-platform-support.md)) |
-| Before/after render in the site's CSS `[06:35]` | Being the system of record for revenue data `[23:24]` | |
-| Asset upload + placement `[07:40]` | | |
-| Preservation judge `[08:43]` | | **Maybe, if cheap:** preview / test-store publishing `[15:03]` — still `[EXPLORING]`, nothing depends on it |
+| Before/after render in the site's CSS `[06:35]` | Being the system of record for revenue data `[23:24]` | **The exact paid KPI list** — post-build-1, by Ry's call: *"I won't know until I experiment"* **[R2]** |
+| Asset upload + placement `[07:40]` | **Any anonymous / no-store-connection mode** — the plagiarism gate **[R2]** | |
+| Preservation judge `[08:43]` — **on every tier, free included [R2]** | **Bulk hand-off in free, in any form** — no CSV, no file export **[R2]** | **Maybe, if cheap:** preview / test-store publishing `[15:03]` — still `[EXPLORING]`, nothing depends on it |
 | Field-scoped publish w/ pre+post read, diff, revert `[12:13]` | | |
-| Version control `[12:37]` — **works in the free tier too** **[R1]** | | |
-| Metrics & ROI, *"in scope from the beginning"* `[20:24]` | | |
-| **Bulk actions w/ evidence gate `[16:15]` — in v1** **[R1]** | | |
-| **Free read-only tier w/ copy-to-clipboard** **[R1]** | | |
+| Version control `[12:37]` — **works in the free tier too** **[R1]**, **verified by public-page re-read [R2]** | | |
+| Metrics & ROI, *"in scope from the beginning"* `[20:24]` — **partial in free, deep in paid [R2]** | | |
+| **Bulk actions w/ evidence gate `[16:15]` — in v1** **[R1]**, metered per **PDP published** **[R2]** | | |
+| **Free read-only tier w/ copy-to-clipboard** **[R1]** — 5 seats, 1 store, unlimited edits **[R2]** | | |
+| **Three paid tiers + a user-pulled 30-day tier-3 trial** **[R2]** | | |
 | SEO field generation `[10:44]` | | |
 
 ## 13. Open questions & contradictions
@@ -538,6 +751,21 @@ the rest can be answered as we go.
 | **Q17** | **Handed back to Claude as research** — *"think like a customer who is afraid of breaking 3rd party code on their PDP."* In flight; lands in [`../../research/`](../../research/). |
 | **Q5, Q20** | **Handed back to Claude as a recommendation** — *"Is a repo per store a crazy idea? I don't have the experience to answer this."* Answer coming with a written options comparison, then an ADR. |
 
+### Round 2 — 2026-07-13 — the business model, closed
+
+| Q | Ruling |
+|---|---|
+| **Q28** | **The paid tier's shape.** Three tiers, month-to-month, no annual: **T1** 5 seats / $0.01 per PDP · **T2** 20 seats / $0.01 · **T3** unlimited seats / **$0.005** + an included monthly credit allotment. Any paid tier pre-buys credits at **25% off**. See [§10](#10-business-model). |
+| **Q28 (meter)** | **The unit is one PDP successfully published.** Pre-flight reads, flagged/skipped pages, and spot-checks do not bill. |
+| **new** | **The trial is a lever, not a countdown.** Every account starts free; the user pulls a **30-day tier-3 trial** whenever they like, offer never expires, **no card to start**. It waives the *subscription only* — bulk still bills — so **the card is asked for at the moment they run bulk**, with the cost estimated first. Re-offerable free after 6 months. |
+| **new** | **Downgrade keeps everything** — versions, originals, paper trails, metrics. They lose the abilities, not the record. |
+| **Q4** | **No anonymous mode. A verified store connection is mandatory on every tier** — *"I don't see how we could prevent or high-friction site plagiarism without requiring a login to the store."* **Overrides the transcript at `[15:03]`.** |
+| **Q31** | **Free-tier history is verified, not claimed** — pdpd **re-reads the public product page** and confirms its own text landed. |
+| **Q32** | **Metrics are free, deliberately partial** — revenue/units/traffic, trailing 30, recently-sold + edited SKUs, **with the % change vs. pre-edit baseline**. Paid adds trailing **90/365**, **conversion**, and **full-catalog** tracking. |
+| **Q33** | **The clipboard carries what the connected platform's editor accepts**, detected automatically, with matching paste instructions. **And free gets no bulk hand-off of any kind** — no CSV, no file export. |
+| **Q34** | **The preservation judge runs on every tier, free included.** A free user breaks their store just as thoroughly, and blames us just as publicly. |
+| **deferred** | **The exact paid KPI list** is a **post-build-1** question — *"I won't know until I experiment."* Shape fixed, list open. |
+
 ### Scope & sequencing
 
 - ~~**Q1.** Does the primary/secondary split hold?~~ **[RESOLVED — R1]** Yes, as a dependency
@@ -545,10 +773,10 @@ the rest can be answered as we go.
 - ~~**Q2.** Is bulk in the first shippable version?~~ **[RESOLVED — R1]** **Yes, v1.**
 - **Q3.** Who is the design target — a solo founder-operator, a 3-person content team, or an
   agency running several stores? It changes the whole permissions model.
-- **Q4.** Is there a "no store connected" mode — pdpd as a pure web tool where a user pastes CSS
-  and a URL and never links a platform? You describe one at `[15:03]`. The free read-only tier
-  makes this more likely to be real; is it a supported mode, or does free still require a
-  read-scope connection?
+- ~~**Q4.** Is there a "no store connected" mode?~~ **[RESOLVED — R2]** **No.** A verified store
+  connection is **mandatory on every tier** — the plagiarism gate. This **overrides `[15:03]`**;
+  URL-crawl and CSS-upload survive only as *style* paths on top of a connection. See
+  [§4.9](#49-preview--sandbox-site-publishing) and [§6](#6-data-platforms--integrations).
 - **Q5.** Are we editing anything besides the description body — title, bullets, images, SEO
   fields — or is the description field the whole beachhead?
 
@@ -575,24 +803,31 @@ the rest can be answered as we go.
 - **Q12.** Is the **asset library** account-wide and persistent (implied by *"store it for
   later"* `[07:40]`), or scoped to one PDP's session?
 
-### The free (read-only) tier — new questions from the R1 ruling
+### The free (read-only) tier — closed in R2
 
-- **Q31.** In free mode pdpd can't see whether the user actually pasted the description in. So
-  what does version history record — *"exported"*? Does the user confirm *"yes, I pasted it"*?
-  Or does pdpd re-read the public page and check? **The last option is the good one** (it's the
-  only one that yields truth, it needs no write scope, and it makes the free tier's history
-  trustworthy) — but it needs your ruling. **(blocking for the data model)**
-- **Q32.** Does the free tier get **metrics**? Reading platform analytics needs a read scope, not
-  a write scope — so it's *technically* free-tier-compatible. But ROI reporting may be the single
-  most persuasive reason to upgrade, and giving it away weakens the paid case. Free, paid, or
-  free-but-limited to the SKUs the user edited?
-- **Q33.** Does copy-to-clipboard hand over **HTML** or rendered rich text? Pasting HTML into
-  Shopify's rich-text editor vs. its HTML view produces very different results, and a merchant
-  pasting into the wrong one gets a mangled page — which looks like *our* bug even though we
-  never touched their store.
-- **Q34.** Does the free tier still run the **preservation judge**? It should — it's the thing
-  that tells a free user *"careful, your review widget is in that description"* before they paste
-  over it. It costs us tokens and earns us trust. Confirm?
+- ~~**Q31.** What does free-mode version history record, when pdpd can't see whether the user
+  pasted?~~ **[RESOLVED — R2]** pdpd **re-reads the public product page** and verifies its own
+  text landed. Truth, not a self-report — and it gives the free tier's ROI baseline a real `t₀`.
+- ~~**Q32.** Does the free tier get metrics?~~ **[RESOLVED — R2]** **Yes, deliberately partial.**
+  Revenue / units / traffic, trailing 30, recently-sold + edited SKUs, **including the % change
+  vs. pre-edit baseline**. Paid adds trailing 90/365, conversion, and full-catalog tracking.
+- ~~**Q33.** HTML or rich text on the clipboard?~~ **[RESOLVED — R2]** **Whatever the connected
+  platform's editor accepts** — detected, not asked. Rich text alone would have been
+  disqualifying: it cannot carry a script, app block, or liquid tag, and would silently undo the
+  preservation judge at the last inch. **Also: no bulk hand-off in free at all** — no CSV, no
+  file export.
+- ~~**Q34.** Does free run the preservation judge?~~ **[RESOLVED — R2]** **Yes — every tier.** In
+  free it warns rather than gates, since there is no publish to block.
+
+**Still open on the free tier:**
+
+- **Q35.** The public-page re-read can find that the page changed but **doesn't match** what we
+  exported (they edited further; the theme mangled the paste). Ruled as a first-class event, not
+  an error — but **what does pdpd do with it?** Surface it, and offer what? *(Cheap to design now;
+  expensive to retrofit into the version model later.)*
+- **Q36.** How long does pdpd keep polling a public page for an export that never appears, before
+  the version simply stays `exported` forever? A free user who copies and walks away should not
+  cost us a poll a day for a year.
 
 ### Publishing & safety
 
@@ -651,11 +886,14 @@ the rest can be answered as we go.
 
 ### Business model
 
-- **Q28.** The paid tier's **shape** — per seat, per store, per edited SKU, per bulk run, or a
-  platform-app-store subscription? Not a number; just the shape. R1 settled *where* the paid line
-  sits (write access) but not *how it meters*. Bulk is where token cost scales `[19:58]`, which
-  argues for at least a usage component. **(blocking for `planning/05-pricing-and-packaging.md`,
-  and only that)**
+- ~~**Q28.** The paid tier's **shape**?~~ **[RESOLVED — R2]** **Flat per store, seat-banded, plus
+  a usage meter on bulk.** Three tiers; the unit is **one PDP successfully published**. Full
+  structure in [§10](#10-business-model). *(The **numbers** are now
+  [`planning/05-pricing-and-packaging.md`](../../planning/05-pricing-and-packaging.md)'s job, not
+  this document's.)*
+- **Q37.** **A floor for the skipped-page exposure.** We eat the tokens for every page a bulk run
+  pre-flights and then refuses to touch, and bill nothing. Right incentive, real cost — what
+  stops a user re-running a catalog we keep declining? → [§10.4](#104-the-meter--one-pdp-successfully-published)
 - **Q29.** Should I reconcile this summary against the existing
   [competitive research](../../research/pdp-nl-editor-competitive-research.md) and report where
   the vision and the market map disagree? *(The free-read-only/paid-write split is a positioning

@@ -36,7 +36,7 @@ doing that.** Instead Ry launches **three of his own e-commerce sites, one per p
 | Platform | Site name | URL | Business |
 |---|---|---|---|
 | **Shopify** | Pack That Bowl | [packthatbowl.food](https://packthatbowl.food) | _(TBD — see open questions)_ |
-| **BigCommerce** | Wolfpack AI Coaching | [www.wolfstrategyllc.com/aicoaching/](https://www.wolfstrategyllc.com/aicoaching/) | AI coaching, sold under Wolf Strategy LLC |
+| **BigCommerce** | Wolfpack AI Coaching | [www.wolfstrategyllc.com/aicoaching/](https://www.wolfstrategyllc.com/aicoaching/) — _subdomain proposed instead; see [recommendations](#recommendations--proposed-not-accepted)_ | AI coaching, sold under Wolf Strategy LLC |
 | **WooCommerce** | Music Life Store | [www.ryanmusiclife.com/store/](https://www.ryanmusiclife.com/store/) | _(TBD — see open questions)_ |
 
 All three are intended to be **real, live, transacting storefronts** — actual businesses taking
@@ -62,6 +62,54 @@ ambiguity about which store an adapter bug reproduces on.
 Taken together they should cover the three catalog realities pdpd claims to handle: **variant-heavy
 physical**, **service/digital**, and **mixed**. Where a needed test case doesn't exist in any of
 them, the answer is to **build it into the right site**, not to fake it in a fixture file.
+
+## Recommendations — proposed, not accepted
+
+> **Status: proposed (Claude, 2026-07-13). Not decisions.** Raised while checking the reasoning
+> behind putting Wolfpack AI Coaching on BigCommerce. Neither is settled until Ry confirms;
+> recommendation 1 likely deserves an [ADR](../decisions/).
+
+**On why AI Coaching sits on BigCommerce at all.** The original rationale was "BigCommerce excels
+at B2B, and AI enablement sells to businesses." That rationale **does not hold**, for two reasons:
+BigCommerce's celebrated B2B feature set is **B2B Edition, which is Enterprise-plan only**
+(~$1,500/mo base, custom-quoted — Shopify's equivalent, Plus B2B, is ~$2,300/mo); and those
+features model **wholesale procurement** — reordering physical SKUs on net terms against a
+negotiated price list, with an approval chain — not a consultative, high-ticket service sale.
+"B2B" in vendor language means wholesale, not "my customers are businesses."
+
+The assignment still stands, on a **different** rationale: [ADR 0001](../decisions/0001-v1-platform-support.md)
+commits pdpd to a BigCommerce adapter, so *one* of the three businesses has to be the BigCommerce
+store regardless — and AI Coaching is the only one of the three that would ever exercise anything
+BigCommerce-specific (customer groups and price lists, which *are* on standard plans, for tiered or
+negotiated pricing). The other two are pure DTC and would use nothing BigCommerce has that the
+other platforms don't.
+
+### 1. Serve the BigCommerce site from a **subdomain**, not a subpath
+
+Move Wolfpack AI Coaching from `wolfstrategyllc.com/aicoaching/` to something like
+**`aicoaching.wolfstrategyllc.com`**.
+
+A BigCommerce storefront at a **subpath of an existing site is not a normal BigCommerce build** —
+BigCommerce serves from its own domain, so a subpath means a headless build or a reverse proxy,
+and both materially change how pdpd reads and writes those PDPs. A **subdomain** BigCommerce points
+at natively with a CNAME. Same brand adjacency, none of the architecture.
+
+This is the largest technical risk in the current test-site plan and it costs nothing to eliminate.
+It is the answer to the open question below — if Ry accepts it, that question closes.
+
+### 2. Build the BigCommerce catalog **deep on purpose**
+
+Whichever business sits on BigCommerce becomes the **only fixture that adapter is ever developed
+against** — and a coaching store is the thinnest catalog and lowest-traffic site of the three.
+A handful of packages, high ticket, few conversions. Left as-is, the BigCommerce adapter gets
+validated against a store that cannot exercise **bulk PDP generation, variant-aware copy,
+catalog-scale ingestion, or A/B measurement** (a dozen high-ticket conversions will never reach
+statistical significance). The least-familiar adapter would get the weakest fixture — backwards.
+
+The fix is the "features on demand" principle above, applied deliberately: **productize the
+offering into a real catalog** — packages × tiers × industry verticals × seat counts × delivery
+formats (workshop, async, retainer) × digital assets (prompt libraries, templates, courses). That
+is a few hundred SKUs with genuine variant structure, and it is better business anyway.
 
 ## Rules of engagement — these are live businesses
 
@@ -119,6 +167,9 @@ platform sandbox store** — not the production instance pointed at a live site.
       a headless build, an embedded/WordPress integration, or a reverse proxy — each with very
       different implications for how pdpd reads and writes those PDPs. **This needs an answer
       before the BigCommerce adapter is designed**, and it may deserve an ADR.
+      → **An answer is proposed** — move to a subdomain; see
+      [Recommendation 1](#1-serve-the-bigcommerce-site-from-a-subdomain-not-a-subpath).
+      Awaiting Ry.
 - [ ] **Same question, smaller stakes, for `ryanmusiclife.com/store/`** — WordPress in a
       subdirectory, or a WooCommerce shop-page path on the root install?
 - [ ] **Build order and timeline.** Which site launches first? Shopify is the natural first

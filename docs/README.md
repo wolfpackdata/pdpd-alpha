@@ -26,6 +26,7 @@ stage is the source material for the next, and nothing skips a stage.
         ▼
   decisions/        ADRs — the record of choices made along the way
   research/         standing background research (market, competitors, platforms)
+  test-sites/       the three storefronts we build and test pdpd against
 ```
 
 ## The folders
@@ -39,6 +40,7 @@ stage is the source material for the next, and nothing skips a stage.
 | [`design/`](design/) | Design specification, plus reference material (example apps, screenshots). | Claude + Ry |
 | [`decisions/`](decisions/) | Architecture Decision Records — one file per decision, append-only. | Whoever makes the call |
 | [`research/`](research/) | Standing background research that informs everything above. | Ry / Claude |
+| [`test-sites/`](test-sites/) | The three storefronts we run — one per supported platform — to build and test pdpd against. Standing reference, plus a build plan per site. | Ry / Claude |
 
 ## Rules
 

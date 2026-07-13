@@ -56,6 +56,7 @@ stage is the source material for the next, and nothing skips a stage.
 
 ## Workflow conventions
 
-Planning-phase documents use **batched docs PRs**: one issue and branch per chunk of work
-(e.g. "summarize transcript batch 2"), several commits, one PR into `develop`. See the root
-[`CLAUDE.md`](../CLAUDE.md) for the full repo conventions.
+Until code lands, **all documentation work happens on one standing branch,
+`docs/planning-workstream`** — no issue per chunk, commits as work happens, and a single PR
+into `develop` when Ry calls a stopping point. See the root [`CLAUDE.md`](../CLAUDE.md) for the
+full repo conventions.

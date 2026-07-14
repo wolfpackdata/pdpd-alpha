@@ -10,6 +10,7 @@
 | **Sources** | [summary 01 §10](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#10-business-model) — the tier structure, the meter, the trial, the downgrade rules |
 | **Updated** | 2026-07-13 — **round-3 rulings**: placeholder prices ($10/$25/$150), the trial is **once per account**, and **spend caps are deliberately not modeled** ([§10](#10-round-3-rulings--2026-07-13)) |
 | **Updated** | 2026-07-14 — **round-4 rulings**: **volume credit bundles and a monthly usage rebate** paid in credits, and **the judge's cost splits in two** — a token-free tier-1 pass and a model call only on escalation ([§11](#11-round-4-rulings--2026-07-14)) |
+| **Updated** | 2026-07-14 — **round-5 rulings**: **credits never expire** (breakage is 0 by ruling), and **breaking the model is now a feature** — a [stress-scenario library](#38-the-stress-scenario-library--breaking-the-model-is-a-feature) that runs as regression tests ([§12](#12-round-5-rulings--2026-07-14)) |
 
 > **This is not a financial document.** It does not do accounting, cash, working capital, deferred
 > revenue, taxes, or a balance sheet. It is a **directional simulator** whose job is to let Ry move
@@ -208,9 +209,11 @@ billable_cash[m]     = billable_volume[m] − credits_redeemed[m]
   the rebate, and we pay AI again to produce the PDP the rebate *pays for* — and bill for only the
   first. The rebate's true cost is therefore **rebate % × (rate + cost_per_pdp)**, not rebate % × rate.
   **This is the line that will decide whether 75% is survivable**, and it must be its own row.
-- **Breakage is real revenue.** Unredeemed credits are a rebate we never pay. A `breakage_rate` knob
-  (default **0**, deliberately — assuming breakage is how you talk yourself into a bad rebate) makes
-  the assumption visible instead of accidental.
+- **Breakage is ~zero, and that is a ruling, not an assumption. [RULED — R5]** **Credits never
+  expire.** An unredeemed credit is a liability that never ages off the books — it evaporates only
+  when an account does. So `breakage_rate` **stays 0 by default and should be hard to move**: any
+  positive value is the modeler assuming customers forget to spend money we owe them, which is how
+  you talk yourself into a rebate schedule you can't afford.
 - **The rebate is a step function, so it creates a cliff.** A store at 999,999 credits gets 25%; at
   1,000,001 it gets 75%. Model it as a **step, not a slope**, because that's what was ruled — and then
   look at the chart, because the cliff is the argument for making it a slope.
@@ -221,10 +224,12 @@ billable_cash[m]     = billable_volume[m] − credits_redeemed[m]
 > tenth of a cent, the largest catalogs in the business are gross-margin negative** — the precise
 > opposite of the ruling's intent, which was to *reward* them.
 >
-> **The rates are Ry's placeholders and are entered as written.** The simulator exists to find exactly
-> this kind of thing, and the first scenario it should run is a **whale scenario**: one 1M-credit store,
-> and does it make money? If 75% was meant to be 35%, this is where that gets discovered — cheaply, in
-> a spreadsheet, rather than expensively, in a contract.
+> **The 75% tier is a deliberate stress test. [R5]** Ry set it *to break the model on purpose* —
+> *"I'm a seasoned, paranoid, worst-case modeler and I need to break everything in the model so I know
+> it's good."* **That is a requirement, not an aside**, and it is why this plan grows
+> [§3.8](#38-the-stress-scenario-library--breaking-the-model-is-a-feature): the 75% rebate stays in the
+> repo as a **named adversarial scenario**, not as a proposed price, and the tool's job is to fail
+> loudly and legibly when fed it.
 
 **Spend caps are deliberately NOT modeled. [RULED — R3]**
 
@@ -338,6 +343,36 @@ software seats, and everything a high-level model shouldn't enumerate.
 `Gross profit − payroll − S&M − G&A = **EBITDA**` — and the model **stops there**. No taxes, no
 depreciation, no cash.
 
+### 3.8 The stress-scenario library — breaking the model is a feature
+
+**[RULED — R5]** Ry set the 75% rebate tier *specifically to break the model*. That is not a quirk to
+work around — it is **the correct way to use a tool like this**, and it should be a first-class
+capability rather than something he has to do by hand each time.
+
+**So the repo ships a library of adversarial scenario JSONs, and they are as much a deliverable as the
+engine.** A model is only trustworthy at the edges you have actually visited.
+
+| Scenario | What it is designed to break |
+|---|---|
+| `whale-75-rebate.json` | **Ry's original.** One 1M-credit store at the 75% rebate tier. Does the biggest customer in the business make money? *Expected: no — and the tool must say so unmistakably.* |
+| `judge-escalates-always.json` | `escalation_rate = 1.0` — the heuristics-first judge fails and every page takes a model call. Q37's exposure, fully restored. |
+| `free-tier-runaway.json` | Enormous free base, near-zero conversion. The free tier as pure cost. |
+| `all-prebuy.json` | `prebuy_share = 1.0` at the deepest bundle discount — every PDP billed at the floor. |
+| `t3-allotment-eats-everything.json` | An allotment sized so generously that T3 metered revenue ≈ 0 while AI cost runs at full volume. |
+| `high-churn.json` | Churn that outruns acquisition — does the storage line (which never decreases) become the whole P&L? |
+| `all-of-it.json` | Every adversarial knob at once. The floor of the business. |
+
+**Two engine requirements fall out of this, and they are the point of the section:**
+
+1. **The model must not silently produce nonsense.** Negative gross margin, a rebate liability
+   exceeding cumulative revenue, or an effective per-PDP price below `cost_per_bulk_pdp` are not
+   errors — they are **findings**, and the output must **flag them in red and name them**, not bury
+   them in a chart. A simulator that fails quietly is worse than no simulator.
+2. **Every stress scenario is a regression test.** They live in git, they run headless, and if a
+   change to the engine makes `whale-75-rebate` suddenly look *profitable*, that is a **bug in the
+   engine**, and the test suite should say so. **This is how a paranoid model stays paranoid after
+   the person who broke it has moved on.**
+
 ## 4. Inputs — the full knob list
 
 Every one of these is editable in the UI, and every one is a field in a scenario JSON.
@@ -398,7 +433,7 @@ simulator over a spreadsheet, and it is why the engine has to be a fast pure fun
 | 3 | **Grid** | Monthly 1–24 + annual Y1–Y5, collapsible groups, live recompute |
 | 4 | **Charts + headline strip** | The five headline numbers and three charts |
 | 5 | **Scenarios + export** | Named JSON scenarios in git, CSV export, print view |
-| 6 | **README** | **Every formula in the model stated explicitly** — see [§12](#12-the-readme-carries-every-formula). Written *against the finished engine*, not from this plan, so it documents what was built. |
+| 6 | **README** | **Every formula in the model stated explicitly** — see [§13](#13-the-readme-carries-every-formula). Written *against the finished engine*, not from this plan, so it documents what was built. |
 
 Phase 1 is the only one with any real risk in it. Phases 2–5 are assembly. Phase 6 is where the tool
 becomes defensible rather than merely usable.
@@ -492,7 +527,15 @@ and they pull in opposite directions — which is exactly why they belong in the
 > **Neither of these is a pricing decision yet. Both are placeholders Ry set so this tool would have
 > something to chew on.** That is the tool working as intended.
 
-## 12. The README carries every formula
+## 12. Round-5 rulings — 2026-07-14
+
+| Ruling | What it does to this model |
+|---|---|
+| **Credits never expire** | **`breakage_rate = 0`, by ruling rather than by caution.** The credit balance is a permanent liability with no clock on it ([§3.5](#35-revenue)). Any positive breakage in a scenario is the modeler assuming customers forget to spend money we owe them. |
+| **The 75% rebate was a deliberate stress test** — *"I need to break everything in the model so I know it's good"* | **Promotes adversarial scenarios to a deliverable.** [§3.8](#38-the-stress-scenario-library--breaking-the-model-is-a-feature): a library of scenario JSONs that exist to break the engine, run headless as **regression tests**, with an output that **flags impossible results in red instead of charting them**. |
+| **The ROI case — pdpd's price is compared to a payroll line, not a SaaS bill** ([summary 01 §10.9](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#109-the-roi-case--the-arithmetic-that-sells)) | **Not a change to this model — a change to what it's for.** It is now clear that **the two ends of the ICP have different revenue physics**: at a 10-person content team the meter is **$77** against a **$3,000** subscription; at a million published PDPs it is **$5,000** against the same $3,000. **The scenario set must contain both**, and a pricing change that looks good in one may be invisible in the other. Adds `content-team.json` and `million-sku-catalog.json` as the two *realistic* poles, alongside the adversarial ones. |
+
+## 13. The README carries every formula
 
 **A requirement, not a nicety.** `README.md` must state **every formula in the model explicitly** —
 the population flows and their order of operations, the attempted→published→billable chain, the T3

@@ -6,7 +6,7 @@
 | **Recorded** | 2026-07-13 |
 | **Summarized** | 2026-07-13 |
 | **Status** | draft → **under review** → settled |
-| **Editing rounds** | **Round 1 — 2026-07-13** (7 rulings) · **Round 2 — 2026-07-13** (the business model, end to end) · **Round 3 — 2026-07-13** (media safety, draft versions, store-email auth, spend controls) · **Round 4 — 2026-07-14** (the ICP, the editable field list, scale, volume rebates, the judge's economics; see [§13](#13-open-questions--contradictions)) |
+| **Editing rounds** | **Round 1 — 2026-07-13** (7 rulings) · **Round 2 — 2026-07-13** (the business model, end to end) · **Round 3 — 2026-07-13** (media safety, draft versions, store-email auth, spend controls) · **Round 4 — 2026-07-14** (the ICP, the editable field list, scale, volume rebates, the judge's economics) · **Round 5 — 2026-07-14** (page-builder detection, the ROI case, spot-check honesty, credits never expire; see [§13](#13-open-questions--contradictions)) |
 
 > **Not settled.** Nothing in [`planning/`](../../planning/), [`spec/`](../../spec/), or
 > [`design/`](../../design/) may be written from this document until its status reads
@@ -41,8 +41,19 @@
 > refused, not warned about** ([§4.6](#46-publishing--the-hard-constraints)).
 > And the judge's skipped-page cost **stays absorbed** — answered with **engineering, not a
 > fee**: a **heuristics-first judge that spends no tokens until cheap deterministic checks say
-> it must** ([§10.4](#104-the-meter--one-pdp-successfully-published)). Everything still tagged
-> `[UNCLEAR]` or `[EXPLORING]` remains open.
+> it must** ([§10.4](#104-the-meter--one-pdp-successfully-published)).
+>
+> **Round 5 rulings** are marked **[RULED — R5]** and close R4's own consequences. Page-builder
+> detection resolves into **one cheap, builder-agnostic test** — *does the description field's text
+> actually appear on the rendered page?* — which is the **same mechanism** already ruled for
+> free-tier verification ([§4.6](#46-publishing--the-hard-constraints)). **Per-store pricing
+> survives the 20-store merchant**, and the arithmetic that proves it becomes a **customer-facing
+> ROI calculator** — a sales asset, and the sharpest statement of pdpd's value the project has yet
+> produced ([§10.9](#109-the-roi-case--the-arithmetic-that-sells)). The **bulk spot-check is
+> demoted from a QA gate to a confidence sample**, and redesigned to be worth a human's attention
+> ([§4.10](#410-bulk-actions--gated-on-published-evidence)). And **rebate credits never expire**
+> ([§10.3](#103-paid--three-tiers-month-to-month)). Everything still tagged `[UNCLEAR]` or
+> `[EXPLORING]` remains open.
 
 ## Conviction key
 
@@ -418,9 +429,63 @@ WooCommerce would be different, but it's probably very similar."* `[10:01]` → 
 > **This is a market-size decision and belongs in the planning docs as one.** Page builders are
 > common on Shopify and Woo, and refusing them removes a real slice of the addressable market from
 > the paid tiers. That's a scope fact, a go-to-market fact, and a named risk — not a detail.
-> **Open, and answerable only against real stores:** *how do we detect it?* Detection has to be
-> reliable, or the refusal fires on stores that would have worked fine. → new **[Q41](#publishing--safety)**,
-> and a first-class job for the [test storefronts](../../test-sites/00-overview.md).
+> **[RULED — R5] How we detect it — the containment check, plus a signature list for good manners.**
+> `[Q41 — resolved]` Ry: *"read the site header, I bet it's there."* He's right that it usually is —
+> and the more important answer is that **we don't have to know which builder it is to know a builder
+> is there.** No screenshots, no vision model, no model call at all.
+>
+> **The decisive test — containment.** We already read the description field via the API, and we
+> already fetch the rendered public product page. So:
+>
+> ```
+> normalize(description_field)  ⊄  normalize(rendered_page_html)   →  something else is rendering it
+> ```
+>
+> Strip tags, decode entities, collapse whitespace, and ask whether the field's text actually
+> **appears on the page a shopper sees**. If the field's content isn't there — or the page carries a
+> large body of product copy that isn't in the field — then the field is **not what renders**, and
+> publishing to it would be a no-op that reports success. **That is the exact failure Q16 refuses**,
+> caught directly, at the source, in one string comparison.
+>
+> **Why this is the right test and a signature list is not:** signatures catch the builders we
+> thought of. Containment catches **PageFly, Shogun, GemPages, Elementor, Divi, WPBakery, a bespoke
+> theme section, a metafield-driven template, and the builder that ships next year** — because it
+> tests the *property we actually care about* rather than a proxy for it. It cannot be out-of-date.
+>
+> **The signature list is still worth building — as a *fast path and a better error message*, not as
+> the gate:**
+>
+> | Signal | Where | Cost |
+> |---|---|---|
+> | `<meta name="generator" content="Elementor …">`; WordPress/Divi generator tags | Page head — *Ry's instinct, and it is often there* | free |
+> | Asset URLs: `/apps/pagefly/`, `pagefly.js`, `gempages`, `shogun`, `elementor/assets/`, `et-core` | `<script>` / `<link>` tags | free (regex) |
+> | Class prefixes: `elementor-`, `et_pb_` (Divi), `pf-` (PageFly), `shg-` (Shogun), `gem-` (GemPages), `wpb_` (WPBakery) | Rendered DOM | free (regex) |
+> | **Shopify:** builder apps write to their own **metafield namespaces** and set `template_suffix` (e.g. `"pagefly"`) | **Platform API — no crawl needed** | free, and the **strongest** signal |
+> | **WooCommerce:** `_elementor_edit_mode` / `_elementor_data`, `_et_pb_use_builder` post meta | WP REST / post meta | free |
+>
+> Named builder → *"Your descriptions are rendered by PageFly. pdpd won't publish to a page it
+> can't be sure it's changing — here's the clipboard path instead."* Unnamed but containment fails →
+> the same refusal, worded honestly: *"something other than the description field is rendering this
+> page."* **Detection never blocks on naming the builder.**
+>
+> **The unification worth noticing:** this is the *same* check as [Q31](#the-free-read-only-tier--closed-in-r2)'s
+> free-tier verification (*re-read the public page and confirm our text landed*) and the same shape
+> as the tier-1 judge's heuristics ([§4.5](#45-the-preservation-judge-pre-publish-integrity-check)).
+> **One mechanism — "does the field's content match what the page renders?" — does three jobs:**
+> detects page builders, verifies a free-tier paste, and catches a publish that silently didn't take.
+> It should be built once, as a first-class primitive, and named.
+>
+> **Two honest limits, for the spec:**
+>
+> - **JS-rendered storefronts.** A plain `GET` sees the server-rendered HTML. Shopify's Liquid and
+>   Woo's PHP both render the description server-side, and so do most builders — but a **headless
+>   storefront (Hydrogen, a custom React front end) would inject it client-side and fail containment
+>   for the wrong reason.** Headless is arguably outside the ICP, but the failure must be *"we can't
+>   verify this page"*, not *"you have a page builder."* **They are different refusals and must say
+>   different things.**
+> - **Thresholds, not equality.** Themes wrap, truncate, and re-encode. The comparison is normalized
+>   and fuzzy, and the threshold needs tuning against real stores → a first-class job for the
+>   [test storefronts](../../test-sites/00-overview.md).
 
 ### 4.7 Version control
 
@@ -518,6 +583,44 @@ confirm the real listing still works. `[16:56]`
    original. `[19:34]`
 9. **Report**, and prompt the user to work the skipped bucket — which *"could also flag to the
    user issues that they didn't know existed."* `[20:07]`
+
+> **[RULED — R5] The spot-check is a confidence sample, not a QA gate — and it should stop
+> pretending otherwise.** `[Q43 — resolved]` Ry handed this to my judgment with the key insight
+> attached: *"we have a judgment safety round, so spot checks are more for optics."*
+>
+> **He's right, and naming it changes the design.** The *safety* guarantee is the preservation judge,
+> and the judge runs on **100% of pages** — every single one, deterministically
+> ([§4.5](#45-the-preservation-judge-pre-publish-integrity-check)). The spot-check was never what
+> made a bulk run safe. It is the **human's window into a machine that already checked everything**,
+> and "optics" here is not a slur — *earned confidence is a real product requirement*, and it is
+> most of what a merchant is buying.
+>
+> **So the sample does not scale with the batch. It scales with human attention — which is fixed.**
+> Ten percent of a million pages is 100,000 spot-checks reviewed by nobody, which is strictly worse
+> than 25 reviewed by someone. The cap stays roughly human-sized (**~25, never past ~50**), and the
+> effort goes into making those 25 *the right 25*:
+>
+> **Stratified, never random.** A random 25 out of 100,000 tells you almost nothing. A stratified 25
+> tells you a great deal — sample deliberately across:
+>
+> - the pages the judge **flagged but passed** (the near-misses — the most informative pages in the run)
+> - the **largest diffs** by magnitude of change
+> - the **highest-revenue / highest-traffic** SKUs (where a mistake costs the most)
+> - **one per distinct template, category, or content shape** present in the batch
+> - a couple of genuinely random pages, as a control
+>
+> **And at catalog scale, the real instrument is a staged rollout, not a bigger sample.** For a run
+> in the tens of thousands, publish a **first tranche (say 1%), stop, and let the user look** before
+> continuing. That spends the user's attention where it can still change the outcome — *before* the
+> other 99,000 pages are written — instead of after, which is the one thing a post-hoc sample of any
+> size can never do. **A run you can stop after 1% is worth more than a sample you can inspect after
+> 100%.**
+>
+> **The naming matters and belongs in the design docs:** call it a **confidence sample**. Calling it
+> a "QA check" invites the user to believe the *sample* is the safety net, which would be the most
+> dangerous misunderstanding this product could create — because the day it misses something, they'd
+> conclude the sample was too small, when the truth is the sample was never the thing keeping them
+> safe.
 
 **Cost is an explicit constraint:** *"we're going to have to optimize model use and content
 reading, so token use doesn't go out of control for these actions."* `[19:58]`
@@ -846,7 +949,7 @@ bounded by their own caps, visible to them in real time. **[R3]**
 | Bulk batch, worked example | 100 listings | `[17:35]` |
 | Catalog scale, stated ambition | 10,000 SKUs edited per customer per year; catalog-wide reporting | `[22:33]` |
 | Repo-level ambition | *"up to millions"* of PDPs | [`CLAUDE.md`](../../../CLAUDE.md) — **not said in this transcript**; **reconciled in R4: both targets are supported** (below) |
-| Bulk spot-check | ~10% of the batch, **max 25 listings** | `[19:34]` |
+| Bulk spot-check | ~10% of the batch, **max 25 listings** — **[R5]** re-cast as a **stratified confidence sample** that does *not* grow with the batch; staged rollout is the scale instrument | `[19:34]` |
 | Token/model cost | Must be actively optimized; named as a real risk | `[19:58]` |
 | Metrics windows | Trailing 30 / 90 / 365 | `[21:06]` |
 | Metrics fidelity | Must match the platform's own reports exactly | `[23:24]` |
@@ -869,9 +972,9 @@ bounded by their own caps, visible to them in real time. **[R3]**
 >
 > - **Bulk fan-out is the whole architecture at this scale.** A million-page run is not a bigger
 >   version of a hundred-page run; it is a queue, a rate-limit budget against the platform's API,
->   partial-failure semantics, resumability, and a spot-check that stays statistically meaningful
->   when 10% of the batch is 100,000 pages. *(The existing rule — 10%, **max 25** `[19:34]` — was
->   written for a 100-listing batch and does not survive contact with a million.* → open.)
+>   partial-failure semantics, resumability, and **staged rollout** — publish a tranche, stop, let
+>   the user look. **[R5]** *(The spot-check does **not** scale up with the batch; it was never the
+>   safety net. See [§4.10](#410-bulk-actions--gated-on-published-evidence).)*
 > - **The judge runs on every page.** At a million pages, the R4 heuristics-first ladder
 >   ([§4.5](#45-the-preservation-judge-pre-publish-integrity-check)) stops being an optimization
 >   and becomes the only reason the run is affordable at all.
@@ -1002,9 +1105,22 @@ month,"* which is the precise opposite of the product's thesis `[01:03]`. The bo
 >   say so loudly either way. **I've entered it as written.**
 > - **A rebate paid in credits is not a discount — it's a retention device**, and that is probably
 >   why it's the right instrument. Cash back reduces revenue; credits back **reduce revenue only if
->   they get used**, and using them requires coming back next month. The distinction matters to the
->   model (breakage — unredeemed credits — is real revenue) and it matters to the product: rebate
->   credits need an expiry policy, or they are a permanent liability on the balance sheet. **Open.**
+>   they get used**, and using them requires coming back next month.
+
+> **[RULED — R5] Credits never expire.** `[Q44 — resolved]` Ry: *"c'mon, you know me by now."*
+> Fair — it is the only answer consistent with everything else in this document. **A user who
+> downgrades keeps every version, every original, and every paper trail
+> ([§10.6](#106-downgrade)); a user who earned credits keeps those too.** An expiring credit is a
+> penalty for not spending fast enough, and pdpd does not punish people for going slowly.
+>
+> **What it costs us, stated plainly:** the credit balance is a **permanent liability** — unbilled
+> future work, sitting on the books with no clock on it. **Breakage is therefore ~zero by policy**,
+> and the financial model must assume so (`breakage_rate = 0`, and *not* as a placeholder — as a
+> ruling). Credits only ever evaporate when an account does.
+>
+> **And it is a marketing asset, so it should be said out loud:** *"your credits never expire"* is a
+> trust promise in a category built on the opposite, and it costs us nothing we weren't already
+> going to owe. It belongs on the pricing page.
 
 ### 10.4 The meter — one PDP successfully published
 
@@ -1211,6 +1327,65 @@ So when a queued run would breach a daily or monthly cap, pdpd computes the **de
   Twenty × tier 3 is $3,000/mo in subscription before a single PDP is published. Nobody has ruled
   on it. → **[Q42](#business-model)**
 
+### 10.9 The ROI case — the arithmetic that sells
+
+**[RULED — R5]** `[Q42 — resolved]` I asked whether flat per-store pricing survives a 20-store
+merchant paying **$3,000/mo** in subscription before a single PDP publishes. Ry's answer was to do
+the arithmetic, and the arithmetic ends the question:
+
+> *"A 20-store merchant pays 6 or 7 figures to their tech stack and has a huge payroll, so $3,000/mo
+> is arguably insignificant if they free up tens or hundreds of hours of human capital per month."*
+
+**His worked example, with the meter added back in:**
+
+| | Manual today | With pdpd |
+|---|---|---|
+| 10 front-line staff × 30 hrs/wk × $30/hr × 4.3 wks | **$38,700 / mo** in PDP wages | — |
+| Same PDP volume at **3× throughput** | — | $12,900 / mo in wages |
+| pdpd subscription — 20 stores × $150 | — | $3,000 / mo |
+| pdpd meter — ~15,000 PDPs published × $0.005 | — | **$77 / mo** |
+| **Total** | **$38,700** | **$15,977** |
+| | | **↓ $22,723 / mo — $272,676 / yr** |
+
+**$3,000 is not the number a CFO looks at. $22,700 is.** The subscription is 13% of the value
+released, and it is being compared against a payroll line, not against another SaaS bill. That is the
+whole answer to Q42: **per-store pricing survives because it is not the denominator in any decision
+the buyer is actually making.**
+
+> **The finding hiding inside Ry's math, which he may not have gone looking for: at this customer,
+> the meter is a rounding error.** $77 against a $3,000 subscription — **97% of what we charge a
+> labor-displacement customer is the flat fee.** But at true catalog scale, a million published PDPs
+> is **$5,000/mo of meter** against the same $3,000 of subscription, and the ratio inverts.
+>
+> **So the ICP contains two entirely different revenue physics**, and R4's *"both scale targets"*
+> ruling committed us to serving both. The pricing doc has to be built knowing that — a change that
+> optimizes the meter barely moves the 10-person content team, and a change to the subscription
+> barely moves the million-SKU catalog. **They are not the same customer with different volumes.
+> They are two businesses sharing a product.**
+
+**The deliverable: an ROI calculator, as a webpage, for the sales process.** Ry: *"this math should
+turn into an ROI calculator webpage for my sales process."* → planned in
+[`tools/roi-calculator/PLAN.md`](../../../tools/roi-calculator/PLAN.md); it is a **go-to-market
+asset** and belongs to [`planning/06-go-to-market.md`](../../planning/06-go-to-market.md).
+
+**Two things it has to get right, or it will backfire:**
+
+1. **Do not lead with "fire six of your ten people."** The cost-avoidance framing computes the
+   headline number, but the buyer is very often the *manager of those ten people*, and no manager
+   buys the tool that makes their team redundant. It also **contradicts pdpd's own thesis** —
+   *"eliminate the tedious manual work… and bring more human creativity to the task"* `[01:03]`. The
+   calculator must offer **both framings**, and default to the second:
+   - **Cost avoidance** — same PDP output, fewer hours. → *"$272k/yr."*
+   - **Capacity gain** — same team, same cost, **3× the PDPs**. → *"the 10,000 pages you were never
+     going to get to."*
+2. **The multiplier is the only input that matters, and we currently made it up.** Everything above
+   rests on **3×** — Ry's own estimate, and he thinks it's conservative (*"I think it will be even
+   more"*). It should be the calculator's prominent slider, not a buried constant. **And it is
+   measurable:** pdpd already plans to track *"hours of users spent in the tool"* against pages
+   published ([§4.11](#411-metrics--roi--in-scope-from-day-one)) — which means **our own telemetry
+   can replace the guess with an observed number.** The sales tool's central claim gets validated by
+   the product it sells. That loop should be built on purpose.
+
 ## 11. Competitive positioning
 
 Not discussed in this recording, beyond the single claim that ROI tracking *"sets this apart
@@ -1222,10 +1397,13 @@ and should be reconciled against this summary rather than restated here. → [Q2
 
 **Updated with round-1, round-2, and round-3 rulings.**
 
-**Updated with round-4 rulings.**
+**Updated with round-4 and round-5 rulings.**
 
 | In v1 | Deliberately out (permanent) | v2 / later |
 |---|---|---|
+| **The containment check** — one primitive doing three jobs: page-builder detection, free-tier paste verification, silent-publish-failure detection **[R5]** | **Any vision model / screenshot reader for page-builder detection** — unnecessary and expensive **[R5]** | |
+| **Staged rollout on large batches** — publish a tranche, stop, let the user look **[R5]** | **A spot-check that grows with the batch** — it was never the safety net **[R5]** | |
+| **Credits that never expire** **[R5]** | | |
 | **Editable fields: description, bullets, images, SEO, tags** **[R4]** | **The product title — a join key, not a content field** **[R4]** | **"Title Optimizer"** — real feature, needs its own safety story first **[R4]** |
 | **Both scale targets — the 100-listing batch and the million-SKU catalog** **[R4]** | **Publishing to a page-builder-rendered description** — refused, routed to the free clipboard path **[R4]** | |
 | **Volume credit bundles + a monthly usage rebate paid in credits** **[R4]** | **Enterprises on a locked-down corporate stack, and Salesforce-class suites** — out of the ICP by definition **[R4]** | |
@@ -1319,6 +1497,20 @@ the rest can be answered as we go.
 | **new** | **The preservation judge is an escalation ladder, not an agent.** **Tier 1 is deterministic and spends no tokens** — table counts, blank destination, length ratios, link counts. *"They are a very basic comparison judge that doesn't analyze content."* A model call happens **only** when tier 1 finds something it can't classify. This is what makes both the skipped-page exposure **and** the million-page run affordable. → [§4.5](#45-the-preservation-judge-pre-publish-integrity-check) |
 | **fixed** | **Numbering bug.** R1's table cited *"Q5, Q20"* for the version-control research assignment. **Q5 is the field-list question** and had never been answered — the miscitation made it read as resolved for three rounds. Corrected above. |
 
+### Round 5 — 2026-07-14 — detection, the ROI case, spot-check honesty, credits
+
+**R4's own consequences, closed.**
+
+| Q | Ruling |
+|---|---|
+| **Q41** | **Page-builder detection is a containment check, and it needs no model.** *"Read the site header, I bet it's there"* — it usually is, and a **signature list** (generator meta tags, builder asset URLs, class prefixes, Shopify `template_suffix` + metafield namespaces, Woo post meta) is the fast path. But the **gate** is builder-agnostic: **does the description field's text actually appear in the rendered page?** If not, something else renders it, and we refuse. **Catches builders we've never heard of, and cannot go out of date.** → [§4.6](#46-publishing--the-hard-constraints) |
+| **new** | **One primitive, three jobs.** That containment check *is* the free-tier verification ([Q31](#the-free-read-only-tier--closed-in-r2)) and *is* the tier-1 judge's shape. Build it once, name it, use it for page-builder detection, free-tier paste verification, and silent-publish-failure detection. |
+| **Q42** | **Per-store pricing survives the 20-store merchant, and the proof is a payroll comparison.** $3,000/mo of subscription sits against **$38,700/mo of PDP wages**; at 3× throughput the merchant saves **~$22,700/mo**. *"$3,000/month is arguably insignificant if they free up tens or hundreds of hours of human capital."* **We are not competing with another SaaS bill — we are competing with a payroll line.** → [§10.9](#109-the-roi-case--the-arithmetic-that-sells) |
+| **new** | **An ROI calculator webpage, for the sales process.** Ry's math becomes a customer-facing GTM asset. → [`tools/roi-calculator/PLAN.md`](../../../tools/roi-calculator/PLAN.md) |
+| **Q43** | **The spot-check is a confidence sample, not a QA gate — and does not scale with the batch.** *"We have a judgment safety round, so spot checks are more for optics."* The judge already runs on **100%** of pages; the sample is the **human's window**, and human attention is fixed. Keep it **~25, stratified** (judge near-misses, biggest diffs, highest-revenue SKUs, one per template). **At scale the real instrument is a staged rollout** — publish 1%, stop, let them look. → [§4.10](#410-bulk-actions--gated-on-published-evidence) |
+| **Q44** | **Credits never expire.** *"C'mon, you know me by now."* Consistent with downgrade keeping everything. The balance is a **permanent liability**, **breakage is ~zero by policy** (not by assumption), and *"your credits never expire"* goes on the pricing page. → [§10.3](#103-paid--three-tiers-month-to-month) |
+| **noted** | **The 75% rebate tier was a deliberate stress test**, not a pricing proposal — Ry breaking his own model on purpose. It stays in the simulator as a **named adversarial scenario**, and the simulator grows a **stress-scenario library** so breaking the model is a feature rather than a favor. |
+
 ### Scope & sequencing
 
 - ~~**Q1.** Does the primary/secondary split hold?~~ **[RESOLVED — R1]** Yes, as a dependency
@@ -1406,10 +1598,14 @@ the rest can be answered as we go.
   product cannot survive. Page-builder stores get the **free copy-to-clipboard path**, where the
   builder is the paste target. *"If a client uses a page builder but still needs pdpd, the page
   builder sucks."* → [§4.6](#46-publishing--the-hard-constraints)
-- **Q41.** **How do we detect a page-builder-rendered description reliably?** `[NEW — R4]` The
-  refusal in Q16 is only as good as the detection behind it: a false positive turns away a store
-  that would have worked. Needs real stores — a first-class job for the
-  [test storefronts](../../test-sites/00-overview.md).
+- ~~**Q41.** **How do we detect a page-builder-rendered description reliably?**~~ **[RESOLVED — R5]**
+  **A containment check, with a signature list as the fast path.** Ask whether the description
+  field's text actually appears in the rendered page; if it doesn't, something else is rendering it.
+  **Builder-agnostic, no model call, cannot go stale.** Signatures (generator tags, asset URLs, class
+  prefixes, Shopify `template_suffix`, Woo post meta) exist to *name* the builder for a better error
+  message, never to gate. **Still needs real stores** to tune the match threshold, and to keep
+  *"we can't verify this page"* (headless) distinct from *"you have a page builder."*
+  → [§4.6](#46-publishing--the-hard-constraints)
 - **Q17.** What does the **preservation judge** actually protect? ***[ASSIGNED TO CLAUDE — R1]***
   — *"you research this question on your own, and think like a customer who is afraid of breaking
   3rd party code on their PDP."* Research in flight across all three platforms plus the
@@ -1460,9 +1656,12 @@ the rest can be answered as we go.
   by the **heuristics-first judge**. Scale is a **requirement on the v1 design, not a v1
   deliverable**: the seams must exist and nothing may be O(catalog) in a way that only surfaces at
   a million. → [§9](#9-scale--non-functional-constraints)
-- **Q43.** **The spot-check rule does not survive scale.** `[NEW — R4]` *"10% of the batch, max 25
-  listings"* `[19:34]` was written for a 100-listing run. At a million pages, 25 spot-checks is not
-  a sample — it is a gesture. What is the rule at catalog scale?
+- ~~**Q43.** **The spot-check rule does not survive scale.**~~ **[RESOLVED — R5]** **It was never the
+  safety net, so it doesn't need to scale.** The judge runs on 100% of pages; the spot-check is the
+  human's window, and human attention doesn't grow with the batch. Keep it **~25 and stratified**,
+  and use **staged rollout** (publish 1%, stop, let them look) as the scale instrument — attention
+  spent *before* the remaining pages are written is worth more than any post-hoc sample.
+  → [§4.10](#410-bulk-actions--gated-on-published-evidence)
 - ~~**Q27.** Which certification, and which cloud?~~ **[RESOLVED — R1]** Anthropic's CCA-F. No
   cloud implication. See [§9](#9-scale--non-functional-constraints).
 
@@ -1485,12 +1684,22 @@ the rest can be answered as we go.
   A skipped-page fee would have billed the user for the safety feature at the exact moment it
   protected them. **"Excellent judge efficiency" is now a non-functional requirement with a number
   attached.** → [§10.4](#104-the-meter--one-pdp-successfully-published)
-- **Q42.** **Does flat per-store pricing survive twenty stores under one roof?** `[NEW — R4]` The
-  R4 ICP explicitly includes the 20-store merchant. Twenty × tier 3 is **$3,000/mo in subscription**
-  before a single PDP is published. Per-store pricing answered the multi-store question *by
-  default*; R4 makes it a case we have to price *on purpose*.
-- **Q44.** **Do rebate credits expire?** `[NEW — R4]` An unredeemed credit never ages off the books.
-  Expiry makes the rebate a retention device; no expiry makes it a permanent liability.
+- ~~**Q42.** **Does flat per-store pricing survive twenty stores under one roof?**~~
+  **[RESOLVED — R5]** **Yes — because the comparison isn't to another SaaS bill, it's to a payroll
+  line.** $3,000/mo of subscription against **$38,700/mo of PDP wages**, saving ~**$22,700/mo** at
+  3× throughput. **pdpd's price is 13% of the value it releases.** The arithmetic becomes an **ROI
+  calculator** for sales. → [§10.9](#109-the-roi-case--the-arithmetic-that-sells)
+- ~~**Q44.** **Do rebate credits expire?**~~ **[RESOLVED — R5]** **Never.** Consistent with downgrade
+  keeping everything. Breakage is **~zero by policy**, and the model must say so.
+- **Q45.** **The ICP contains two different revenue physics, and the pricing doc has to serve both.**
+  `[NEW — R5]` At the 10-person content team, the meter is **$77** against a **$3,000** subscription —
+  97% of revenue is the flat fee. At a million published PDPs, the meter is **$5,000** against the
+  same $3,000, and it inverts. A change that optimizes one barely touches the other. **They are not
+  the same customer at different volumes.** → [§10.9](#109-the-roi-case--the-arithmetic-that-sells)
+- **Q46.** **The 3× productivity multiplier is invented, and the entire ROI case rests on it.**
+  `[NEW — R5]` It is the calculator's headline slider and our central sales claim. pdpd's own
+  telemetry (hours-in-tool vs. pages published, [§4.11](#411-metrics--roi--in-scope-from-day-one))
+  **can measure it** — build that loop deliberately, and the guess becomes an observation.
 - ~~**Q38.** What happens to a bulk run that hits its own spend cap mid-flight?~~ **[RESOLVED —
   R3]** **The question was wrong: it never gets there.** pdpd **predicts** the breach before the
   run and offers three doors — **pre-buy the deficit in credits at 25% off** (the CTA), **run it

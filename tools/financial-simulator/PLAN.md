@@ -11,7 +11,7 @@
 | **Updated** | 2026-07-13 — **round-3 rulings**: placeholder prices ($10/$25/$150), the trial is **once per account**, and **spend caps are deliberately not modeled** ([§10](#10-round-3-rulings--2026-07-13)) |
 | **Updated** | 2026-07-14 — **round-4 rulings**: **volume credit bundles and a monthly usage rebate** paid in credits, and **the judge's cost splits in two** — a token-free tier-1 pass and a model call only on escalation ([§11](#11-round-4-rulings--2026-07-14)) |
 | **Updated** | 2026-07-14 — **round-5 rulings**: **credits never expire** (breakage is 0 by ruling), and **breaking the model is now a feature** — a [stress-scenario library](#38-the-stress-scenario-library--breaking-the-model-is-a-feature) that runs as regression tests ([§12](#12-round-5-rulings--2026-07-14)) |
-| **⚠ Updated** | 2026-07-14 — **round-6 ruling**: **a big catalog pays in a burst, not an annuity.** The flat usage model is **wrong** and inflates every large customer; it is replaced by a **cohort burst-then-maintenance model** ([§3.5](#35-revenue), [§13](#13-round-6-rulings--2026-07-14)). **Until that is built, this tool's large-customer numbers are too high.** |
+| **Updated** | 2026-07-14 — **round-6 ruling**: a big catalog pays in a **burst, not an annuity** — and this tool **deliberately does not model that.** The burst is absorbed into the flat usage rate as a **blended average**; a cohort model is out of scope and belongs to the future CFO model ([§3.5](#35-revenue), [§13](#13-round-6-rulings--2026-07-14)). |
 
 > **This is not a financial document.** It does not do accounting, cash, working capital, deferred
 > revenue, taxes, or a balance sheet. It is a **directional simulator** whose job is to let Ry move
@@ -162,54 +162,30 @@ PDPs attempted  ×  (1 − skip_rate)                           =  PDPs PUBLISHE
 We pay AI on **attempted**. We bill on **published**. The gap is Q37, and it is a first-class line in
 the output.
 
-> ### ⚠ The usage model above is WRONG, and R6 is why. [RULED — R6]
+> **The flat rate stays, and it is a deliberate simplification. [RULED — R6]**
 >
-> `bulk_runs_per_store_month × avg_pdps_per_run` is a **flat recurring rate**. It says a subscriber
-> publishes roughly the same number of PDPs every month, forever. **For a large catalog that is not
-> merely imprecise — it is the wrong shape**, and it inflates the most important customer in the
-> model.
+> [Summary 01 §10.10](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#1010-the-burst-and-the-annuity--how-a-big-catalog-actually-pays)
+> establishes that a big catalog pays in a **burst, not an annuity** — a million-SKU merchant
+> remediates once and then settles into maintenance. My instinct was to model that properly: per-tier
+> `catalog_size`, `remediation_months`, `catalog_churn_rate`, and churn-by-tenure — **a cohort usage
+> model.**
 >
-> Ry: *"$8,000 is easily justifiable for that month's PDP processing… **it's not like they'll need to
-> spend that again month after month.**"*
+> **Ry ruled it out, and he is right.** *"A cohort model is way too complicated for this financial
+> model/simulator. That will be saved for the full operations/CFO financial model tied to the big 3,
+> which is out of scope for pdpd."* **The burst behavior gets absorbed into the flat rate**, which Ry
+> sets with the burst in mind, and the question of how precisely to model it is **deferred until he is
+> actually modeling** — not settled now, in a plan, by me.
 >
-> **A merchant with a million SKUs remediates their catalog once.** That is a **$5,000 meter month**.
-> The month after, the catalog is correct, and their usage collapses to new products and revisions —
-> perhaps 20,000 pages, **$100**. A flat-rate model bills them $5,000 **sixty times** and reports a
-> business that does not exist.
+> **So `bulk_runs_per_store_month × avg_pdps_per_run` is a blended average, and the plan says so out
+> loud:** it folds a large first month and a small steady state into one number. **The knob is not a
+> lie as long as everyone knows it's an average** — and the person who sets it is the person who knows
+> that. **Nothing is added.** No cohort tracking, no per-tenure churn, no catalog-size input.
 >
-> **The replacement — every subscriber has a catalog, and a catalog gets consumed:**
->
-> ```
-> catalog_size[tier]                         # NEW: how many PDPs this store actually has
-> remediation_months[tier]                   # NEW: how long the initial sweep takes (e.g. 1–3)
-> catalog_churn_rate                         # NEW: % of catalog that is new/changed per month
->
-> # Burst — while remediating (month 1 .. remediation_months since subscribing):
-> pdps_attempted[m] = catalog_size / remediation_months
->
-> # Annuity — thereafter:
-> pdps_attempted[m] = catalog_size × catalog_churn_rate     # new SKUs + revisions + re-edits
-> ```
->
-> **This is a cohort model, not a rate model.** Each subscriber's usage depends on **how long they
-> have been a subscriber**, so the engine must track months-since-signup per cohort — which it
-> already does for trials, so the machinery exists.
->
-> **What it will show, and the reason it has to be built before anyone quotes this tool:**
->
-> - **Metered revenue is front-loaded and decays.** A cohort's meter spikes on arrival and settles to
->   a trickle. **Growth in metered revenue therefore requires new customers**, not deeper ones — the
->   opposite of the expansion story a usage meter is normally assumed to tell.
-> - **The subscription is the whole annuity.** Post-burst, a whale is a **$3,000/mo subscription
->   customer with a $100 meter.** Every retention argument in the business rests on the subscription
->   being worth that on its own → [summary 01 Q47](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#business-model).
-> - **Churn timing becomes lethal.** A merchant who churns **right after their burst** took the entire
->   value and left the annuity behind. The model must expose **churn-by-months-since-signup**, not a
->   flat monthly churn rate, or it will not be able to see the one failure mode that matters.
->
-> **Until this is built, every large-customer number this simulator produces is too high.** Flagged
-> here rather than quietly fixed, because it changes the tool's headline outputs and Ry should see it
-> change.
+> > **Recorded so it isn't rediscovered as an oversight** — the same treatment [spend caps](#35-revenue)
+> > got, and for the same reason. **This is a decision, not a gap.** The burst/annuity dynamic is
+> > *real* and it is captured where it belongs, in the summary; what's deferred is only whether **this
+> > directional tool** should try to represent it. It should not. If it ever needs to, the input is
+> > `catalog_size` and the mechanism is cohort tracking, and this paragraph is where to start.
 
 Then, per tier:
 
@@ -410,6 +386,7 @@ engine.** A model is only trustworthy at the edges you have actually visited.
 | `all-prebuy.json` | `prebuy_share = 1.0` at the deepest bundle discount — every PDP billed at the floor. |
 | `t3-allotment-eats-everything.json` | An allotment sized so generously that T3 metered revenue ≈ 0 while AI cost runs at full volume. |
 | `high-churn.json` | Churn that outruns acquisition — does the storage line (which never decreases) become the whole P&L? |
+| `burst-then-collapse.json` | **[R6]** Usage set high for the whole horizon vs. a version set to the *maintenance* floor. Not a cohort model — just **two scenarios bracketing the same customer**, which is how a flat-rate tool asks the burst question honestly. |
 | `all-of-it.json` | Every adversarial knob at once. The floor of the business. |
 
 **Two engine requirements fall out of this, and they are the point of the section:**
@@ -435,8 +412,7 @@ Every one of these is editable in the UI, and every one is a field in a scenario
 | **Retention** | Monthly churn % per paid tier · free dormancy % · **downgrade share** (what fraction of paid churn returns to free rather than leaving) |
 | **Pricing** | Monthly price T1 / T2 / T3 — **placeholders: $10 / $25 / $150 [R3]** · **meter rate** per tier · **T3 credit allotment** (PDPs/mo included) · pre-buy discount % (default 25) · **pre-buy share** of volume |
 | **Volume & rebates [R4]** | **Bundle-discount curve** (volume → discount %; flat 25% until set) · **rebate table** (credits/mo → % back — **placeholders: 10k→10% · 100k→15% · 500k→25% · 1M+→75%**) · **breakage rate** (default **0**) · rebate-credit **expiry**, if any *(open — see summary Q44)* |
-| **Usage — burst [R6]** | **`catalog_size` per tier** (how many PDPs the store actually has) · **`remediation_months`** (how long the initial full-catalog sweep takes) · **`catalog_churn_rate`** (% of catalog new/changed per month — the maintenance floor) · **skip rate %** · single-page edits per store/month, free vs. paid. **Replaces the old flat `bulk_runs × avg_pdps_per_run`, which modeled a one-time burst as a perpetual annuity** — see [§3.5](#35-revenue). |
-| **Retention [R6]** | **Churn by months-since-signup**, not a flat monthly rate — the failure mode that matters is a merchant who churns **right after their remediation burst**, and a flat rate cannot see it |
+| **Usage** | Bulk runs per store/month **per tier** · avg PDPs per run **per tier** · **skip rate %** · single-page edits per store/month, free vs. paid. **[R6]** These are **blended averages** that fold the remediation burst into the steady state — label them as such in the UI, because a reader six months from now will otherwise take them for a steady-state rate ([§3.5](#35-revenue)). |
 | **AI cost** | $ per single edit (incl. the judge) · $ per bulk PDP **published** · **`judge_tier1_cost`** (≈$0, deterministic) **[R4]** · **`judge_model_cost`** · **`escalation_rate`** — share of pages tier 1 hands to a model (default **0.2**, and one of the model's biggest guesses) **[R4]** |
 | **Infra** | Hosting base $/mo · hosting $/subscriber/mo · storage $/stored version/mo |
 | **Deductions** | App-store rev share % · rev-share threshold ($) · app-store on/off · processing % · processing $/invoice |
@@ -520,6 +496,13 @@ Small, cheap, and worth doing on day one:
 - No cash, no balance sheet, no deferred revenue, no taxes. Stopping at EBITDA is a feature.
 - Every displayed assumption carries its provenance: **ruled** (from summary 01), **researched**, or
   **guessed**. Guessed is the default and it should look like it.
+- **Simplicity is a feature, and it must be defended. [R6]** Twice now this plan has tried to grow a
+  mechanism — a spend-cap clamp, a cohort usage model — in the name of being more correct, and both
+  times Ry cut it. **The tool's whole value is that one person can hold all of it in their head while
+  moving a price.** A model too complicated to audit is a model you must trust instead of understand,
+  which defeats the point of building it. **The full operations / CFO financial model is a different
+  artifact, and it is out of scope for pdpd.** When a new dynamic appears, **name the simplification;
+  don't build the mechanism** — see [§13](#13-round-6-rulings--2026-07-14).
 
 ## 9. Rulings — 2026-07-13
 
@@ -588,27 +571,27 @@ and they pull in opposite directions — which is exactly why they belong in the
 
 ## 13. Round-6 rulings — 2026-07-14
 
-**One ruling, and it invalidates the usage model.**
-
 | Ruling | What it does to this model |
 |---|---|
-| **A big catalog pays in a burst, not an annuity** — *"it's not like they'll need to spend that again month after month"* ([summary 01 §10.10](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#1010-the-burst-and-the-annuity--how-a-big-catalog-actually-pays)) | **The single biggest correction this plan has taken.** Flat `bulk_runs × avg_pdps_per_run` bills a one-time $5,000 remediation **sixty times**. Replaced with a **cohort usage model**: `catalog_size`, `remediation_months`, `catalog_churn_rate` — burst on arrival, maintenance thereafter ([§3.5](#35-revenue)). Also forces **churn-by-tenure**, because a merchant who leaves right after their burst took all the value and left the annuity behind. |
+| **A big catalog pays in a burst, not an annuity** ([summary 01 §10.10](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#1010-the-burst-and-the-annuity--how-a-big-catalog-actually-pays)) | **Nothing structural. Deliberately.** The insight is real; **modeling it here is not.** Ry: *"a cohort model is way too complicated for this financial model/simulator — that will be saved for the full operations/CFO financial model tied to the big 3, which is out of scope for pdpd."* The burst is absorbed into the **flat usage rate**, which he sets knowing what it contains. Documented as a **blended average**, not as a steady state ([§3.5](#35-revenue)). |
 
-> **Two new stress scenarios fall straight out of it**, and they go in the library
-> ([§3.8](#38-the-stress-scenario-library--breaking-the-model-is-a-feature)):
+> **Two things this plan got wrong in the same direction, and it is now a pattern worth naming.**
 >
-> | Scenario | What it breaks |
-> |---|---|
-> | `burst-then-churn.json` | Every whale remediates, then leaves at month 3. **Metered revenue looks spectacular for a quarter and the business is dead.** This is the model's true worst case, and it was **invisible under the flat-rate assumption.** |
-> | `no-annuity.json` | `catalog_churn_rate = 0` — nothing new ever gets added. The maintenance floor is zero, and the subscription has to carry the entire business by itself. |
+> Round 3: I modeled spend caps as revenue ceilings. Ry ruled them out — they were **our guardrail,
+> not customer demand.** Round 6: I proposed a cohort usage model to capture the remediation burst.
+> Ry ruled it out — **too complicated for a directional tool**, and properly the job of a real
+> financial model that doesn't exist yet and isn't pdpd's.
 >
-> **The uncomfortable version of R6, stated plainly so the model has to answer it:** if a merchant's
-> catalog is a finite thing and we fix it, then **metered revenue is a function of new customers, not
-> of customer depth.** A usage meter that decays is not the expansion engine a usage meter is usually
-> assumed to be — it's an onboarding fee with a variable rate. **That may be completely fine** (the
-> subscription is the business; the burst is the acquisition event), **but it is a different company
-> than the one a flat-rate model describes**, and the simulator's whole job is to tell Ry which
-> company he is actually building.
+> **Both times the instinct was the same: make the simulator more *correct* by making it more
+> *complete*.** And both times that was the wrong trade, because **this tool's value is that Ry can
+> hold all of it in his head while he moves a price.** A model that models everything is a model you
+> have to trust instead of understand — which is precisely what [§8](#8-guardrails-against-being-mistaken-for-a-real-model)
+> exists to prevent, and precisely what a paranoid modeler will not accept.
+>
+> **The rule, written down so the third occurrence doesn't happen:** when a ruling reveals a dynamic
+> this model doesn't capture, the default is to **name the simplification, not build the mechanism.**
+> Complexity gets added only when Ry asks for it, and *"the real one comes later"* is a legitimate
+> and frequently correct answer.
 
 ## 14. The README carries every formula
 

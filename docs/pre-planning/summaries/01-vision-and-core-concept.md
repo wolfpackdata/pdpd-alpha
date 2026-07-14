@@ -61,9 +61,10 @@
 > that again month after month"* — after which metered revenue falls ~98% and **the subscription is
 > the entire relationship.** The sales consequence is enormous (the alternative to pdpd isn't a
 > cheaper vendor, it's *the work never happening*); the modeling consequence is that **flat recurring
-> bulk usage is wrong** and the simulator must be rebuilt around burst-then-maintenance. R6 also rules
-> that the **staged rollout follows the catalog's own natural breaks** — tags, collections, URL
-> structure, template — **not arbitrary percentages**
+> bulk usage is a blended average** — but **the simulator deliberately does not model the burst**, and
+> a cohort model is out of scope for a directional tool. R6 also rules that the **staged rollout
+> follows the catalog's own natural breaks** — tags, collections, URLs, metafields, template — **not
+> arbitrary percentages**, and that **pdpd defines the buckets while the user only orders them**
 > ([§4.10](#410-bulk-actions--gated-on-published-evidence)). Everything still tagged `[UNCLEAR]` or
 > `[EXPLORING]` remains open.
 
@@ -654,11 +655,33 @@ confirm the real listing still works. `[16:56]`
 > | **Product type / vendor / brand** | often the truest grouping in a messy catalog |
 > | **Template / `template_suffix`** | pages that *render* alike will *break* alike — the most predictive break for our purposes |
 >
-> **Order the tranches by rising uncertainty, not by size.** Start with **the exemplar's own cohort**
-> — the group containing the page the user already published and approved, where we have the most
-> evidence the transformation applies. Then adjacent cohorts. Then the heterogeneous remainder, which
-> is where trouble lives, **last** — by which point the user has seen the pattern work several times
-> and knows what "right" looks like.
+> **[RULED — R6] pdpd defines the buckets. The user only chooses the order they run in.** Ry:
+> *"our own logic is going to choose the natural breaks using tags, URL, collections, or metafields,
+> and the user can only choose which order the buckets are run in, not how a bucket is defined,
+> because that will get messy."*
+>
+> **This is the right line, and it is worth being precise about why.** A user-defined bucket is a
+> user-defined *query* — arbitrary, overlapping, possibly empty, possibly covering the same page
+> twice. Every one of those cases has to be answered *by the safety machinery*: which bucket's
+> spot-check covers a page in two buckets? What does a staged rollout mean when tranche 2 contains
+> half of tranche 1? **A bulk run is the most dangerous thing pdpd does, and letting the user define
+> its units means the guarantees stop being ours to make.** pdpd derives buckets from structure the
+> merchant *already committed to* — their tags, their collections, their URLs, their metafields — so
+> every bucket is disjoint, non-empty, and explicable in the merchant's own vocabulary.
+>
+> **What the user gets is ordering, and ordering is enough.** They know which collection is highest
+> stakes, which one they want to eyeball first, and which one they don't care about. That's the
+> judgment they actually have and we don't.
+>
+> **pdpd's default order — by rising uncertainty:** start with **the exemplar's own bucket** (the
+> group containing the page they already published and approved, where the evidence the
+> transformation applies is strongest), then adjacent buckets, then the heterogeneous remainder
+> **last** — by which point they have seen the pattern work several times and know what "right" looks
+> like. **The user can reorder freely; this is just where the list starts.**
+>
+> **→ v2: user-definable bulk buckets.** A real feature for a mature user who has outgrown the
+> automatic breaks — and one that needs its own answer to overlap, coverage, and empty sets before it
+> can exist. Filed in [§12](#12-scope-calls), not lost.
 >
 > **Two unifications fall out of this, and they are why it's cheap to build:**
 >
@@ -1470,10 +1493,16 @@ revisions — call it 20,000 pages — which is **$100 of meter against a $3,000
 >
 > **The dangerous half — metered revenue from a big catalog is a burst, not an annuity.** Month 1:
 > $8,000. Month 2 onward: $3,100. **The meter drops ~98% and never recovers**, because we *fixed the
-> thing they were paying us to fix.** That is the honest shape of a remediation business, and any
-> model that treats bulk usage as a flat recurring rate will wildly overstate the whale — see the
-> **[simulator's usage model](../../../tools/financial-simulator/PLAN.md#35-revenue)**, which currently
-> does exactly that and is now wrong.
+> thing they were paying us to fix.** That is the honest shape of a remediation business.
+>
+> **[RULED — R6] The financial simulator will *not* model this, and that is deliberate.** My instinct
+> was to build a cohort usage model — catalog size, remediation months, maintenance rate, churn by
+> tenure. Ry cut it: *"a cohort model is way too complicated for this financial model/simulator — that
+> will be saved for the full operations/CFO financial model tied to the big 3, which is out of scope
+> for pdpd."* The burst is absorbed into the simulator's **flat usage rate**, set by the person who
+> knows what it contains, and the question of how to represent it properly waits until he is actually
+> modeling. **The insight lives here, in the summary, where it is a fact about the business. It does
+> not have to live in the tool to be true.**
 >
 > **So pdpd is two businesses, and R6 names them:**
 >
@@ -1518,7 +1547,7 @@ and should be reconciled against this summary rather than restated here. → [Q2
 | In v1 | Deliberately out (permanent) | v2 / later |
 |---|---|---|
 | **The containment check** — one primitive doing three jobs: page-builder detection, free-tier paste verification, silent-publish-failure detection **[R5]** | **Any vision model / screenshot reader for page-builder detection** — unnecessary and expensive **[R5]** | |
-| **Staged rollout on large batches** — publish a tranche, stop, let the user look **[R5]** | **A spot-check that grows with the batch** — it was never the safety net **[R5]** | |
+| **Staged rollout on large batches** — publish a tranche, stop, let the user look **[R5]**; **buckets derived from the catalog's own structure, ordered by the user [R6]** | **A spot-check that grows with the batch** — it was never the safety net **[R5]** | **User-definable bulk buckets** — needs answers for overlap, coverage, and empty sets first **[R6]** |
 | **Credits that never expire** **[R5]** | | |
 | **Editable fields: description, bullets, images, SEO, tags** **[R4]** | **The product title — a join key, not a content field** **[R4]** | **"Title Optimizer"** — real feature, needs its own safety story first **[R4]** |
 | **Both scale targets — the 100-listing batch and the million-SKU catalog** **[R4]** | **Publishing to a page-builder-rendered description** — refused, routed to the free clipboard path **[R4]** | |
@@ -1633,8 +1662,8 @@ the rest can be answered as we go.
 |---|---|
 | **Q45** | **The two revenue physics have a name, and it isn't "big vs. small customer" — it's *burst vs. annuity*.** A million-SKU merchant pays **$8,000 in one month** ($3,000 subscription + $5,000 meter) and gets a clean catalog. *"It's not like they'll need to spend that again month after month."* The meter is **remediation** revenue and it **ends**; the subscription is **maintenance** revenue and it persists. → [§10.10](#1010-the-burst-and-the-annuity--how-a-big-catalog-actually-pays) |
 | **new** | **The sales argument for a big catalog is not cost avoidance — there is no cost to avoid.** A million listings hand-edited at 15 min each is **250,000 hours, ~$7.5M of labor**. Nobody authorizes that, so **the alternative to pdpd is that it never happens.** $8,000 buys an outcome that was previously unavailable at any price. Confirms the ROI calculator's capacity-gain default. |
-| **new** | **The simulator's usage model is now wrong and must be rebuilt.** It treats bulk as a flat recurring rate, which turns a one-time burst into a perpetual annuity and **massively overstates every large customer.** Needs catalog-remediation burst → maintenance decay. → [`financial-simulator/PLAN.md`](../../../tools/financial-simulator/PLAN.md) |
-| **Q43 (extended)** | **Staged-rollout tranches follow the catalog's natural breaks** — tags, collections, URL structure, product type, **template** — *"this should try to be smart and look for tags or URL structure for natural breaks."* Order by **rising uncertainty**: the exemplar's own cohort first, the heterogeneous remainder last. **A cohort is also the stratification key for the confidence sample, and it *is* a selection rule** — the same object the bulk draft already stores. → [§4.10](#410-bulk-actions--gated-on-published-evidence) |
+| **new** | **The simulator does *not* model the burst, deliberately.** I proposed a cohort usage model; Ry cut it — *"way too complicated for this financial model/simulator… saved for the full operations/CFO financial model tied to the big 3, which is out of scope for pdpd."* The burst is absorbed into a **flat, blended usage rate**. **Simplicity is a feature of that tool and has now been defended twice** (spend caps in R3, cohorts in R6). → [`financial-simulator/PLAN.md`](../../../tools/financial-simulator/PLAN.md#13-round-6-rulings--2026-07-14) |
+| **Q43 (extended)** | **Staged-rollout tranches follow the catalog's natural breaks** — tags, collections, URL structure, product type, metafields, **template**. **pdpd defines the buckets; the user only chooses the order they run in** — *"not how a bucket is defined, because that will get messy."* A user-defined bucket is an arbitrary query, and overlapping or empty buckets would make the safety guarantees undefinable. Default order is **rising uncertainty** (the exemplar's own bucket first, the heterogeneous remainder last). **A bucket is also the stratification key for the confidence sample, and it *is* a selection rule** — the same object the bulk draft already stores. **→ v2: user-definable buckets.** → [§4.10](#410-bulk-actions--gated-on-published-evidence) |
 | **new** | **Hats.** *"Obviously they'll get some free pdpd.ai hats for all that spend!"* A spend-triggered swag gesture, landing at the exact moment a merchant has written their biggest cheque and is waiting to see if anyone noticed. Go-to-market, not product. |
 
 ### Scope & sequencing

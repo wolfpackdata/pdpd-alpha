@@ -83,8 +83,8 @@ engine**, not a separate coarser model. One engine, two display resolutions.
 
 ### 3.2 The unit is a store
 
-Paid tiers are priced per store and free is capped at one store, so **one subscriber = one connected
-store = one subscription**, not one company. Every per-subscriber assumption below (bulk actions,
+**Paid tiers are priced per store; free is capped at one store [RULED 2026-07-13].** So **one
+subscriber = one connected store = one subscription**, not one company. Every per-subscriber assumption below (bulk actions,
 edits, seats) is per store. This is worth stating in the UI too, because it is the thing most easily
 misread when reading the grid six months from now.
 
@@ -147,9 +147,7 @@ Then, per tier:
   nothing incremental and still costs us AI** — so the allotment is a revenue suppressor and a margin
   risk, and sizing it is one of the main things the tool exists to do.
 - **Trial:** bills at the T3 rate with **no allotment** — the trial waives the *subscription*, and the
-  allotment is part of the subscription. *(This is a policy reading, not a stated ruling. If a
-  trialist should get the allotment, the trial is giving away free bulk, and the tool will show
-  exactly how much. Flagged as an open question — §9.)*
+  allotment is part of the subscription. **[RULED 2026-07-13 — §9]**
 - **Pre-buy:** `prebuy_share` of billable volume is bought as credits at 25% off, giving an effective
   rate of `list × (1 − 0.25 × prebuy_share)`. Without this the model bills every PDP at sticker and
   overstates usage revenue.
@@ -279,8 +277,10 @@ simulator over a spreadsheet, and it is why the engine has to be a fast pure fun
 | 3 | **Grid** | Monthly 1–24 + annual Y1–Y5, collapsible groups, live recompute |
 | 4 | **Charts + headline strip** | The five headline numbers and three charts |
 | 5 | **Scenarios + export** | Named JSON scenarios in git, CSV export, print view |
+| 6 | **README** | **Every formula in the model stated explicitly** — see [§10](#10-the-readme-carries-every-formula). Written *against the finished engine*, not from this plan, so it documents what was built. |
 
-Phase 1 is the only one with any real risk in it. Phases 2–5 are assembly.
+Phase 1 is the only one with any real risk in it. Phases 2–5 are assembly. Phase 6 is where the tool
+becomes defensible rather than merely usable.
 
 ## 7. Defaults, and the honesty problem with them
 
@@ -308,14 +308,30 @@ Small, cheap, and worth doing on day one:
 - Every displayed assumption carries its provenance: **ruled** (from summary 01), **researched**, or
   **guessed**. Guessed is the default and it should look like it.
 
-## 9. Open questions this plan does not close
+## 9. Rulings — 2026-07-13
 
-1. **Does a trialist get the T3 credit allotment?** The plan assumes **no** — the trial waives the
-   subscription, and the allotment is part of the subscription. If yes, the trial gives away free bulk
-   at a rate the tool will quantify. **A pricing ruling, not a tool decision.**
-2. **Payroll milestones keyed to paid subscribers or to ARR?** Plan assumes paid subscribers.
-3. **Is a "credit" one PDP published?** The plan assumes yes ($0.01 / $0.005 of value per credit,
-   T3 allotment denominated in PDPs). If credits are dollar-denominated instead, §3.5 changes.
-4. **What does the tool say back to [`05-pricing-and-packaging.md`](../../docs/planning/05-pricing-and-packaging.md)?**
-   Once prices are chosen here, that doc is unblocked — and this plan proposes the pricing doc cite
-   the scenario JSON that produced its numbers, so the reasoning is reproducible rather than asserted.
+Every open question from the first draft of this plan was closed by Ry in one pass. They are folded
+into the sections above; recorded here so the reasoning survives.
+
+| Q | Ruling |
+|---|---|
+| **The unit** | **Confirmed: paid tiers are priced per store, free is capped at 1 store.** One subscriber = one connected store = one subscription. Every per-subscriber knob in [§4](#4-inputs--the-full-knob-list) is per store. |
+| **What is a credit?** | **One credit = one PDP published.** Ry: *"most relatable for the customer — '10,000 credits = 10,000 posted edits.'"* So the T3 allotment is denominated in PDPs, and a credit is worth $0.01 (T1/T2) or $0.005 (T3) of meter. **This is a customer-facing decision as much as a modeling one** — it means the invoice, the credit balance, and the meter all speak the same unit, which is exactly the legibility [§10.4](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#104-the-meter--one-pdp-successfully-published) demands. It belongs in the pricing doc, not just here. |
+| **Trialist allotment** | **No.** The trial waives the subscription, and the allotment is part of the subscription. A trialist's bulk bills from PDP #1 at $0.005. |
+| **Payroll milestones** | Keyed to **paid subscriber count**, not ARR. |
+| **The pricing doc** | [`05-pricing-and-packaging.md`](../../docs/planning/05-pricing-and-packaging.md) **cites the scenario JSON that produced its numbers**, so the pricing is reproducible rather than asserted. |
+
+## 10. The README carries every formula
+
+**A requirement, not a nicety.** `README.md` must state **every formula in the model explicitly** —
+the population flows and their order of operations, the attempted→published→billable chain, the T3
+allotment cutoff, the pre-buy blended rate, all four AI cost lines, storage as a cumulative, the
+rev-share threshold cliff, and the walk from gross revenue down to EBITDA.
+
+The reason is specific: the numbers this tool produces will be quoted — into the pricing doc, and
+eventually at people writing cheques. A number nobody can trace back to an arithmetic statement is a
+number nobody can defend. The README is where a reader (Ry in six months, or anyone he hands it to)
+checks the math **without reading `engine.js`**.
+
+`engine.js` and the README must not be allowed to drift. Each formula in the README carries the name
+of the function that implements it.

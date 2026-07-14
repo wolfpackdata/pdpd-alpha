@@ -210,6 +210,38 @@ theme or CSS assets) and is not negotiable:
 > never takes something off a merchant's store as a side effect of doing something else.** Removal
 > is always its own act, always asked for. `[Q39 — resolved]`
 
+> **[RULED — R3] When the merchant deletes pdpd's media by hand, pdpd reconciles on the next read
+> — and doing nothing is always safe.** `[Q40 — resolved]`
+>
+> pdpd **detects on the next read** that media it added is no longer on the page. It does not act on
+> that, argue with it, or re-add it. It simply **surfaces it the next time that page is opened in
+> pdpd**: the removed media appears **greyed out**, in place, carrying two buttons —
+>
+> | | |
+> |---|---|
+> | **↩ green — "restore to page"** | Put it back. pdpd added it, so pdpd may re-add it. |
+> | **✕ red — "confirm removed"** | Accept the merchant's deletion. The item leaves our record of the page. |
+>
+> **Doing nothing is a complete and safe answer.** Greyed-out media is treated by every downstream
+> mechanism as **invisible** — it is not in the page, not in the render, not in the diff, not in what
+> the preservation judge is protecting. The user is never blocked, never nagged, and never has to
+> resolve it to keep working.
+>
+> **And posting is what settles it.** If the user publishes changes to that page without pressing
+> either button, **the post confirms the removal** for that page, and the version committed to
+> history on-post records the media as gone. The rule in a sentence: **the version we commit is the
+> page as it actually is** — and a user who publishes a page while its greyed-out media sits there
+> untouched has, by publishing, told us that page no longer has it.
+>
+> **Why this shape is right.** The state pdpd is in here is *"my record disagrees with reality"* —
+> and the only honest thing to do with that is show the user both and let reality win by default.
+> The greyed-out item is not an error to be cleared; it is **information offered once**, at the
+> moment it is relevant, with the undo still available. Note which button is the *destructive* one:
+> **"confirm removed" is the one that throws away our ability to restore**, and it is also the one
+> the user gets for free by just carrying on — which is correct, because it is the one that agrees
+> with what they already did on their own store. **We never resurrect something the merchant deleted
+> just because we happen to remember it.**
+
 ### 4.5 The preservation judge (pre-publish integrity check)
 
 When the user settles on a layout, **a separate agent judges the final version against the
@@ -665,6 +697,12 @@ bounded by their own caps, visible to them in real time. **[R3]**
   [§10.7](#107-spend-controls--usage-visibility)
 - **Media is add-only, and the UI must say so before the user asks.** **[R3]** The primary image
   should *read* as locked — not silently refuse to move. → [§4.4a](#44a-media-safety--the-fourth-hard-constraint)
+- **Disagreement with reality is shown, not resolved behind the user's back.** **[R3]** When the
+  merchant deleted pdpd's media by hand, it comes back **greyed out with ↩ / ✕** — information
+  offered once, at the moment it's relevant, where **doing nothing is a valid answer**. The same
+  posture the *"your live page doesn't match what you exported"* event takes
+  ([§6](#6-data-platforms--integrations)). Two instances of one pattern: **surface the mismatch,
+  default to reality, keep the undo.**
 - No visual references, no app comparisons, no brand direction given in this recording.
   → [Q24](#design--ux)
 
@@ -876,7 +914,7 @@ So when a queued run would breach a daily or monthly cap, pdpd computes the **de
 | Door | What happens |
 |---|---|
 | **Pre-buy credits** | The CTA, and the recommended path: *"this run needs 1,800 more credits than your cap allows — buy them now at **25% off**."* The discount makes the door that unblocks the user **also the best-value door**, which is exactly the alignment you want at a payment wall. |
-| **Run it anyway** | The run proceeds and **does as many bulk actions as the account allows**, stopping cleanly at the cap. Nothing is broken; the run is simply partial, and reported as such. |
+| **Run it anyway** | The run proceeds and **does as many bulk actions as the account allows**, stopping cleanly at the cap. Nothing is broken; the run is simply partial, and reported as such — and **the unpublished remainder is handed back as a bulk draft [RULED — R3]**, so a partial run is a resumable one. |
 | **Save as a draft** | The run is parked as a **bulk action draft** ([§4.10](#410-bulk-actions--gated-on-published-evidence)) so the user can go **get permission for the additional spend** and come back to it intact. This is the door for the front-line editor who does not control the budget — which, per [§3](#3-users--personas), is *the primary persona*. |
 
 > **This is what makes the spend cap a feature rather than an obstacle.** A cap that silently
@@ -896,10 +934,25 @@ So when a queued run would breach a daily or monthly cap, pdpd computes the **de
 > cleanly mid-flight** — the "run it anyway" door requires exactly that. The forecast is a cheap
 > pre-flight query against the same numbers.
 >
-> **One derived point, mine and not ruled — flag it:** when "run it anyway" stops at the cap, the
-> **unpublished remainder should be handed back as a bulk draft** rather than discarded. It costs
-> nothing (the draft object already exists, and the selection rule re-resolves at run time), and it
-> turns a partial run into a resumable one without inventing a "paused run" state. Confirm or kill.
+> **The remainder comes back as a draft. [RULED — R3]** When "run it anyway" stops at the cap, the
+> **unpublished remainder is handed back as a bulk action draft** rather than discarded. It costs
+> nothing — the draft object already exists ([§4.10](#410-bulk-actions--gated-on-published-evidence))
+> and the selection rule re-resolves at run time — and it means **a partial run is a resumable one
+> without inventing a "paused run" state.** The user tops up their cap or buys credits, opens the
+> draft, and finishes the job.
+
+> **What a spend cap is, and what it is not. [RULED — R3]** The cap is the **user's own device for
+> not overspending by accident.** It is a **transparency and safety control**, not a pdpd-imposed
+> spend limit and not a commercial lever — we are not rationing anyone's usage, we are making sure
+> nobody wakes up to a bill they didn't mean to run up.
+>
+> This has one immediate consequence, and it is the reason Ry ruled it explicitly: **caps must not
+> be modeled as revenue ceilings.** A user who hits a cap and wants the volume raises the cap or
+> buys the credits — that is the whole point of the forecast and the three doors. Treating the
+> default cap as a bound on what a subscriber will ever spend would be modeling *our own guardrail*
+> as *their demand*, and it would understate the business. The
+> [financial simulator](../../../tools/financial-simulator/PLAN.md) therefore **does not model caps
+> at all**, deliberately, and says so.
 
 > **Why this belongs in the summary and not only in the pricing doc:** *"we're going to have to
 > optimize model use and content reading, so token use doesn't go out of control"* `[19:58]` is a
@@ -997,6 +1050,9 @@ the rest can be answered as we go.
 | **Q38** | **A cap breach is predicted, not hit.** pdpd forecasts that a bulk run will exceed the cap, computes the deficit in **credits**, and offers three doors: **pre-buy at 25% off** (the CTA), **run it anyway** (as much as the account allows), or **save as a bulk draft** and go get spend approval. |
 | **new** | **Bulk setups auto-save and can be saved as drafts.** A closed browser never destroys one; there is always a **"last bulk action setup."** A draft = exemplar PDP + selected target set + selection rule + timestamp + `draftID` + label/status + cost estimate. → [§4.10](#410-bulk-actions--gated-on-published-evidence) |
 | **Q39** | **Media pdpd added stays unless the user asks for it to go** — *"that would be rude!"* A revert does not strip media. **Removal is always its own act, never a side effect.** |
+| **Q40** | **Media the merchant deleted by hand is reconciled on the next read.** It shows **greyed out** with **↩ restore** / **✕ confirm removed**. **Doing nothing is safe** — greyed-out media is invisible to every downstream mechanism. **Publishing the page confirms the removal**, and the version committed on-post records it as gone. → [§4.4a](#44a-media-safety--the-fourth-hard-constraint) |
+| **new** | **A cap-stopped run hands its remainder back as a bulk draft** — a partial run is a resumable one, with no "paused run" state to invent. |
+| **new** | **A spend cap is the user's accident-prevention device, not a pdpd spend limit** — and therefore **must not be modeled as a revenue ceiling.** The financial simulator does not model caps at all, on purpose. |
 
 ### Scope & sequencing
 
@@ -1085,11 +1141,12 @@ the rest can be answered as we go.
   stays.** *"We're not going to remove media from the user's site unless they prompt us to, that
   would be rude!"* Removal is always its own act, never a side effect of another one — a revert of
   the description reverts the description. → [§4.4a](#44a-media-safety--the-fourth-hard-constraint)
-- **Q40.** *(The half of Q39 that survives.)* If the merchant **reorders or deletes pdpd-added
-  media by hand** in their own admin, our provenance record becomes a claim about a page we no
-  longer match. Since we now only ever remove media **on request**, the blast radius is small — but
-  we should still **detect the mismatch on the next read** rather than act on a stale record.
-  Cheap now, ugly later. → [§4.4a](#44a-media-safety--the-fourth-hard-constraint)
+- ~~**Q40.** What happens when the merchant deletes pdpd-added media by hand?~~ **[RESOLVED — R3]**
+  **Detected on the next read, and reconciled in the UI, never in the background.** The missing
+  media appears **greyed out** with **↩ restore to page** and **✕ confirm removed**; **doing nothing
+  is safe** (greyed-out media is invisible to the render, the diff, and the judge); and **publishing
+  the page confirms the removal** for that page, which is what the on-post version commit records.
+  → [§4.4a](#44a-media-safety--the-fourth-hard-constraint)
 
 ### Version control & A/B
 

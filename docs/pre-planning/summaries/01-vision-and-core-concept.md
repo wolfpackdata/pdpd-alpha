@@ -6,7 +6,7 @@
 | **Recorded** | 2026-07-13 |
 | **Summarized** | 2026-07-13 |
 | **Status** | draft → **under review** → settled |
-| **Editing rounds** | **Round 1 — 2026-07-13** (7 rulings) · **Round 2 — 2026-07-13** (the business model, end to end) · **Round 3 — 2026-07-13** (media safety, draft versions, store-email auth, spend controls) · **Round 4 — 2026-07-14** (the ICP, the editable field list, scale, volume rebates, the judge's economics) · **Round 5 — 2026-07-14** (page-builder detection, the ROI case, spot-check honesty, credits never expire; see [§13](#13-open-questions--contradictions)) |
+| **Editing rounds** | **Round 1 — 2026-07-13** (7 rulings) · **Round 2 — 2026-07-13** (the business model, end to end) · **Round 3 — 2026-07-13** (media safety, draft versions, store-email auth, spend controls) · **Round 4 — 2026-07-14** (the ICP, the editable field list, scale, volume rebates, the judge's economics) · **Round 5 — 2026-07-14** (page-builder detection, the ROI case, spot-check honesty, credits never expire) · **Round 6 — 2026-07-14** (the burst vs. the annuity, natural-break rollout; see [§13](#13-open-questions--contradictions)) |
 
 > **Not settled.** Nothing in [`planning/`](../../planning/), [`spec/`](../../spec/), or
 > [`design/`](../../design/) may be written from this document until its status reads
@@ -52,7 +52,19 @@
 > produced ([§10.9](#109-the-roi-case--the-arithmetic-that-sells)). The **bulk spot-check is
 > demoted from a QA gate to a confidence sample**, and redesigned to be worth a human's attention
 > ([§4.10](#410-bulk-actions--gated-on-published-evidence)). And **rebate credits never expire**
-> ([§10.3](#103-paid--three-tiers-month-to-month)). Everything still tagged `[UNCLEAR]` or
+> ([§10.3](#103-paid--three-tiers-month-to-month)).
+>
+> **Round 6 rulings** are marked **[RULED — R6]** and contain the most consequential thing said about
+> the business model since the meter itself: **a big catalog pays in a burst, not an annuity**
+> ([§10.10](#1010-the-burst-and-the-annuity--how-a-big-catalog-actually-pays)). A million-SKU merchant
+> spends **$8,000 once** to make their whole catalog correct — *"it's not like they'll need to spend
+> that again month after month"* — after which metered revenue falls ~98% and **the subscription is
+> the entire relationship.** The sales consequence is enormous (the alternative to pdpd isn't a
+> cheaper vendor, it's *the work never happening*); the modeling consequence is that **flat recurring
+> bulk usage is wrong** and the simulator must be rebuilt around burst-then-maintenance. R6 also rules
+> that the **staged rollout follows the catalog's own natural breaks** — tags, collections, URL
+> structure, template — **not arbitrary percentages**
+> ([§4.10](#410-bulk-actions--gated-on-published-evidence)). Everything still tagged `[UNCLEAR]` or
 > `[EXPLORING]` remains open.
 
 ## Conviction key
@@ -621,6 +633,45 @@ confirm the real listing still works. `[16:56]`
 > dangerous misunderstanding this product could create — because the day it misses something, they'd
 > conclude the sample was too small, when the truth is the sample was never the thing keeping them
 > safe.
+
+> **[RULED — R6] The staged rollout finds *natural* breaks — it does not slice by percentage.**
+> Ry: *"I love the staged rollout, and this should try to be smart and look for tags or URL structure
+> for natural breaks."*
+>
+> **A 1% tranche is an arbitrary line drawn through a catalog. A cohort is a group the merchant
+> already believes in** — and that difference is the whole value of stopping. *"We published the 340
+> pages tagged `climbing-gear`; take a look"* is a sentence a merchant can act on. *"We published
+> 1,000 random pages"* is not: they don't know what they're looking at, so they can't tell you whether
+> it's right.
+>
+> **Where the breaks come from — all free, all already in the catalog read:**
+>
+> | Source | Example |
+> |---|---|
+> | **Collections / categories** | Shopify collections, Woo product categories |
+> | **Tags** | the merchant's own taxonomy — *"they tagged it, so they think about it that way"* |
+> | **URL path structure** | `/collections/climbing/…`, `/product-category/hardware/…` |
+> | **Product type / vendor / brand** | often the truest grouping in a messy catalog |
+> | **Template / `template_suffix`** | pages that *render* alike will *break* alike — the most predictive break for our purposes |
+>
+> **Order the tranches by rising uncertainty, not by size.** Start with **the exemplar's own cohort**
+> — the group containing the page the user already published and approved, where we have the most
+> evidence the transformation applies. Then adjacent cohorts. Then the heterogeneous remainder, which
+> is where trouble lives, **last** — by which point the user has seen the pattern work several times
+> and knows what "right" looks like.
+>
+> **Two unifications fall out of this, and they are why it's cheap to build:**
+>
+> - **A cohort is the stratification key** for the confidence sample above. One spot-check per cohort,
+>   and the sample stops being a statistics problem and becomes an obvious one.
+> - **A cohort is a selection rule**, which the bulk draft already stores
+>   (see the draft-field table above). **The mechanism that resumes a run is the mechanism that
+>   stages one.** Same object.
+>
+> **Fallback:** a catalog with no usable structure (no tags, flat URLs, one template) falls back to a
+> size-based tranche. **Say so out loud when it happens** — *"we couldn't find a natural grouping, so
+> we're publishing the first 500"* — because a user who thinks we found structure that we didn't will
+> read a clean tranche as evidence about pages it says nothing about.
 
 **Cost is an explicit constraint:** *"we're going to have to optimize model use and content
 reading, so token use doesn't go out of control for these actions."* `[19:58]`
@@ -1386,6 +1437,71 @@ asset** and belongs to [`planning/06-go-to-market.md`](../../planning/06-go-to-m
    can replace the guess with an observed number.** The sales tool's central claim gets validated by
    the product it sells. That loop should be built on purpose.
 
+### 10.10 The burst and the annuity — how a big catalog actually pays
+
+**[RULED — R6]** Ry, on the million-SKU merchant:
+
+> *"$8,000 is easily justifiable for that month's PDP processing budget, and have 1,000,000
+> absolutely perfect, error-free, typo-free, SEO-optimized listings live on the site, with tens or
+> hundreds of hours of human capital freed up in parallel for revenue-driving activities. **It's not
+> like they'll need to spend that again month after month.**"*
+
+**The $8,000 month:**
+
+| | |
+|---|---|
+| Subscription — 20 stores × $150 | $3,000 |
+| Meter — 1,000,000 PDPs × $0.005 | $5,000 |
+| **Total, for a catalog that is now clean end to end** | **$8,000** |
+
+**And then it stops.** Next month the catalog is already correct; usage collapses to new products and
+revisions — call it 20,000 pages — which is **$100 of meter against a $3,000 subscription.**
+
+> **This is the most consequential thing said about the business model since the meter itself, and it
+> cuts two ways.**
+>
+> **The good half — the sales argument is unanswerable.** A million listings, hand-edited at fifteen
+> minutes each, is **250,000 hours — about $7.5M of loaded labor.** No one is ever going to authorize
+> that, which means **the alternative to pdpd is not "pay someone else." It is "it never happens."**
+> The catalog stays broken forever, quietly leaking conversion on a million pages. Against that,
+> $8,000 is not a cost to be justified; it is the price of an outcome that was previously *unavailable
+> at any price.* **The whale has no cost to avoid — which is exactly why the ROI calculator leads with
+> capacity gain, not cost avoidance ([§10.9](#109-the-roi-case--the-arithmetic-that-sells)).**
+>
+> **The dangerous half — metered revenue from a big catalog is a burst, not an annuity.** Month 1:
+> $8,000. Month 2 onward: $3,100. **The meter drops ~98% and never recovers**, because we *fixed the
+> thing they were paying us to fix.** That is the honest shape of a remediation business, and any
+> model that treats bulk usage as a flat recurring rate will wildly overstate the whale — see the
+> **[simulator's usage model](../../../tools/financial-simulator/PLAN.md#35-revenue)**, which currently
+> does exactly that and is now wrong.
+>
+> **So pdpd is two businesses, and R6 names them:**
+>
+> | | **The burst** | **The annuity** |
+> |---|---|---|
+> | What it is | Full-catalog remediation | Ongoing maintenance |
+> | Paid via | **The meter** | **The subscription** |
+> | Shape | One large month, then gone | Flat, forever |
+> | It buys | A clean catalog | New SKUs, revisions, metrics, version history, and (v2) A/B |
+> | Risk | **It ends** | **It has to be worth $3,000 after the burst is over** |
+>
+> **The retention question this creates is the one to worry about**, and it is new: *the month after a
+> merchant's catalog is perfect, why do they keep paying?* The answer had better be **the annuity
+> half of the product** — the ROI metrics that keep proving the edit worked, version control as the
+> system of record for every page, the new SKUs that arrive every week, and the iteration the metrics
+> point at. **If the merchant experiences pdpd as a one-time cleanup service, they will churn the
+> month after the burst, and the burst will have been the whole relationship.** → **[Q47](#business-model)**
+>
+> That is not a reason to fear the burst. **The burst is the best acquisition event this product
+> has** — nothing else gets a merchant to feel a million pages get better in a week. It is a reason to
+> make sure something is waiting on the other side of it.
+
+**And the hats are real. [R6]** *"Obviously they'll get some free pdpd.ai hats for all that spend!"*
+A spend-triggered swag gesture is a genuinely good instinct at exactly this moment — the moment a
+merchant has just written the biggest cheque of the relationship and is about to find out whether
+anyone noticed. **The burst is precisely where a company feels either celebrated or invoiced.**
+Parked as a go-to-market item, not a product one → [`planning/06-go-to-market.md`](../../planning/06-go-to-market.md).
+
 ## 11. Competitive positioning
 
 Not discussed in this recording, beyond the single claim that ROI tracking *"sets this apart
@@ -1510,6 +1626,16 @@ the rest can be answered as we go.
 | **Q43** | **The spot-check is a confidence sample, not a QA gate — and does not scale with the batch.** *"We have a judgment safety round, so spot checks are more for optics."* The judge already runs on **100%** of pages; the sample is the **human's window**, and human attention is fixed. Keep it **~25, stratified** (judge near-misses, biggest diffs, highest-revenue SKUs, one per template). **At scale the real instrument is a staged rollout** — publish 1%, stop, let them look. → [§4.10](#410-bulk-actions--gated-on-published-evidence) |
 | **Q44** | **Credits never expire.** *"C'mon, you know me by now."* Consistent with downgrade keeping everything. The balance is a **permanent liability**, **breakage is ~zero by policy** (not by assumption), and *"your credits never expire"* goes on the pricing page. → [§10.3](#103-paid--three-tiers-month-to-month) |
 | **noted** | **The 75% rebate tier was a deliberate stress test**, not a pricing proposal — Ry breaking his own model on purpose. It stays in the simulator as a **named adversarial scenario**, and the simulator grows a **stress-scenario library** so breaking the model is a feature rather than a favor. |
+
+### Round 6 — 2026-07-14 — the burst and the annuity
+
+| Q | Ruling |
+|---|---|
+| **Q45** | **The two revenue physics have a name, and it isn't "big vs. small customer" — it's *burst vs. annuity*.** A million-SKU merchant pays **$8,000 in one month** ($3,000 subscription + $5,000 meter) and gets a clean catalog. *"It's not like they'll need to spend that again month after month."* The meter is **remediation** revenue and it **ends**; the subscription is **maintenance** revenue and it persists. → [§10.10](#1010-the-burst-and-the-annuity--how-a-big-catalog-actually-pays) |
+| **new** | **The sales argument for a big catalog is not cost avoidance — there is no cost to avoid.** A million listings hand-edited at 15 min each is **250,000 hours, ~$7.5M of labor**. Nobody authorizes that, so **the alternative to pdpd is that it never happens.** $8,000 buys an outcome that was previously unavailable at any price. Confirms the ROI calculator's capacity-gain default. |
+| **new** | **The simulator's usage model is now wrong and must be rebuilt.** It treats bulk as a flat recurring rate, which turns a one-time burst into a perpetual annuity and **massively overstates every large customer.** Needs catalog-remediation burst → maintenance decay. → [`financial-simulator/PLAN.md`](../../../tools/financial-simulator/PLAN.md) |
+| **Q43 (extended)** | **Staged-rollout tranches follow the catalog's natural breaks** — tags, collections, URL structure, product type, **template** — *"this should try to be smart and look for tags or URL structure for natural breaks."* Order by **rising uncertainty**: the exemplar's own cohort first, the heterogeneous remainder last. **A cohort is also the stratification key for the confidence sample, and it *is* a selection rule** — the same object the bulk draft already stores. → [§4.10](#410-bulk-actions--gated-on-published-evidence) |
+| **new** | **Hats.** *"Obviously they'll get some free pdpd.ai hats for all that spend!"* A spend-triggered swag gesture, landing at the exact moment a merchant has written their biggest cheque and is waiting to see if anyone noticed. Go-to-market, not product. |
 
 ### Scope & sequencing
 
@@ -1691,11 +1817,17 @@ the rest can be answered as we go.
   calculator** for sales. → [§10.9](#109-the-roi-case--the-arithmetic-that-sells)
 - ~~**Q44.** **Do rebate credits expire?**~~ **[RESOLVED — R5]** **Never.** Consistent with downgrade
   keeping everything. Breakage is **~zero by policy**, and the model must say so.
-- **Q45.** **The ICP contains two different revenue physics, and the pricing doc has to serve both.**
-  `[NEW — R5]` At the 10-person content team, the meter is **$77** against a **$3,000** subscription —
-  97% of revenue is the flat fee. At a million published PDPs, the meter is **$5,000** against the
-  same $3,000, and it inverts. A change that optimizes one barely touches the other. **They are not
-  the same customer at different volumes.** → [§10.9](#109-the-roi-case--the-arithmetic-that-sells)
+- ~~**Q45.** **The ICP contains two different revenue physics.**~~ **[RESOLVED — R6]** They are
+  **burst** (remediation, paid by the meter, and it *ends*) and **annuity** (maintenance, paid by the
+  subscription, and it persists). The whale's $5,000 meter month is **not recurring** — the month
+  after, their catalog is already correct. → [§10.10](#1010-the-burst-and-the-annuity--how-a-big-catalog-actually-pays)
+- **Q47.** **The month after a merchant's catalog is perfect, why do they keep paying?** `[NEW — R6]`
+  The burst is the best acquisition event pdpd has, and it is also the moment the metered revenue
+  ends. The answer has to be the **annuity half of the product** — ROI metrics that keep proving the
+  edit worked, version control as the system of record, the new SKUs that arrive every week, and
+  (v2) A/B. **If pdpd is experienced as a one-time cleanup service, they churn the month after the
+  burst.** This is now the single biggest retention question in the business, and it is a
+  **product** question, not a pricing one.
 - **Q46.** **The 3× productivity multiplier is invented, and the entire ROI case rests on it.**
   `[NEW — R5]` It is the calculator's headline slider and our central sales claim. pdpd's own
   telemetry (hours-in-tool vs. pages published, [§4.11](#411-metrics--roi--in-scope-from-day-one))

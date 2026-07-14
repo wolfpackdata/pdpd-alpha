@@ -1,0 +1,321 @@
+# Financial Simulator — Plan
+
+| | |
+|---|---|
+| **What** | An internal, admin-only tool for experimenting with pdpd's pricing model and seeing the P&L fall out of it |
+| **Who uses it** | Ry. Nobody else. Ever. |
+| **Status** | **plan — approved shape, not yet built** |
+| **Decided** | 2026-07-13 (form factor, growth driver, funnel dynamics, P&L lines) |
+| **Blocks** | [`docs/planning/05-pricing-and-packaging.md`](../../docs/planning/05-pricing-and-packaging.md) — the subscription prices are still open ([summary 01 §10.7](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#107-still-open)), and this tool is how they get set |
+| **Sources** | [summary 01 §10](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#10-business-model) — the tier structure, the meter, the trial, the downgrade rules |
+
+> **This is not a financial document.** It does not do accounting, cash, working capital, deferred
+> revenue, taxes, or a balance sheet. It is a **directional simulator** whose job is to let Ry move
+> a price and watch the shape of the business change. A real financial model comes later and is a
+> different artifact. The tool itself must say so on its face — see [§8](#8-guardrails-against-being-mistaken-for-a-real-model).
+
+---
+
+## 1. Why this exists
+
+The business model is settled in structure and empty in numbers. [Summary 01 §10.3](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#103-paid--three-tiers-month-to-month)
+fixes three tiers, a per-PDP-published meter at $0.01 / $0.01 / $0.005, a 25%-off credit pre-buy,
+and an unspecified monthly credit allotment on tier 3 — and then says *"subscription figures are not
+yet set."* Those figures cannot be set by staring at them. They have to be set by watching what they
+do to the P&L across five years, against a free tier that costs real inference and returns nothing.
+
+So this tool comes **before** pricing, which comes before the pricing doc, which is a v1 planning
+dependency. It is not a nice-to-have that waits for pdpd to exist.
+
+It also does one thing nothing else in the repo does: it puts a number on **[Q37](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#business-model-1)**,
+the skipped-page exposure. §10.4 states plainly that we eat tokens on every page a bulk run
+pre-flights and then refuses to touch, and bill zero for them. That is the right incentive and an
+unbounded cost, and nobody knows how big it is. The simulator makes it a visible line.
+
+## 2. Form factor
+
+**A standalone, zero-dependency tool in this repo.** Not a route inside pdpd — pdpd doesn't exist,
+and the whole point is to produce numbers the build depends on.
+
+```
+tools/financial-simulator/
+  index.html          # the UI. Open by double-clicking. No server, no build step.
+  engine.js           # the model. A pure function: assumptions in → 60 months out.
+  ui.js               # inputs, grid, charts. Reads engine.js; holds no model logic.
+  styles.css
+  scenarios/
+    base.json         # named, version-controlled assumption sets
+    conservative.json
+    aggressive.json
+  engine.test.js      # node engine.test.js — no framework
+  README.md           # how to run it, and what it is not
+```
+
+**Constraints that keep it simple, and are load-bearing:**
+
+- **No build step, no npm install, no dependencies.** Classic `<script src>` tags, not ES modules —
+  ES modules are blocked over `file://`, classic scripts are not. So the tool opens by
+  double-clicking `index.html`, forever, with no toolchain to rot.
+- **Charts are hand-rolled SVG.** Three of them, all simple. A charting library would cost a build
+  step, which costs the previous bullet.
+- **`engine.js` is pure and has no DOM in it.** It takes an assumptions object and returns 60 months
+  of results. That is what makes it testable from node with no harness, and what stops the model
+  from getting tangled in the UI.
+- **Scenarios are JSON files in git.** So "the numbers we showed that investor in September" is a
+  commit, not a memory.
+
+## 3. The model
+
+### 3.1 Time
+
+Sixty months. **Month 1 is the current month** (July 2026), and years run from there — this is a
+five-year-from-now basis, not calendar years. Flag that in the UI so a year label is never
+misread.
+
+| Displayed as | Months |
+|---|---|
+| Monthly grid | 1–24 |
+| Annual totals column | Year 1 (1–12), Year 2 (13–24) |
+| Annual rows only | Year 3 (25–36), Year 4 (37–48), Year 5 (49–60) |
+
+The engine runs all 60 months monthly regardless; years 3–5 are an **aggregation of the same
+engine**, not a separate coarser model. One engine, two display resolutions.
+
+### 3.2 The unit is a store
+
+Paid tiers are priced per store and free is capped at one store, so **one subscriber = one connected
+store = one subscription**, not one company. Every per-subscriber assumption below (bulk actions,
+edits, seats) is per store. This is worth stating in the UI too, because it is the thing most easily
+misread when reading the grid six months from now.
+
+### 3.3 Populations
+
+Five states, tracked monthly:
+
+| State | Revenue | AI cost | Notes |
+|---|---|---|---|
+| **Free** | none | **yes — unlimited edits, judge on every one** | The cost center with no revenue against it |
+| **Trial** | **metered only** | yes, at tier-3 behavior | T3 features, subscription waived, bulk still bills (§10.5) |
+| **Tier 1** | sub + metered | yes | 5 seats |
+| **Tier 2** | sub + metered | yes | 20 seats |
+| **Tier 3** | sub + metered *above allotment* | yes | unlimited seats, included credits |
+
+### 3.4 Monthly flow — and the order it runs in
+
+Order of operations is where cohort models silently break, so it is specified, not left to the code:
+
+1. **Churn.** Each paid tier loses `churn_i`. A `downgrade_share` of those churners **return to free**
+   (§10.6 — they keep everything, stay connected, keep costing us inference, and remain a
+   re-conversion candidate); the rest exit entirely. Free loses `churn_free` (dormancy) to nothing.
+2. **Trial resolution.** Trials started last month resolve: `trial_conv` convert to paid (split by
+   the tier mix), the remainder fall back to free.
+3. **New free signups.** `signups_m1 × (1 + g_year)^(m−1)`, where `g` is overridable per year so
+   growth can decay instead of compounding to absurdity by month 60.
+4. **Trial starts.** `trial_start_rate` × the free base.
+5. **Direct conversion.** `conv_rate` × the free base **net of this month's trial starts** — a user
+   cannot both start a trial and convert directly in the same month. Split across tiers by the tier
+   mix.
+
+> **The two conversion inputs are one knob.** The brief asked for both a per-tier conversion rate
+> *and* a tier mix summing to 100%; those multiply out to the same thing. The tool takes **one
+> overall monthly free→paid conversion rate × a tier mix**, and *displays the three per-tier rates
+> as derived outputs*. The mix is the input to ground in research (§9); the rate is the input to
+> argue about.
+
+**Deliberate simplification:** trial re-eligibility after 6 months (§10.5 ¶6) is **not** modeled as a
+cohort-aged pool. `trial_start_rate` is applied flat to the free base, which folds re-trials in
+approximately. Noted here so it isn't discovered later as a bug.
+
+### 3.5 Revenue
+
+**Subscription** = `Σ (subscribers_i × price_i)`. Trials contribute **zero**.
+
+**Metered — the chain that matters:**
+
+```
+bulk_runs_per_store_month[tier]  ×  avg_pdps_per_run[tier]   =  PDPs ATTEMPTED
+PDPs attempted  ×  (1 − skip_rate)                           =  PDPs PUBLISHED   ← the only thing that bills
+```
+
+We pay AI on **attempted**. We bill on **published**. The gap is Q37, and it is a first-class line in
+the output.
+
+Then, per tier:
+
+- **T1 / T2:** every published PDP bills at list ($0.01).
+- **T3:** `max(0, published − monthly_allotment)` bills at $0.005. **Volume inside the allotment earns
+  nothing incremental and still costs us AI** — so the allotment is a revenue suppressor and a margin
+  risk, and sizing it is one of the main things the tool exists to do.
+- **Trial:** bills at the T3 rate with **no allotment** — the trial waives the *subscription*, and the
+  allotment is part of the subscription. *(This is a policy reading, not a stated ruling. If a
+  trialist should get the allotment, the trial is giving away free bulk, and the tool will show
+  exactly how much. Flagged as an open question — §9.)*
+- **Pre-buy:** `prebuy_share` of billable volume is bought as credits at 25% off, giving an effective
+  rate of `list × (1 − 0.25 × prebuy_share)`. Without this the model bills every PDP at sticker and
+  overstates usage revenue.
+
+**Revenue deductions** (shown as their own block, so gross-vs-net is never fudged):
+
+| Line | Default | Note |
+|---|---|---|
+| **App-store revenue share** | 15%, above a **$1M/yr threshold**; toggleable | The largest line not in the original brief. Shopify takes 0% on the first $1M of annual app revenue and 15% thereafter. There is a **cliff in the model** at $1M and it should be visible. Toggle off for direct distribution. |
+| **Payment processing** | 2.9% + $0.30 per invoice | The fixed 30¢ is a real drag on low-ticket monthly subs and worse on small metered invoices. Invoice count = paying subscribers, +1 per metered bill. |
+
+`Gross revenue − deductions = **Net revenue**`, which is the top of the P&L.
+
+### 3.6 COGS
+
+**AI cost — four separate visible lines, because they tell four different stories:**
+
+| Line | Formula |
+|---|---|
+| AI — **free tier** | `free_subs × edits_per_free_store × cost_per_edit` |
+| AI — **paid single edits** | `(paid + trial) × edits_per_paid_store × cost_per_edit` |
+| AI — **bulk, billable** | `PDPs published × cost_per_bulk_pdp` |
+| AI — **bulk, skipped (unbilled)** | `(PDPs attempted − published) × cost_per_bulk_pdp` ← **Q37** |
+
+The free-tier line may well be the largest single expense in year one, and burying it inside a
+blended "AI cost" number would hide the one thing about this business model that most deserves to be
+watched.
+
+**Infrastructure:**
+
+| Line | Formula |
+|---|---|
+| Hosting | `base_monthly + (per_subscriber × all subscribers, free included)` |
+| **Storage & egress** | `cumulative_published_versions × $/version/month` |
+
+Storage is the only expense in the model that **never goes down** — we keep the pristine original and
+every published version forever, for catalogs "up to millions," and a churned customer's history
+doesn't evaporate. It is a cumulative state variable, not a function of the current subscriber count.
+
+`Net revenue − COGS = **Gross profit** / **gross margin %**`.
+
+### 3.7 Operating expenses
+
+**Payroll — milestone-driven.** An editable table keyed to **paid subscriber count** (not revenue —
+say so if you'd rather key it to ARR):
+
+| Trigger (paid subs ≥) | Role | Base salary |
+|---|---|---|
+| 0 | Founder | *(editable)* |
+| … | … | … |
+
+Monthly cost = `Σ salaries of every role whose threshold is met ÷ 12 × loading_factor`, where
+`loading_factor` defaults to **1.25** (benefits, payroll tax). Roles never un-hire when subscribers
+dip — a ratchet, which is both realistic and pessimistic.
+
+**Sales & marketing.** Entered as a **$/month figure per year** (five values). It does **not** drive
+signups — signups are entered directly. But the tool computes and displays two derived sanity checks:
+
+- **Implied signup CAC** = `S&M ÷ new free signups`
+- **Implied paid CAC** = `S&M ÷ new paid subscribers`
+
+If either goes absurd, the assumption set is incoherent, and you see it immediately rather than
+learning it from an investor.
+
+**G&A / contingency.** A flat % of opex (default **10%**) covering legal, accounting, insurance,
+software seats, and everything a high-level model shouldn't enumerate.
+
+`Gross profit − payroll − S&M − G&A = **EBITDA**` — and the model **stops there**. No taxes, no
+depreciation, no cash.
+
+## 4. Inputs — the full knob list
+
+Every one of these is editable in the UI, and every one is a field in a scenario JSON.
+
+| Group | Knobs |
+|---|---|
+| **Starting position** | Subscribers at month 0 for free / T1 / T2 / T3 |
+| **Growth** | New free signups in month 1 · monthly growth rate, **overridable per year** (5 values) |
+| **Funnel** | Free→paid monthly conversion % · **tier mix** (T1/T2/T3, sums to 100) · trial start rate (% of free/mo) · trial→paid conversion % |
+| **Retention** | Monthly churn % per paid tier · free dormancy % · **downgrade share** (what fraction of paid churn returns to free rather than leaving) |
+| **Pricing** | Monthly price T1 / T2 / T3 · **meter rate** per tier · **T3 credit allotment** (PDPs/mo included) · pre-buy discount % (default 25) · **pre-buy share** of volume |
+| **Usage** | Bulk runs per store/month **per tier** · avg PDPs per run **per tier** · **skip rate %** · single-page edits per store/month, free vs. paid |
+| **AI cost** | $ per single edit (incl. the judge) · $ per bulk PDP processed |
+| **Infra** | Hosting base $/mo · hosting $/subscriber/mo · storage $/stored version/mo |
+| **Deductions** | App-store rev share % · rev-share threshold ($) · app-store on/off · processing % · processing $/invoice |
+| **Opex** | Payroll milestone table (threshold → role → salary) · loading factor · S&M $/mo per year · G&A % |
+
+## 5. Outputs
+
+**Headline strip** — the five numbers anyone asks for first:
+
+- Exit ARR (month 60) · Paid subscribers at exit · Gross margin % · **EBITDA breakeven month** ·
+  **Peak cumulative loss** (running sum of EBITDA at its worst — the closest thing to "how much money
+  does this need," and the number an investor reaches for immediately)
+
+**The grid** — months 1–24 across, with Year 1 and Year 2 total columns, then Year 3/4/5 as annual
+rows. Rows are grouped and collapsible, because the full row list is long:
+
+```
+SUBSCRIBERS      free · trial · T1 · T2 · T3 · total paid
+REVENUE          subscription · metered · gross · (app-store share) · (processing) · NET REVENUE
+COGS             AI free · AI paid edits · AI bulk billable · AI bulk skipped · hosting · storage
+                 GROSS PROFIT · gross margin %
+OPEX             payroll (headcount) · S&M · G&A
+                 EBITDA · EBITDA margin %
+MEMO             implied signup CAC · implied paid CAC · PDPs published · PDPs skipped · cumulative EBITDA
+```
+
+**Three charts**, hand-rolled SVG (load the `dataviz` skill before writing any of them):
+
+1. Subscribers by tier — stacked area, 60 months
+2. Net revenue vs. total expense — two lines, with the crossover visible
+3. Gross margin % — a line, because watching it sag as the free tier grows is the point
+
+**Everything recomputes live.** Move a slider, the grid moves. That is the entire value of a
+simulator over a spreadsheet, and it is why the engine has to be a fast pure function.
+
+**Export:** CSV of the grid, and a print-friendly view. Scenarios save to and load from
+`scenarios/*.json`.
+
+## 6. Build phases
+
+| # | Phase | Done when |
+|---|---|---|
+| 1 | **Engine** — `engine.js`, pure, 60-month loop | `node engine.test.js` passes: populations conserve (nobody is created or destroyed by accident), a zero-growth scenario stays flat, a known hand-computed month matches |
+| 2 | **Inputs panel** | Every knob in §4 is editable and persists to localStorage |
+| 3 | **Grid** | Monthly 1–24 + annual Y1–Y5, collapsible groups, live recompute |
+| 4 | **Charts + headline strip** | The five headline numbers and three charts |
+| 5 | **Scenarios + export** | Named JSON scenarios in git, CSV export, print view |
+
+Phase 1 is the only one with any real risk in it. Phases 2–5 are assembly.
+
+## 7. Defaults, and the honesty problem with them
+
+The tool ships with a `base.json` whose numbers are **placeholders, and marked as such in the UI**.
+Two of them are load-bearing and currently invented:
+
+- **The tier mix.** Ry's brief says this is *"what we will base on research."* It isn't researched yet.
+- **The free→paid conversion rate.** Freemium conversion for a Shopify-app-distributed tool with a
+  genuinely useful free tier is knowable from market data, and we don't know it.
+
+A simulator with plausible-looking defaults is more dangerous than one with obviously-fake defaults,
+because plausible numbers get quoted. So: **the placeholder defaults are deliberately round and
+obviously arbitrary** (5%, 50/30/20) until the research lands, and the UI marks any un-grounded
+assumption. **Follow-on task: a research pass to ground the tier mix, the conversion rate, churn, and
+the AI cost per edit** — the last of which we can measure ourselves once there's a working edit loop,
+and should.
+
+## 8. Guardrails against being mistaken for a real model
+
+Small, cheap, and worth doing on day one:
+
+- A persistent banner in the tool: *directional simulator — not a financial statement, not for
+  accounting.*
+- No cash, no balance sheet, no deferred revenue, no taxes. Stopping at EBITDA is a feature.
+- Every displayed assumption carries its provenance: **ruled** (from summary 01), **researched**, or
+  **guessed**. Guessed is the default and it should look like it.
+
+## 9. Open questions this plan does not close
+
+1. **Does a trialist get the T3 credit allotment?** The plan assumes **no** — the trial waives the
+   subscription, and the allotment is part of the subscription. If yes, the trial gives away free bulk
+   at a rate the tool will quantify. **A pricing ruling, not a tool decision.**
+2. **Payroll milestones keyed to paid subscribers or to ARR?** Plan assumes paid subscribers.
+3. **Is a "credit" one PDP published?** The plan assumes yes ($0.01 / $0.005 of value per credit,
+   T3 allotment denominated in PDPs). If credits are dollar-denominated instead, §3.5 changes.
+4. **What does the tool say back to [`05-pricing-and-packaging.md`](../../docs/planning/05-pricing-and-packaging.md)?**
+   Once prices are chosen here, that doc is unblocked — and this plan proposes the pricing doc cite
+   the scenario JSON that produced its numbers, so the reasoning is reproducible rather than asserted.

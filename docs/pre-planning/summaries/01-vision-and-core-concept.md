@@ -6,7 +6,7 @@
 | **Recorded** | 2026-07-13 |
 | **Summarized** | 2026-07-13 |
 | **Status** | draft → **under review** → settled |
-| **Editing rounds** | **Round 1 — 2026-07-13** (7 rulings) · **Round 2 — 2026-07-13** (the business model, end to end; see [§13](#13-open-questions--contradictions)) |
+| **Editing rounds** | **Round 1 — 2026-07-13** (7 rulings) · **Round 2 — 2026-07-13** (the business model, end to end) · **Round 3 — 2026-07-13** (media safety, draft versions, store-email auth, spend controls; see [§13](#13-open-questions--contradictions)) |
 
 > **Not settled.** Nothing in [`planning/`](../../planning/), [`spec/`](../../spec/), or
 > [`design/`](../../design/) may be written from this document until its status reads
@@ -20,8 +20,15 @@
 > **Round 2 rulings** are marked **[RULED — R2]** and close the business model: the tier
 > structure and its meter, the free tier's exact boundaries, and — the one with real
 > architectural teeth — **a verified store connection is now mandatory on every tier**, which
-> overrides the transcript at `[15:03]`. Everything still tagged `[UNCLEAR]` or `[EXPLORING]`
-> remains open.
+> overrides the transcript at `[15:03]`.
+>
+> **Round 3 rulings** are marked **[RULED — R3]** and add the **fourth hard constraint —
+> pdpd may add media but may never remove or displace media it did not add** ([§4.4a](#44a-media-safety--the-fourth-hard-constraint)) —
+> plus **draft versions** ([§4.7](#47-version-control)), **store-email authentication**
+> ([§4.1](#41-site--style-ingestion--three-paths)), and **user-set spend caps with a usage
+> dashboard** ([§10.7](#107-spend-controls--usage-visibility)). R3 also **kills the re-offerable
+> trial**: the 30-day tier-3 trial is once per account, forever. Everything still tagged
+> `[UNCLEAR]` or `[EXPLORING]` remains open.
 
 ## Conviction key
 
@@ -107,6 +114,19 @@ site's CSS. Three routes, all named: **[DECIDED]** that all three exist. `[02:10
 > merchant's stylesheet **already** defines, or with self-contained inline styles. Any generated
 > HTML that would need a new CSS rule to look right is a bug, not a feature.
 
+> **[RULED — R3] Authentication is by an email attached to the official store.** The connection
+> in path **C** is not merely "an OAuth handshake happened" — the user must authenticate with an
+> **email associated with the official store account**, which is what actually proves they have
+> permission to read from (and, on a paid tier, write to) that store. A store connection made
+> from an unaffiliated email is not a store connection; it is a stranger holding a token.
+>
+> This is the mechanism behind the mandatory-connection ruling in [§6](#6-data-platforms--integrations)
+> — the plagiarism gate is only as strong as the identity behind it. All three platforms hand
+> back the authenticating account's identity on OAuth, so this is a check pdpd can actually make
+> rather than a promise it merely states. **The same identity gates both scopes:** the read
+> connection proves *you may look at this store*, and the second, explicit write authorization
+> proves *you may change it* — and both must come from the store's own account.
+
 ### 4.2 Site-map / catalog learning
 
 A second agent (*"another agent. Or skill set"*) reads the site's **sitemap** to learn how to
@@ -146,6 +166,37 @@ store it for later?"* The user answers in natural language — *"put it in the m
 
 Note the implication: there is a **persistent asset library** per account, not just per edit.
 **[LEANING]** — implied by *"store it for later,"* never stated outright. → [Q12](#assets)
+
+### 4.4a Media safety — the fourth hard constraint
+
+**[RULED — R3]** pdpd's power over media is **additive only**. This sits beside the other three
+hard constraints (never create a page, never write outside the designated field, never modify
+theme or CSS assets) and is not negotiable:
+
+- **pdpd may ADD media to a page. pdpd may never remove media it did not add.** Any image, video,
+  or other media present at the **baseline read** is beyond pdpd's reach — it cannot be deleted,
+  and it cannot be replaced.
+- **Media pdpd added is media pdpd may remove.** If a user placed additional media on a page
+  *through the pdpd interface*, that specific media can be removed later if they want it gone.
+  Provenance is what confers the right to delete, so **every media item must carry an
+  added-by-pdpd flag** in the data model from day one.
+- **The primary image is untouchable and unsortable.** The image that was primary at the moment of
+  the baseline read stays primary and stays in position, permanently. pdpd may **re-order the rest
+  of the carousel**, but the primary slot is frozen.
+- **Anything pdpd adds is appended after all existing media.** New media never interleaves with
+  the merchant's own and never lands ahead of it.
+
+> **Why this is a hard constraint and not a setting:** the primary product image is the single
+> highest-stakes asset on a PDP — it is what shows in search results, in collection grids, in ad
+> units, and in every marketplace feed the merchant syndicates to. A tool that could silently
+> swap it is a tool that can destroy a merchant's advertising overnight, and that is *"just brutal
+> for the client"* `[11:18]` in exactly the way the whole safety architecture exists to prevent.
+> The additive-only rule means the worst thing a bad pdpd run can do to a merchant's media is
+> **add something they have to delete** — never take something away they cannot get back.
+>
+> It also means media deletion is a **capability pdpd simply does not have**, not a permission it
+> withholds. Removing the ability from the code is stronger than gating it, and it is the cheapest
+> possible answer to an app-store reviewer asking what this app can do to a store's images.
 
 ### 4.5 The preservation judge (pre-publish integrity check)
 
@@ -187,6 +238,9 @@ Stated with more force than anything else in the recording. **[DECIDED]**, all o
   *"it's crucial that PDPD not interfere with that code."* `[11:18]`
 - **Diff and paper trail.** Compare before/after against what the user provided, keep the trail,
   *"so we can always revert."* `[12:13]`
+- **Media is additive only.** **[RULED — R3]** No media present at the baseline read is ever
+  removed, replaced, or displaced from the primary slot — see
+  [§4.4a](#44a-media-safety--the-fourth-hard-constraint).
 
 **[UNCLEAR]** BigCommerce and WooCommerce field mechanics — *"I don't know how BigCommerce and
 WooCommerce would be different, but it's probably very similar."* `[10:01]` → [Q14](#publishing--safety)
@@ -199,10 +253,18 @@ WooCommerce would be different, but it's probably very similar."* `[10:01]` → 
 - Keep the **pristine original** — *"the version that they sent us that has never been touched
   by PDP"* — forever.
 - Keep **every version they publish**.
-- **Do not** keep every conversational iteration: *"We don't necessarily need to save every
-  iteration that they do interfacing with the natural language. But I do want to save any
-  version that they post to their site."* **[LEANING]** — worth re-litigating, see
-  [Q19](#version-control--ab).
+- **The user can save an iteration as a *draft* — into version history, without publishing it.**
+  **[RULED — R3]** This is an explicit, deliberate act ("keep this one"), not an autosave, and it
+  is what lets a user return to a promising iteration they never put on their site.
+- **Drafts are deletable; published versions are not.** **[RULED — R3]** A user may prune any
+  unpublished draft out of their version history at will. **Anything that was published is
+  permanent** — it is the paper trail that revert, the diff, and every metrics baseline hang on,
+  and a user who could delete it could delete the evidence of what pdpd did to their store.
+- **Do not** keep every conversational iteration *automatically*: *"We don't necessarily need to
+  save every iteration that they do interfacing with the natural language. But I do want to save
+  any version that they post to their site."* **[LEANING]** — the draft ruling above is the
+  middle path (the user picks what's worth keeping), but the question of whether we should *also*
+  retain the full trail is still live → [Q19](#version-control--ab).
 - Implementation preference: **actual Git**, if it fits — *"if I can use [Git] to do the version
   tracking per account… that would be great because I know GitHub and love it. Uhm, but if
   there's some other version control front end that's better, I will adopt that instead."*
@@ -397,9 +459,10 @@ reads the sitemap and learns where PDPs live. `[02:10]`–`[04:13]`
 
 **Flow B — edit one PDP (the core loop).** Pick a PDP → prompt in natural language → pdpd
 generates option 1 → view before/after side-by-side or in a carousel, rendered in the site's CSS
-→ iterate conversationally (overwrite the option, or fork option 2, option 3) → upload assets,
-answer *"where should this go?"* → settle on a version → preservation judge compares it to the
-original → approve → **the publish step forks by tier [R1]:**
+→ iterate conversationally (overwrite the option, or fork option 2, option 3; **save any iteration
+as a draft to come back to [R3]**) → upload assets, answer *"where should this go?"* — **appended
+after the existing media, which is never removed or displaced [R3]** → settle on a version →
+preservation judge compares it to the original → approve → **the publish step forks by tier [R1]:**
 
 - **Free / read-only:** the judge's findings are shown as a **warning** → pdpd puts the finished
   description (and SEO text) on the **clipboard**, in the format the *connected platform's*
@@ -518,15 +581,22 @@ asset placement; propose SEO content; read pages.
 approval of the exemplar, then approval of the batch against it).
 
 **Must never:** create a page on a merchant's site `[09:21]`; write outside the designated
-field(s) `[10:01]`; disturb custom code, third-party app hooks, or advertising integrations
-`[11:18]`; publish without a preservation-judge pass `[08:43]`; publish without a pre- and
-post-read of the whole page and a diff on file `[12:13]`.
+field(s) `[10:01]`; modify theme or CSS assets **[R1]**; **remove, replace, or reorder media it
+did not add — and never, under any circumstance, touch the primary image [R3]** (see
+[§4.4a](#44a-media-safety--the-fourth-hard-constraint)); disturb custom code, third-party app
+hooks, or advertising integrations `[11:18]`; publish without a preservation-judge pass `[08:43]`;
+publish without a pre- and post-read of the whole page and a diff on file `[12:13]`; **delete a
+published version from a user's history [R3]**.
 
 **Must refuse to act, and escalate to a human, when:** a bulk target *"looks wildly different
 than the user's input"* — flag it, skip it, bucket it for review. `[19:21]`
 
-**Cost is a guardrail, not just a bill:** model use and page reading must be optimized so token
-spend on bulk *"doesn't go out of control."* `[19:58]`
+**Must stop, mid-flight, when:** a run would carry the user past their **daily or monthly spend
+cap** **[R3]** — see [§10.7](#107-spend-controls--usage-visibility).
+
+**Cost is a guardrail twice over, not just a bill:** model use and page reading must be optimized
+so *our* token spend on bulk *"doesn't go out of control"* `[19:58]` — and the *user's* spend is
+bounded by their own caps, visible to them in real time. **[R3]**
 
 ## 8. Design & UX cues
 
@@ -542,6 +612,12 @@ spend on bulk *"doesn't go out of control."* `[19:58]`
   / running / reported — plus a **review-before-apply bucket** the user works afterward. `[18:34]`
 - **Reports are for showing your boss.** Percent change, trailing windows, top-10 lists; legible
   at a glance, *"without needing to do heavy statistics."* `[22:03]` `[22:33]`
+- **Today's spend is on-screen, not on the invoice.** **[R3]** Plus a `Usage` section in settings
+  carrying real usage and spend reporting, and caps the user sets themselves. A metered product
+  that hides its meter is a product people are afraid to press the button on. →
+  [§10.7](#107-spend-controls--usage-visibility)
+- **Media is add-only, and the UI must say so before the user asks.** **[R3]** The primary image
+  should *read* as locked — not silently refuse to move. → [§4.4a](#44a-media-safety--the-fourth-hard-constraint)
 - No visual references, no app comparisons, no brand direction given in this recording.
   → [Q24](#design--ux)
 
@@ -623,14 +699,23 @@ month,"* which is the precise opposite of the product's thesis `[01:03]`. The bo
 **[RULED — R2]** All three unlock write access (behind a second, explicit authorization),
 **post-to-site**, and **bulk actions**. **No annual option** — every tier is month-to-month.
 
-| | **Seats** (per store) | **Bulk** | **Credits** |
-|---|---|---|---|
-| **Tier 1** | up to **5** | **$0.01** / PDP published | pre-buy at **25% off** |
-| **Tier 2** | up to **20** | **$0.01** / PDP published | pre-buy at **25% off** |
-| **Tier 3** | **unlimited** | **$0.005** / PDP published | **monthly allotment included**, plus pre-buy at 25% off |
+| | **Subscription** (per store / mo) | **Seats** (per store) | **Bulk** | **Credits** |
+|---|---|---|---|---|
+| **Tier 1** | **$10** | up to **5** | **$0.01** / PDP published | pre-buy at **25% off** |
+| **Tier 2** | **$25** | up to **20** | **$0.01** / PDP published | pre-buy at **25% off** |
+| **Tier 3** | **$150** | **unlimited** | **$0.005** / PDP published | **monthly allotment included**, plus pre-buy at 25% off |
 
-*(Subscription figures are not yet set. The **structure** is what R2 ruled; the numbers are for
-[`planning/05-pricing-and-packaging.md`](../../planning/05-pricing-and-packaging.md).)*
+> **The subscription figures are [RULED — R3] *placeholders*, and Ry said so when he set them.**
+> They exist so that every downstream document — the financial simulator, the P&L model, the
+> packaging doc — has a concrete number to compute against instead of a blank. **They are not a
+> pricing decision** and nothing may cite them as one. The real numbers are
+> [`planning/05-pricing-and-packaging.md`](../../planning/05-pricing-and-packaging.md)'s job, and
+> anything built on these must survive them changing.
+>
+> What is *not* a placeholder is the **structure** R2 ruled: flat per store, seat-banded, plus a
+> usage meter on bulk — and the **shape** of the ladder these numbers sketch, where tier 3 is a
+> step-change rather than an increment (a 6× jump from tier 2, for unlimited seats, cheaper bulk,
+> and an included credit allotment).
 
 ### 10.4 The meter — one PDP successfully published
 
@@ -671,14 +756,22 @@ and *"per-PDP-published"* is the most legible unit the product can offer.
    (*"4,312 PDPs × $0.005 = $21.56"*). Single-page publishing during the trial is free and
    uncarded — **the trust-building act is never behind a payment form.**
 5. **Downgrade keeps everything** (see [§10.6](#106-downgrade)).
-6. **The trial is re-offerable.** A user who downgrades to free can take tier 3 again, free,
-   **after 6 months**.
+6. **The trial is once. It is never re-offered.** **[RULED — R3]** A user who takes the 30-day
+   tier-3 trial and downgrades to free does **not** get another one — not after 6 months, not
+   ever. This **reverses R2's re-offerable trial**, which is retired.
 
 > **Why this is right, and why it should survive contact with a growth consultant:** nobody is
 > ever asked to grant write access to their store before they have watched pdpd work on it. The
 > two scary asks — *let us write to your store* and *give us your card* — are **separated**, and
 > each lands at the moment its value is most obvious. And "free" is never a lesser thing a user
 > got stuck with when a clock ran out; it is where they chose to start.
+>
+> **And the trial keeps its weight because it only comes around once.** A recurring free tier-3
+> window is not a trial, it is a discount schedule — it teaches a patient user to bulk-publish in
+> 30-day bursts twice a year and never subscribe, and it makes the single most valuable thing
+> pdpd gives away feel routine. The offer never expiring (item 2) is what makes once-only fair:
+> the user is never rushed into spending it, so they have no grievance when it's gone. **Never
+> expiring and never repeating are the same ruling seen from two sides.**
 
 ### 10.6 Downgrade
 
@@ -694,10 +787,54 @@ connected on its read scope; the editing loop keeps working; new edits go to the
 > a downgraded user does not pay, the evidence that they should gets stronger** — their ROI charts
 > keep accruing on 5,000 pages pdpd edited, in a tool that will no longer publish for them.
 
-### 10.7 Still open
+### 10.7 Spend controls & usage visibility
 
-- **The subscription prices themselves.** R2 ruled the structure; the numbers are for the pricing
-  doc.
+**[RULED — R3]** A metered product owes the user a brake and a speedometer. Both are **in v1**,
+and they are a **product surface, not a billing afterthought.**
+
+**The brake — user-set guardrails.**
+
+- The user can set a **daily spend cap** and a **monthly spend cap** on their account.
+- **Every paid account has a monthly cap by default** — it is never zero, never unset, and a user
+  who never opens settings is still protected:
+
+  | | **Default monthly cap** |
+  |---|---|
+  | **Tier 1** | **$50** |
+  | **Tier 2** | **$50** |
+  | **Tier 3** | **$100** |
+
+- Caps are the user's to raise, lower, or (with a deliberate act) remove. The default is a floor
+  of safety, not a ceiling on the business.
+
+**The speedometer — usage always visible.**
+
+- **Today's spend is shown clearly, in the product**, not buried in an invoice at month's end.
+- **Settings carries a `Usage` section** with legible usage and spend reporting: what has been
+  spent today, month-to-date, against which caps, and on what — bulk runs, PDPs published, credits
+  drawn.
+- The bulk pre-flight estimate already promised in [§10.5](#105-the-ladder--free--trial--paid)
+  (*"4,312 PDPs × $0.005 = $21.56"*) is the same surface seen from the other end: **the cost is
+  known before the spend and visible after it.**
+
+> **Why this belongs in the summary and not only in the pricing doc:** *"we're going to have to
+> optimize model use and content reading, so token use doesn't go out of control"* `[19:58]` is a
+> constraint Ry stated about **our** costs. This is the same sentence pointed at the **user's**
+> costs — and a merchant who cannot see, predict, and bound what a bulk run will cost them will
+> not run one. A cap that stops a runaway job is worth more to adoption than a discount.
+>
+> It also has architectural teeth: **spend must be metered and enforced in real time during a bulk
+> run**, not reconciled afterward, because a cap that is only discovered at invoice time is not a
+> cap. The meter that bills ([§10.4](#104-the-meter--one-pdp-successfully-published)) and the meter
+> that enforces the cap are **the same meter**, and it has to be able to halt a run mid-flight.
+> What happens to a batch stopped by its own cap — paused and resumable, or reported and closed —
+> is [Q38](#business-model-1).
+
+### 10.8 Still open
+
+- **The subscription prices themselves.** R3 set **$10 / $25 / $150 per store** as explicit
+  **placeholders** so downstream models have something to compute against
+  ([§10.3](#103-paid--three-tiers-month-to-month)). The real numbers are the pricing doc's.
 - **The exact paid KPI list** — a **post-build-1 question**, by Ry's explicit call: *"I won't know
   until I experiment."* The *shape* is fixed (see [§4.11](#411-metrics--roi--in-scope-from-day-one)):
   three KPIs free, conversion + the full top-5 paid, plus the longer windows and full-catalog
@@ -715,22 +852,24 @@ and should be reconciled against this summary rather than restated here. → [Q2
 
 ## 12. Scope calls
 
-**Updated with round-1 and round-2 rulings.**
+**Updated with round-1, round-2, and round-3 rulings.**
 
 | In v1 | Deliberately out (permanent) | v2 / later |
 |---|---|---|
 | Shopify, WooCommerce, BigCommerce `[01:36]` | **Creating any page on a merchant's site** `[09:21]` | **All A/B** — engine, version marking, and data hand-off alike **[R1]** |
-| Style ingestion: URL, upload, platform API `[02:10]` — **all layered on a required store connection [R2]** | **Writing outside the designated field(s)** `[10:01]` | Catalog-wide reporting, top-10 lists, the data-science layer `[22:33]` — needs a year of data to say anything true |
+| Style ingestion: URL, upload, platform API `[02:10]` — **all layered on a required store connection [R2]**, authenticated by a **store-associated email [R3]** | **Writing outside the designated field(s)** `[10:01]` | Catalog-wide reporting, top-10 lists, the data-science layer `[22:33]` — needs a year of data to say anything true |
 | Single-PDP NL editing in a sandbox `[04:45]` | **Modifying theme or CSS assets** — *"just like a front-end employee couldn't"* **[R1]** | Magento / Adobe Commerce, custom sites `[01:36]` (see [ADR 0001](../../decisions/0001-v1-platform-support.md)) |
-| Before/after render in the site's CSS `[06:35]` | Being the system of record for revenue data `[23:24]` | **The exact paid KPI list** — post-build-1, by Ry's call: *"I won't know until I experiment"* **[R2]** |
-| Asset upload + placement `[07:40]` | **Any anonymous / no-store-connection mode** — the plagiarism gate **[R2]** | |
-| Preservation judge `[08:43]` — **on every tier, free included [R2]** | **Bulk hand-off in free, in any form** — no CSV, no file export **[R2]** | **Maybe, if cheap:** preview / test-store publishing `[15:03]` — still `[EXPLORING]`, nothing depends on it |
-| Field-scoped publish w/ pre+post read, diff, revert `[12:13]` | | |
-| Version control `[12:37]` — **works in the free tier too** **[R1]**, **verified by public-page re-read [R2]** | | |
+| Before/after render in the site's CSS `[06:35]` | **Removing or replacing any media pdpd didn't add — and touching the primary image at all** **[R3]** | **The exact paid KPI list** — post-build-1, by Ry's call: *"I won't know until I experiment"* **[R2]** |
+| Asset upload + placement `[07:40]` — **additive only, appended after existing media [R3]** | **Deleting a published version from history** **[R3]** | |
+| **Media re-ordering in the carousel — but never the primary slot** **[R3]** | Being the system of record for revenue data `[23:24]` | |
+| Preservation judge `[08:43]` — **on every tier, free included [R2]** | **Any anonymous / no-store-connection mode** — the plagiarism gate **[R2]** | |
+| Field-scoped publish w/ pre+post read, diff, revert `[12:13]` | **Bulk hand-off in free, in any form** — no CSV, no file export **[R2]** | **Maybe, if cheap:** preview / test-store publishing `[15:03]` — still `[EXPLORING]`, nothing depends on it |
+| Version control `[12:37]` — **works in the free tier too** **[R1]**, **verified by public-page re-read [R2]**, **with deletable drafts [R3]** | **A re-offerable trial** — once per account, forever **[R3]** | |
 | Metrics & ROI, *"in scope from the beginning"* `[20:24]` — **partial in free, deep in paid [R2]** | | |
 | **Bulk actions w/ evidence gate `[16:15]` — in v1** **[R1]**, metered per **PDP published** **[R2]** | | |
 | **Free read-only tier w/ copy-to-clipboard** **[R1]** — 5 seats, 1 store, unlimited edits **[R2]** | | |
-| **Three paid tiers + a user-pulled 30-day tier-3 trial** **[R2]** | | |
+| **Three paid tiers + a once-only, never-expiring 30-day tier-3 trial** **[R2, R3]** | | |
+| **User-set daily/monthly spend caps + a usage & spend dashboard** **[R3]** | | |
 | SEO field generation `[10:44]` | | |
 
 ## 13. Open questions & contradictions
@@ -757,7 +896,7 @@ the rest can be answered as we go.
 |---|---|
 | **Q28** | **The paid tier's shape.** Three tiers, month-to-month, no annual: **T1** 5 seats / $0.01 per PDP · **T2** 20 seats / $0.01 · **T3** unlimited seats / **$0.005** + an included monthly credit allotment. Any paid tier pre-buys credits at **25% off**. See [§10](#10-business-model). |
 | **Q28 (meter)** | **The unit is one PDP successfully published.** Pre-flight reads, flagged/skipped pages, and spot-checks do not bill. |
-| **new** | **The trial is a lever, not a countdown.** Every account starts free; the user pulls a **30-day tier-3 trial** whenever they like, offer never expires, **no card to start**. It waives the *subscription only* — bulk still bills — so **the card is asked for at the moment they run bulk**, with the cost estimated first. Re-offerable free after 6 months. |
+| **new** | **The trial is a lever, not a countdown.** Every account starts free; the user pulls a **30-day tier-3 trial** whenever they like, offer never expires, **no card to start**. It waives the *subscription only* — bulk still bills — so **the card is asked for at the moment they run bulk**, with the cost estimated first. ~~Re-offerable free after 6 months.~~ **[REVERSED — R3: the trial is once per account, forever.]** |
 | **new** | **Downgrade keeps everything** — versions, originals, paper trails, metrics. They lose the abilities, not the record. |
 | **Q4** | **No anonymous mode. A verified store connection is mandatory on every tier** — *"I don't see how we could prevent or high-friction site plagiarism without requiring a login to the store."* **Overrides the transcript at `[15:03]`.** |
 | **Q31** | **Free-tier history is verified, not claimed** — pdpd **re-reads the public product page** and confirms its own text landed. |
@@ -765,6 +904,17 @@ the rest can be answered as we go.
 | **Q33** | **The clipboard carries what the connected platform's editor accepts**, detected automatically, with matching paste instructions. **And free gets no bulk hand-off of any kind** — no CSV, no file export. |
 | **Q34** | **The preservation judge runs on every tier, free included.** A free user breaks their store just as thoroughly, and blames us just as publicly. |
 | **deferred** | **The exact paid KPI list** is a **post-build-1** question — *"I won't know until I experiment."* Shape fixed, list open. |
+
+### Round 3 — 2026-07-13 — media safety, drafts, identity, spend
+
+| Q | Ruling |
+|---|---|
+| **new** | **Media is additive only — the fourth hard constraint.** pdpd may **add** media; it may **never remove or replace media it did not add**. Media pdpd added, pdpd may remove. The **primary image at baseline read is untouchable and unsortable**; the rest of the carousel may be re-ordered. Anything pdpd adds is **appended after all existing media**. → [§4.4a](#44a-media-safety--the-fourth-hard-constraint) |
+| **new** | **Drafts.** A user may save an iteration into version history **without publishing it**, and return to it later. **Unpublished drafts are deletable; published versions are permanent.** → [§4.7](#47-version-control) |
+| **new** | **Store-email authentication.** The store connection must be made with an **email associated with the official store** — that is what proves permission to read (and, on paid, write). The plagiarism gate is only as strong as the identity behind it. → [§4.1](#41-site--style-ingestion--three-paths) |
+| **Q28 (numbers)** | **Placeholder subscription prices, per store per month: T1 $10 · T2 $25 · T3 $150.** Explicitly arbitrary — set so downstream models have something to compute against. **Not a pricing decision.** → [§10.3](#103-paid--three-tiers-month-to-month) |
+| **new** | **Spend caps and a usage dashboard, in v1.** User-set **daily and monthly** caps; **today's spend always visible**; a **`Usage` section in settings** with real usage and spend reporting. **Default monthly cap: $50 (T1, T2) · $100 (T3).** → [§10.7](#107-spend-controls--usage-visibility) |
+| **reversed** | **The trial is once, never re-offered** — R2's "re-offerable after 6 months" is retired. A recurring free tier-3 window is a discount schedule, not a trial. → [§10.5](#105-the-ladder--free--trial--paid) |
 
 ### Scope & sequencing
 
@@ -849,6 +999,12 @@ the rest can be answered as we go.
 - **Q18.** What is **revert**, operationally? Re-push the stored prior version to the field — or
   something stronger? And what happens if the merchant edited the page in their platform *after*
   our push, so our stored "before" is stale?
+- **Q39.** **Media provenance survives a revert — but how far?** If a user reverts a PDP to its
+  pristine original, does the media pdpd added come *out* (pdpd added it, so pdpd may remove it)
+  or *stay* (the merchant may have come to depend on it)? And if the merchant reordered or deleted
+  pdpd-added media by hand in their own admin, our provenance record is now a **claim about a page
+  we no longer match** — how do we detect that before acting on it? *(Falls straight out of the
+  R3 media ruling; cheap to answer now, ugly to retrofit.)* → [§4.4a](#44a-media-safety--the-fourth-hard-constraint)
 
 ### Version control & A/B
 
@@ -894,6 +1050,11 @@ the rest can be answered as we go.
 - **Q37.** **A floor for the skipped-page exposure.** We eat the tokens for every page a bulk run
   pre-flights and then refuses to touch, and bill nothing. Right incentive, real cost — what
   stops a user re-running a catalog we keep declining? → [§10.4](#104-the-meter--one-pdp-successfully-published)
+- **Q38.** **What happens to a bulk run that hits its own spend cap mid-flight?** Paused and
+  resumable once the cap resets or is raised, or stopped and reported as a partial run? A
+  4,000-PDP job halted at PDP 1,900 by a $50 cap has to leave the catalog in a state the user
+  understands — and the answer decides whether the bulk queue needs a **resumable** state at all.
+  → [§10.7](#107-spend-controls--usage-visibility)
 - **Q29.** Should I reconcile this summary against the existing
   [competitive research](../../research/pdp-nl-editor-competitive-research.md) and report where
   the vision and the market map disagree? *(The free-read-only/paid-write split is a positioning

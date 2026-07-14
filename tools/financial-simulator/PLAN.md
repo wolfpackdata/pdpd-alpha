@@ -9,6 +9,7 @@
 | **Blocks** | [`docs/planning/05-pricing-and-packaging.md`](../../docs/planning/05-pricing-and-packaging.md) — the subscription prices are still open ([summary 01 §10.8](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#108-still-open)), and this tool is how they get set |
 | **Sources** | [summary 01 §10](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#10-business-model) — the tier structure, the meter, the trial, the downgrade rules |
 | **Updated** | 2026-07-13 — **round-3 rulings**: placeholder prices ($10/$25/$150), the trial is **once per account**, and **spend caps are deliberately not modeled** ([§10](#10-round-3-rulings--2026-07-13)) |
+| **Updated** | 2026-07-14 — **round-4 rulings**: **volume credit bundles and a monthly usage rebate** paid in credits, and **the judge's cost splits in two** — a token-free tier-1 pass and a model call only on escalation ([§11](#11-round-4-rulings--2026-07-14)) |
 
 > **This is not a financial document.** It does not do accounting, cash, working capital, deferred
 > revenue, taxes, or a balance sheet. It is a **directional simulator** whose job is to let Ry move
@@ -171,6 +172,60 @@ Then, per tier:
   rate of `list × (1 − 0.25 × prebuy_share)`. Without this the model bills every PDP at sticker and
   overstates usage revenue.
 
+**Volume bundles and usage rebates. [RULED — R4]**
+
+R4's answer to *"don't penalize the million-SKU catalog"* is two discounts stacked on the same
+volume, and **the model must apply them in the right order or it will flatter itself.**
+
+**1. Volume bundles** — the 25% pre-buy is the *floor*; larger credit bundles discount further. Model
+as a **bundle-discount curve**, `bundle_discount(volume)`, defaulting to a flat 25% until Ry sets the
+tiers. This replaces the fixed 0.25 above wherever `prebuy_share` applies.
+
+**2. The usage rebate** — a **monthly** threshold check on credits consumed, returning a percentage
+**as credits**:
+
+| Credits used in a month | Rebate |
+|---|---|
+| 10,000 | 10% |
+| 100,000 | 15% |
+| 500,000 | 25% |
+| 1,000,000+ | **75%** |
+
+**The rebate is not a revenue deduction. It is a liability.** Credits returned are not cash paid out —
+they are **future metered volume that will bill at zero**. So the model carries a **credit balance as a
+state variable**, and the mechanics are:
+
+```
+credits_earned[m]    = rebate_pct(credits_used[m]) × credits_used[m]
+credit_balance[m]    = credit_balance[m−1] + credits_earned[m] − credits_redeemed[m]
+credits_redeemed[m]  = min(credit_balance[m−1], billable_volume[m])   ← redeemed before cash bills
+billable_cash[m]     = billable_volume[m] − credits_redeemed[m]
+```
+
+**Three consequences the model must show, not hide:**
+
+- **A rebate credit costs us COGS twice and revenue once.** We pay AI to produce the PDP that *earned*
+  the rebate, and we pay AI again to produce the PDP the rebate *pays for* — and bill for only the
+  first. The rebate's true cost is therefore **rebate % × (rate + cost_per_pdp)**, not rebate % × rate.
+  **This is the line that will decide whether 75% is survivable**, and it must be its own row.
+- **Breakage is real revenue.** Unredeemed credits are a rebate we never pay. A `breakage_rate` knob
+  (default **0**, deliberately — assuming breakage is how you talk yourself into a bad rebate) makes
+  the assumption visible instead of accidental.
+- **The rebate is a step function, so it creates a cliff.** A store at 999,999 credits gets 25%; at
+  1,000,001 it gets 75%. Model it as a **step, not a slope**, because that's what was ruled — and then
+  look at the chart, because the cliff is the argument for making it a slope.
+
+> **The flag, stated once and loudly.** At the 1M tier a T3 store pays $0.005, pre-buys at −25%
+> (**$0.00375**), and is handed **75% back** — an effective **~$0.0009 per published PDP**, against an
+> AI cost we have to pay on **every attempted** page. **Unless `cost_per_bulk_pdp` lands under about a
+> tenth of a cent, the largest catalogs in the business are gross-margin negative** — the precise
+> opposite of the ruling's intent, which was to *reward* them.
+>
+> **The rates are Ry's placeholders and are entered as written.** The simulator exists to find exactly
+> this kind of thing, and the first scenario it should run is a **whale scenario**: one 1M-credit store,
+> and does it make money? If 75% was meant to be 35%, this is where that gets discovered — cheaply, in
+> a spreadsheet, rather than expensively, in a contract.
+
 **Spend caps are deliberately NOT modeled. [RULED — R3]**
 
 R3 gave every paid account a default monthly spend cap ($50 / $50 / $100), and the obvious modeling
@@ -212,11 +267,34 @@ driven by usage assumptions and nothing else.
 | AI — **free tier** | `free_subs × edits_per_free_store × cost_per_edit` |
 | AI — **paid single edits** | `(paid + trial) × edits_per_paid_store × cost_per_edit` |
 | AI — **bulk, billable** | `PDPs published × cost_per_bulk_pdp` |
-| AI — **bulk, skipped (unbilled)** | `(PDPs attempted − published) × cost_per_bulk_pdp` ← **Q37** |
+| AI — **bulk, skipped (unbilled)** | `(PDPs attempted − published) × cost_per_skipped_pdp` ← **Q37** |
+| AI — **rebate credits redeemed** | `credits_redeemed × cost_per_bulk_pdp` ← **[R4]** work we do and never bill |
 
 The free-tier line may well be the largest single expense in year one, and burying it inside a
 blended "AI cost" number would hide the one thing about this business model that most deserves to be
 watched.
+
+**A skipped page is now much cheaper than a published one. [RULED — R4]**
+
+The original model charged a skipped page the **full** `cost_per_bulk_pdp`, which assumed the judge
+was a model call on every page. R4 ruled the judge is an **escalation ladder**: a deterministic tier-1
+pass (table counts, blank destination, length ratios, link counts) that spends **no tokens**, with a
+model call only when tier 1 can't classify what it found. So:
+
+```
+cost_per_skipped_pdp = judge_tier1_cost  +  (escalation_rate × judge_model_cost)
+```
+
+with `judge_tier1_cost` ≈ **$0** (it is a regex over a page we already read) and `escalation_rate` the
+share of pages tier 1 hands up. **`escalation_rate` is the knob that decides whether Q37's exposure is
+a rounding error or a real expense**, and the honest default is *unknown* — start it at **0.2** and
+treat it as one of the model's most load-bearing guesses.
+
+> This is the whole reason Ry could rule *"we eat the cost"* without a floor: he wasn't accepting an
+> expense, he was **asserting an engineering requirement that makes the expense small**. The model has
+> to reflect the requirement, not the old assumption — otherwise it will keep reporting a cost the
+> product was explicitly designed not to have. **A `judge_model_cost` charged on 100% of attempted
+> pages is the single easiest way for this simulator to be wrong.**
 
 **Infrastructure:**
 
@@ -271,8 +349,9 @@ Every one of these is editable in the UI, and every one is a field in a scenario
 | **Funnel** | Free→paid monthly conversion % · **tier mix** (T1/T2/T3, sums to 100) · trial start rate (% of the **never-trialed** free pool/mo — see [§3.4](#34-monthly-flow--and-the-order-it-runs-in)) · trial→paid conversion % |
 | **Retention** | Monthly churn % per paid tier · free dormancy % · **downgrade share** (what fraction of paid churn returns to free rather than leaving) |
 | **Pricing** | Monthly price T1 / T2 / T3 — **placeholders: $10 / $25 / $150 [R3]** · **meter rate** per tier · **T3 credit allotment** (PDPs/mo included) · pre-buy discount % (default 25) · **pre-buy share** of volume |
+| **Volume & rebates [R4]** | **Bundle-discount curve** (volume → discount %; flat 25% until set) · **rebate table** (credits/mo → % back — **placeholders: 10k→10% · 100k→15% · 500k→25% · 1M+→75%**) · **breakage rate** (default **0**) · rebate-credit **expiry**, if any *(open — see summary Q44)* |
 | **Usage** | Bulk runs per store/month **per tier** · avg PDPs per run **per tier** · **skip rate %** · single-page edits per store/month, free vs. paid |
-| **AI cost** | $ per single edit (incl. the judge) · $ per bulk PDP processed |
+| **AI cost** | $ per single edit (incl. the judge) · $ per bulk PDP **published** · **`judge_tier1_cost`** (≈$0, deterministic) **[R4]** · **`judge_model_cost`** · **`escalation_rate`** — share of pages tier 1 hands to a model (default **0.2**, and one of the model's biggest guesses) **[R4]** |
 | **Infra** | Hosting base $/mo · hosting $/subscriber/mo · storage $/stored version/mo |
 | **Deductions** | App-store rev share % · rev-share threshold ($) · app-store on/off · processing % · processing $/invoice |
 | **Opex** | Payroll milestone table (threshold → role → salary) · loading factor · S&M $/mo per year · G&A % |
@@ -319,7 +398,7 @@ simulator over a spreadsheet, and it is why the engine has to be a fast pure fun
 | 3 | **Grid** | Monthly 1–24 + annual Y1–Y5, collapsible groups, live recompute |
 | 4 | **Charts + headline strip** | The five headline numbers and three charts |
 | 5 | **Scenarios + export** | Named JSON scenarios in git, CSV export, print view |
-| 6 | **README** | **Every formula in the model stated explicitly** — see [§11](#11-the-readme-carries-every-formula). Written *against the finished engine*, not from this plan, so it documents what was built. |
+| 6 | **README** | **Every formula in the model stated explicitly** — see [§12](#12-the-readme-carries-every-formula). Written *against the finished engine*, not from this plan, so it documents what was built. |
 
 Phase 1 is the only one with any real risk in it. Phases 2–5 are assembly. Phase 6 is where the tool
 becomes defensible rather than merely usable.
@@ -389,7 +468,31 @@ Folded into the sections above; recorded here so the plan reads as one document 
 > looking exactly like a finding about customer demand. **It would have been an artifact of our own
 > UI.**
 
-## 11. The README carries every formula
+## 11. Round-4 rulings — 2026-07-14
+
+Two changes from [summary 01's round 4](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#round-4--2026-07-14--the-icp-the-fields-scale-rebates-the-judges-economics),
+and they pull in opposite directions — which is exactly why they belong in the same model.
+
+| Ruling | What it does to this model |
+|---|---|
+| **Volume credit bundles + a monthly usage rebate** paid in credits — 10k→10% · 100k→15% · 500k→25% · **1M+→75%** | **A new revenue mechanic and a new state variable.** Credits earned are a **liability**, not a deduction: they are future volume that bills at **zero while still costing us AI**. So a rebated PDP costs `rebate% × (rate + cost_per_pdp)` — **we pay for the work twice and bill once** ([§3.5](#35-revenue)). Adds a credit balance, a redemption order, and a `breakage_rate` (default **0**). |
+| **The judge is heuristics-first — tier 1 spends no tokens** | **Cuts the cost of a skipped page, possibly to near zero.** `cost_per_skipped_pdp = judge_tier1_cost + escalation_rate × judge_model_cost` replaces a full model call per attempted page ([§3.6](#36-cogs)). This is what let Ry answer Q37 with *"we eat it"* and no floor. |
+
+> **These two rulings collide, and the collision is the most interesting thing in the model.**
+>
+> The rebate says *the biggest catalogs should pay the least per page*. The judge ruling says *the
+> cost of a page can be driven very low*. **Whether the business survives the 75% rebate tier depends
+> entirely on whether the second ruling delivers** — and both numbers are currently guesses.
+>
+> So the model's job just got concrete: **find the `cost_per_bulk_pdp` at which a 1M-credit store is
+> gross-margin positive at a 75% rebate.** If that number is achievable, the rebate is a brilliant
+> land-grab and the whale scenario prints. If it isn't, the rebate schedule needs a haircut — and it
+> is far cheaper to discover that here than after someone has been promised it.
+>
+> **Neither of these is a pricing decision yet. Both are placeholders Ry set so this tool would have
+> something to chew on.** That is the tool working as intended.
+
+## 12. The README carries every formula
 
 **A requirement, not a nicety.** `README.md` must state **every formula in the model explicitly** —
 the population flows and their order of operations, the attempted→published→billable chain, the T3

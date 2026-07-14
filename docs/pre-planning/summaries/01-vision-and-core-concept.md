@@ -6,7 +6,7 @@
 | **Recorded** | 2026-07-13 |
 | **Summarized** | 2026-07-13 |
 | **Status** | draft → **under review** → settled |
-| **Editing rounds** | **Round 1 — 2026-07-13** (7 rulings) · **Round 2 — 2026-07-13** (the business model, end to end) · **Round 3 — 2026-07-13** (media safety, draft versions, store-email auth, spend controls; see [§13](#13-open-questions--contradictions)) |
+| **Editing rounds** | **Round 1 — 2026-07-13** (7 rulings) · **Round 2 — 2026-07-13** (the business model, end to end) · **Round 3 — 2026-07-13** (media safety, draft versions, store-email auth, spend controls) · **Round 4 — 2026-07-14** (the ICP, the editable field list, scale, volume rebates, the judge's economics; see [§13](#13-open-questions--contradictions)) |
 
 > **Not settled.** Nothing in [`planning/`](../../planning/), [`spec/`](../../spec/), or
 > [`design/`](../../design/) may be written from this document until its status reads
@@ -29,7 +29,19 @@
 > dashboard** ([§10.7](#107-spend-controls--usage-visibility)) whose breaches are **forecast before
 > a bulk run, not hit during one** — backed by **auto-saved, draftable bulk setups**
 > ([§4.10](#410-bulk-actions--gated-on-published-evidence)). R3 also **kills the re-offerable
-> trial**: the 30-day tier-3 trial is once per account, forever. Everything still tagged
+> trial**: the 30-day tier-3 trial is once per account, forever.
+>
+> **Round 4 rulings** are marked **[RULED — R4]** and answer the five questions that were
+> blocking the planning documents. The **ICP is defined by tech-stack autonomy, not company
+> size** ([§3](#3-users--personas)). The **v1 editable field list is fixed** — description,
+> bullets, images, SEO, tags — and **the product title is deliberately excluded**
+> ([§4.6](#46-publishing--the-hard-constraints)). **Both scale targets are supported**, with
+> volume credit bundles and **usage rebates** carrying the large-catalog case
+> ([§10.3](#103-paid--three-tiers-month-to-month)). **Page-builder-rendered descriptions are
+> refused, not warned about** ([§4.6](#46-publishing--the-hard-constraints)).
+> And the judge's skipped-page cost **stays absorbed** — answered with **engineering, not a
+> fee**: a **heuristics-first judge that spends no tokens until cheap deterministic checks say
+> it must** ([§10.4](#104-the-meter--one-pdp-successfully-published)). Everything still tagged
 > `[UNCLEAR]` or `[EXPLORING]` remains open.
 
 ## Conviction key
@@ -87,8 +99,37 @@ bring more human creativity to the task."* `[01:03]`
 | **Front-line content editors** | The daily user, and the one the interface is designed for: *"a lot of front-line people who currently manually edit e-commerce content."* Works in natural language, not code. `[00:30]` `[05:36]` |
 | **The boss the user reports to** | Never logs in, but the reporting exists to be shown to them — *"so the users can show their boss how much ROI they're getting."* `[22:03]` |
 
-**[UNCLEAR]** Nothing was said about company size, team size, or whether an agency managing
-several stores is a target. → [Q3](#scope--sequencing)
+> **[RULED — R4] The ICP is defined by tech-stack autonomy, not by company size.** `[Q3 — resolved]`
+>
+> **In:** any e-commerce team whose stack is **bespoke and built as-needed** — assembled from
+> whatever tools the job required, with no central authority deciding what an employee may
+> install. These teams still edit PDPs by hand, *"and definitely without AI."*
+>
+> **Out:** enterprises with **bureaucratic restrictions on tools outside a prescribed corporate
+> stack**, and anyone already on **Salesforce or a comparable suite with heavy AI built in**.
+> Not because they're too big — because they cannot say yes.
+>
+> **The size intuition is explicitly wrong, and this is the load-bearing part of the ruling:**
+> *"there are $4B/year e-comm companies running 20 different stores and still doing PDP updates
+> manually."* A $4B merchant with an ad-hoc stack is a **better** fit than a $20M one that
+> standardized on Salesforce. So **nothing in this product may be sized, priced, or positioned by
+> company revenue, headcount, or catalog size** — the qualifying question is *"can this person
+> connect a new tool to their store without asking a committee?"*
+>
+> **The consequences worth naming now:**
+>
+> - **The buyer and the user can be the same person, and often are.** The stack is bespoke because
+>   someone on the team keeps choosing tools. That person is who we sell to and who logs in.
+> - **The purchase is bottom-up.** It survives a credit card, not a procurement review. This is why
+>   the free tier, the no-card trial, and the *"save the bulk run as a draft while I go get
+>   approval for the spend"* door ([§10.7](#107-spend-controls--usage-visibility)) all exist —
+>   they are the ICP's buying process, expressed as product.
+> - **The 20-store, $4B merchant is in scope**, which means **multi-store is an ICP case, not an
+>   agency edge case.** Per-store pricing needs to survive twenty stores under one roof. → still
+>   the open half of [§10.8](#108-still-open).
+> - **Rejecting the enterprise segment is a real revenue choice**, and it should show up in the
+>   go-to-market doc as one: we are not building SSO, SOC 2, procurement paperwork, or a security
+>   questionnaire response for v1, and that is deliberate.
 
 ## 4. Capabilities & features
 
@@ -265,6 +306,42 @@ this agent. → [Q17](#publishing--safety)
 > would drop, *before* they copy. That warning is also the best free-tier advertisement pdpd has:
 > it demonstrates the thing merchants are actually afraid of, on their own store, for nothing.
 
+> **[RULED — R4] The judge is a cheap comparison, not a smart QA agent — and it spends no tokens
+> until it has to.** `[Q37 — resolved, in part]`
+>
+> Ry: *"the pre-flight judge is not a super-smart QA agent, they are a very basic comparison judge
+> that doesn't analyze content."* It is taught **major, obvious failures**, and it finds them with
+> **deterministic checks before any model call**:
+>
+> | Heuristic | The failure it catches | Model call? |
+> |---|---|---|
+> | Count `<table>` in the baseline vs. the proposal; a large drop fails | A spec table silently deleted. *"It's a rare action to remove a table completely versus add to or format a table."* | **No** |
+> | Destination description is **blank** | We are about to publish over nothing, or read nothing | **No** |
+> | Destination is **2× longer** than the proposal | The live page has content the user never saw — likely edited by hand since our read | **No** |
+> | **More hyperlinks** in the destination than the proposal | Affiliate, cross-sell, or manual links about to be dropped | **No** |
+>
+> Ry, correctly hedged: *"I don't think any of these examples would require a model call, but I
+> could be wrong."* **He's right, and it generalizes into an architecture:**
+>
+> **The judge is an escalation ladder, not an agent.** Tier 1 is deterministic — counts, presence,
+> ratios, and structural diffing of the things a PDP can lose (script tags, app blocks, liquid,
+> shortcodes, iframes, `data-` hooks, links, tables, media). It is nearly free, it runs on every
+> page of every batch, and **it can fail a page outright without ever calling a model.** Tier 2 —
+> a model call — is reached **only** when tier 1 finds something it cannot classify. Most pages in
+> a bulk run should never reach tier 2.
+>
+> This is why [§10.4](#104-the-meter--one-pdp-successfully-published)'s skipped-page exposure is
+> tolerable: **the cost of a page we refuse is dominated by the cost of deciding to refuse it**, and
+> that decision is now mostly free. The exposure gets engineered down, not priced in.
+>
+> **What tier 1 cannot do, and must not pretend to:** judge whether the new copy is *good*, or
+> whether a change in meaning matters. It only answers *"is the destination page carrying something
+> the proposal would destroy?"* That is a **preservation** question, not a quality one — which is
+> exactly the judge's name, and exactly its remit. The itemized checklist of what "something"
+> means, per platform, is the standing research task
+> ([Q17](#publishing--safety) → [`research/`](../../research/)); **R4 fixes the judge's *economics
+> and shape*, not its contents.**
+
 ### 4.6 Publishing — the hard constraints
 
 Stated with more force than anything else in the recording. **[DECIDED]**, all of it.
@@ -288,6 +365,62 @@ Stated with more force than anything else in the recording. **[DECIDED]**, all o
 
 **[UNCLEAR]** BigCommerce and WooCommerce field mechanics — *"I don't know how BigCommerce and
 WooCommerce would be different, but it's probably very similar."* `[10:01]` → [Q14](#publishing--safety)
+
+> **[RULED — R4] The fields pdpd may write in v1 — the second hard constraint, made concrete.**
+> `[Q5 — resolved]`
+>
+> The constraint *"never write outside the designated field(s)"* has been load-bearing since R1
+> while nobody had ever said what the designated fields **are**. They are:
+>
+> | ✅ **v1 — pdpd may write** | ❌ **v1 — pdpd may not** |
+> |---|---|
+> | **Description** (the beachhead) | **Product title** — see below |
+> | **Bullets** / feature lists | Price, SKU, inventory, variants |
+> | **Images / media** — additive only, per [§4.4a](#44a-media-safety--the-fourth-hard-constraint) | Anything not on the left |
+> | **SEO fields** — its own field, per [§4.12](#412-seo-description-generation) | |
+> | **Tags** | |
+>
+> **The title is excluded on purpose, and the reason is the same fear the whole product is built
+> around.** Ry: *"too risky, it can break advertising and other site elements that point to
+> product title."* A title is not a content field — it is a **join key**. Product feeds, Google
+> Shopping and Meta catalogs, review widgets, recommendation engines, analytics reports, and the
+> merchant's own spreadsheets all match on it, and many of them match on the *string*, not the
+> ID. Rewriting a title is a one-line edit that can silently detach a product from its ad spend.
+> **We do not do it in v1.**
+>
+> **→ v2: the "Title Optimizer."** It is a real feature and a valuable one — it just needs its own
+> safety story (what points at this title, and what breaks if it changes?) before it can exist.
+> Filed in [§12](#12-scope-calls) as v2, not as a permanent exclusion.
+>
+> **Note this ruling has already been half-made elsewhere:** SEO generation is v1 (S2), and R3 put
+> media in scope. R4 is the first time the *whole list* is stated in one place — and it is the
+> list the spec must enforce, per platform, as the concrete meaning of hard constraint #2.
+
+> **[RULED — R4] If the theme renders the description through a page builder, pdpd refuses to
+> publish.** `[Q16 — resolved]`
+>
+> Not "write anyway and warn." **Refuse.** Ry: *"if a client is using those page builders they
+> probably don't need pdpd's full functionality. They can copy-to-clipboard and prompt their own
+> AI to use it. If a client uses a page builder but still needs pdpd, the page builder sucks."*
+>
+> **Why refusing is the only coherent answer:** when PageFly, Shogun, GemPages, Elementor, or Divi
+> owns the rendering, the raw description field **is not what the shopper sees**. Writing to it
+> would *succeed* — the API returns 200, the diff is clean, the paper trail is perfect — and the
+> live page would not change. That is the worst possible failure this product can have: a publish
+> that reports success and does nothing, on a tool whose entire promise is *"we will not break your
+> page, and you can always see what we did."* A warning doesn't fix it; it just makes the user
+> responsible for a distinction they don't have the information to make.
+>
+> **They are not turned away, they are handed the free tier.** The copy-to-clipboard path works
+> perfectly for them — the builder is where they paste. So detection routes them to the free flow
+> rather than to an error, and pdpd says what it found and why it won't push.
+>
+> **This is a market-size decision and belongs in the planning docs as one.** Page builders are
+> common on Shopify and Woo, and refusing them removes a real slice of the addressable market from
+> the paid tiers. That's a scope fact, a go-to-market fact, and a named risk — not a detail.
+> **Open, and answerable only against real stores:** *how do we detect it?* Detection has to be
+> reliable, or the refusal fires on stores that would have worked fine. → new **[Q41](#publishing--safety)**,
+> and a first-class job for the [test storefronts](../../test-sites/00-overview.md).
 
 ### 4.7 Version control
 
@@ -712,11 +845,44 @@ bounded by their own caps, visible to them in real time. **[R3]**
 |---|---|---|
 | Bulk batch, worked example | 100 listings | `[17:35]` |
 | Catalog scale, stated ambition | 10,000 SKUs edited per customer per year; catalog-wide reporting | `[22:33]` |
-| Repo-level ambition | *"up to millions"* of PDPs | [`CLAUDE.md`](../../../CLAUDE.md) — **not said in this transcript**; reconcile → [Q26](#scale--constraints) |
+| Repo-level ambition | *"up to millions"* of PDPs | [`CLAUDE.md`](../../../CLAUDE.md) — **not said in this transcript**; **reconciled in R4: both targets are supported** (below) |
 | Bulk spot-check | ~10% of the batch, **max 25 listings** | `[19:34]` |
 | Token/model cost | Must be actively optimized; named as a real risk | `[19:58]` |
 | Metrics windows | Trailing 30 / 90 / 365 | `[21:06]` |
 | Metrics fidelity | Must match the platform's own reports exactly | `[23:24]` |
+
+> **[RULED — R4] pdpd supports both scale targets. There is no "which one."** `[Q26 — resolved]`
+>
+> The 100-listing batch and the million-SKU catalog are **both** design targets. The apparent
+> contradiction between the transcript's numbers and [`CLAUDE.md`](../../../CLAUDE.md)'s
+> *"up to millions"* was never a contradiction — it was **the same product serving the two ends of
+> one ICP**, and R4's ICP ruling ([§3](#3-users--personas)) is why: the 20-store, $4B merchant with
+> a bespoke stack is squarely in scope, and so is the operator with 400 SKUs.
+>
+> **The commercial half of the ruling — the large catalog must not be punished for being large.**
+> Per-PDP metering means a million-SKU run bills a million times, and a naïve meter would make pdpd
+> absurd at exactly the scale where it is most valuable. So: **credits sell in large increments at
+> deep discounts**, and **usage earns a rebate** — see
+> [§10.3](#103-paid--three-tiers-month-to-month).
+>
+> **The engineering half — what "millions" actually costs us, stated so the spec can't dodge it:**
+>
+> - **Bulk fan-out is the whole architecture at this scale.** A million-page run is not a bigger
+>   version of a hundred-page run; it is a queue, a rate-limit budget against the platform's API,
+>   partial-failure semantics, resumability, and a spot-check that stays statistically meaningful
+>   when 10% of the batch is 100,000 pages. *(The existing rule — 10%, **max 25** `[19:34]` — was
+>   written for a 100-listing batch and does not survive contact with a million.* → open.)
+> - **The judge runs on every page.** At a million pages, the R4 heuristics-first ladder
+>   ([§4.5](#45-the-preservation-judge-pre-publish-integrity-check)) stops being an optimization
+>   and becomes the only reason the run is affordable at all.
+> - **Version control stores every published version of every page.** At catalog scale this is the
+>   single largest thing pdpd owns, and it is the open storage question — [Q20](#version-control--ab).
+>   *"Millions"* is now a **requirement** on that answer, not a hypothetical.
+>
+> **The one thing this ruling does *not* license:** building the million-SKU machinery first.
+> Scale is a v1 *requirement on the design*, not a v1 *deliverable* — the seam must exist, the
+> assumptions must not preclude it, and nothing in the data model may be O(catalog) in a way that
+> only shows up at a million. → [`planning/04-roadmap.md`](../../planning/04-roadmap.md).
 
 **Cloud architecture & the certification.** The project is framed as *"a cloud architecture
 project"* Ry will line up with studying for the **CCA-F** — *"but that is a secondary thing, the
@@ -802,6 +968,44 @@ month,"* which is the precise opposite of the product's thesis `[01:03]`. The bo
 > step-change rather than an increment (a 6× jump from tier 2, for unlimited seats, cheaper bulk,
 > and an included credit allotment).
 
+> **[RULED — R4] Volume is rewarded twice: bundles going in, rebates coming out.** This is the
+> commercial answer to [Q26](#9-scale--non-functional-constraints) — *"so the million-SKU catalogs
+> aren't penalized."*
+>
+> **1. Credits sell in larger increments for bigger discounts.** The 25%-off pre-buy is the floor,
+> not the ceiling; larger bundles discount further. (Bundle sizes and their rates: **not yet set** —
+> the simulator's job.)
+>
+> **2. A monthly usage rebate, paid in credits.** Cross a threshold in a calendar month and pdpd
+> **credits a percentage of that usage back to the account**:
+>
+> | Credits used in a month | Rebate | Credits returned |
+> |---|---|---|
+> | **10,000** | **10%** | 1,000 |
+> | **100,000** | **15%** | 15,000 |
+> | **500,000** | **25%** | 125,000 |
+> | **1,000,000+** | **75%** | 750,000+ |
+>
+> **These are Ry's placeholders, like the subscription prices — set to be modeled, not to be
+> quoted.** They go into the financial simulator as given.
+>
+> **Two things to flag before the simulator runs, because they will decide whether these numbers
+> survive:**
+>
+> - **The 75% tier is a discontinuity, not a slope.** The curve runs 10 → 15 → 25 and then jumps to
+>   **75**. At a million credits, a tier-3 user pays $0.005/PDP, pre-buys at 25% off ($0.00375), and
+>   is then handed 75% of their usage back — an **effective ~$0.0009 per published PDP**, before we
+>   pay for the read, the judge, the generation, and the verify. **That is very likely below what
+>   the page costs us to produce**, which would mean the biggest catalogs are the least profitable —
+>   the exact opposite of the ruling's intent. If 75% is deliberate (a land-grab price for
+>   lighthouse accounts), it should be named as one; if it was meant to be 35%, the simulator will
+>   say so loudly either way. **I've entered it as written.**
+> - **A rebate paid in credits is not a discount — it's a retention device**, and that is probably
+>   why it's the right instrument. Cash back reduces revenue; credits back **reduce revenue only if
+>   they get used**, and using them requires coming back next month. The distinction matters to the
+>   model (breakage — unredeemed credits — is real revenue) and it matters to the product: rebate
+>   credits need an expiry policy, or they are a permanent liability on the balance sheet. **Open.**
+
 ### 10.4 The meter — one PDP successfully published
 
 **[RULED — R2]** The unit is **a product page pdpd actually wrote to a live store in a bulk run.**
@@ -820,9 +1024,36 @@ and *"per-PDP-published"* is the most legible unit the product can offer.
 > we mostly refuse to touch is cheap for the merchant and expensive for us.
 >
 > This is the **correct** incentive — it pays us to pre-flight accurately, and it means the safety
-> machinery can never be accused of padding a bill. But it needs a floor if a user repeatedly
-> bulk-runs a catalog we keep declining to touch. Flag for
-> [`planning/05-pricing-and-packaging.md`](../../planning/05-pricing-and-packaging.md).
+> machinery can never be accused of padding a bill.
+
+> **[RULED — R4] We eat the cost, and there is no floor, no minimum, and no skipped-page fee.**
+> `[Q37 — resolved]`
+>
+> I asked for a pricing answer and Ry gave an engineering one, which was the right move: **the
+> exposure isn't a billing problem, it's an efficiency problem.** *"Yes we eat this cost, and the
+> efficiency of the judge agent needs to be excellent."*
+>
+> The mechanism is the **heuristics-first judge** ruled in
+> [§4.5](#45-the-preservation-judge-pre-publish-integrity-check): deterministic checks — table
+> counts, blank descriptions, length ratios, link counts — fail the obvious cases **without ever
+> calling a model**. A page we refuse should cost us a regex, not a completion. Once that holds,
+> a user re-running a catalog we keep declining is running the **cheapest** thing pdpd does, and
+> the "floor" I was worried about protects against nothing worth protecting against.
+>
+> **Why this is better than the fee I was going to propose:** any skipped-page charge would have
+> billed the user *for the safety feature*, at the exact moment it protected them. It would have
+> put a price on caution and taught them to turn it off. **The judge is the product's whole
+> promise; charging for it would have been charging for the promise.**
+>
+> **What it does create is an engineering obligation with a number attached.** "Excellent
+> efficiency" is now a **requirement**, not an aspiration: the tier-1 pass must be cheap enough
+> that a fully-refused batch is a rounding error — which is also the only thing that makes a
+> million-page run affordable ([§9](#9-scale--non-functional-constraints)). That belongs in
+> [`planning/01-product-requirements.md`](../../planning/01-product-requirements.md) as a
+> non-functional requirement, with a target cost-per-page-judged, and it belongs in
+> [`spec/05-ai-agent-and-guardrails.md`](../../spec/05-ai-agent-and-guardrails.md) as the judge's
+> architecture. **The one thing that would break it is a tier-1 that escalates too often** — a
+> judge that calls a model on every page is the exposure, restored.
 
 ### 10.5 The ladder — free → trial → paid
 
@@ -969,9 +1200,16 @@ So when a queued run would breach a daily or monthly cap, pdpd computes the **de
   until I experiment."* The *shape* is fixed (see [§4.11](#411-metrics--roi--in-scope-from-day-one)):
   three KPIs free, conversion + the full top-5 paid, plus the longer windows and full-catalog
   tracking. The metrics **event model must not make that list expensive to change.**
-- **A floor for the skipped-page exposure** in [§10.4](#104-the-meter--one-pdp-successfully-published).
-- **Agencies / multi-store.** Tiers are priced **per store**, which answers this by default rather
-  than by design. Still worth a deliberate look → [Q3](#scope--sequencing).
+- ~~**A floor for the skipped-page exposure.**~~ **[RULED — R4]** There isn't one. We absorb it,
+  and the answer is an efficient judge — see [§10.4](#104-the-meter--one-pdp-successfully-published).
+- **The rebate rates**, and whether the **75% tier** survives contact with our own cost per page —
+  see [§10.3](#103-paid--three-tiers-month-to-month). Simulator's job.
+- **Do rebate credits expire?** An unredeemed credit is a liability that never ages. **Open.**
+- **Multi-store, priced per store.** R4 put the **20-store, $4B merchant inside the ICP**
+  ([§3](#3-users--personas)), which retires the "is an agency a target?" framing and replaces it
+  with a sharper question: **does flat per-store pricing survive twenty stores under one roof?**
+  Twenty × tier 3 is $3,000/mo in subscription before a single PDP is published. Nobody has ruled
+  on it. → **[Q42](#business-model)**
 
 ## 11. Competitive positioning
 
@@ -984,8 +1222,13 @@ and should be reconciled against this summary rather than restated here. → [Q2
 
 **Updated with round-1, round-2, and round-3 rulings.**
 
+**Updated with round-4 rulings.**
+
 | In v1 | Deliberately out (permanent) | v2 / later |
 |---|---|---|
+| **Editable fields: description, bullets, images, SEO, tags** **[R4]** | **The product title — a join key, not a content field** **[R4]** | **"Title Optimizer"** — real feature, needs its own safety story first **[R4]** |
+| **Both scale targets — the 100-listing batch and the million-SKU catalog** **[R4]** | **Publishing to a page-builder-rendered description** — refused, routed to the free clipboard path **[R4]** | |
+| **Volume credit bundles + a monthly usage rebate paid in credits** **[R4]** | **Enterprises on a locked-down corporate stack, and Salesforce-class suites** — out of the ICP by definition **[R4]** | |
 | Shopify, WooCommerce, BigCommerce `[01:36]` | **Creating any page on a merchant's site** `[09:21]` | **All A/B** — engine, version marking, and data hand-off alike **[R1]** |
 | Style ingestion: URL, upload, platform API `[02:10]` — **all layered on a required store connection [R2]**, authenticated by a **store-associated email [R3]** | **Writing outside the designated field(s)** `[10:01]` | Catalog-wide reporting, top-10 lists, the data-science layer `[22:33]` — needs a year of data to say anything true |
 | Single-PDP NL editing in a sandbox `[04:45]` | **Modifying theme or CSS assets** — *"just like a front-end employee couldn't"* **[R1]** | Magento / Adobe Commerce, custom sites `[01:36]` (see [ADR 0001](../../decisions/0001-v1-platform-support.md)) |
@@ -1020,7 +1263,14 @@ the rest can be answered as we go.
 | **Q21** | **Deferred to v2** — all A/B, including the version-marking and data hand-off. The "who hosts version B" problem is retired for now, but v1 must not foreclose it. |
 | **Q27** | **CCA-F is Anthropic's Claude Certified Architect – Foundations.** It constrains no part of the stack. The cloud-vendor decision is open on its own merits (→ Q30). |
 | **Q17** | **Handed back to Claude as research** — *"think like a customer who is afraid of breaking 3rd party code on their PDP."* In flight; lands in [`../../research/`](../../research/). |
-| **Q5, Q20** | **Handed back to Claude as a recommendation** — *"Is a repo per store a crazy idea? I don't have the experience to answer this."* Answer coming with a written options comparison, then an ADR. |
+| **Q20** | **Handed back to Claude as a recommendation** — *"Is a repo per store a crazy idea? I don't have the experience to answer this."* Answer coming with a written options comparison, then an ADR. |
+
+> **Numbering correction (R4).** This table previously read **"Q5, Q20"** on the row above. That
+> was a typo: **Q5 is the editable-field-list question**, not a version-control one, and it had
+> never been answered — the miscitation made it *look* resolved for three rounds. It is fixed here,
+> and **Q5 is genuinely resolved in R4** (see below). Flagged rather than silently corrected,
+> because a question that reads as answered when it isn't is the most expensive kind of error a
+> document like this can carry.
 
 ### Round 2 — 2026-07-13 — the business model, closed
 
@@ -1054,19 +1304,42 @@ the rest can be answered as we go.
 | **new** | **A cap-stopped run hands its remainder back as a bulk draft** — a partial run is a resumable one, with no "paused run" state to invent. |
 | **new** | **A spend cap is the user's accident-prevention device, not a pdpd spend limit** — and therefore **must not be modeled as a revenue ceiling.** The financial simulator does not model caps at all, on purpose. |
 
+### Round 4 — 2026-07-14 — the ICP, the fields, scale, rebates, the judge's economics
+
+**The five questions that were blocking the planning docs, all answered.**
+
+| Q | Ruling |
+|---|---|
+| **Q3** | **The ICP is tech-stack autonomy, not company size.** In: any e-commerce team on a **bespoke, built-as-needed stack**. Out: enterprises with **bureaucratic tool restrictions**, and anyone on **Salesforce or a comparable AI-heavy suite**. *"There are $4B/year e-comm companies running 20 different stores and still doing PDP updates manually"* — **so the qualifying question is whether they can say yes, not how big they are.** → [§3](#3-users--personas) |
+| **Q5** | **The v1 editable field list: description, bullets, images, SEO, tags.** **The product title is excluded** — *"too risky, it can break advertising and other site elements that point to product title."* A **"Title Optimizer" is filed for v2.** → [§4.6](#46-publishing--the-hard-constraints) |
+| **Q16** | **A page-builder-rendered description is refused, not warned about.** *"If a client uses a page builder but still needs pdpd, the page builder sucks."* Writing the raw field would return success and change nothing on the live page — the worst failure the product can have. They get the **free clipboard path** instead. → [§4.6](#46-publishing--the-hard-constraints) |
+| **Q26** | **Both scale targets. No "which one."** The 100-listing batch and the million-SKU catalog are the two ends of one ICP. Commercially, **large catalogs must not be penalized**: bigger credit bundles at deeper discounts, plus a **monthly usage rebate**. → [§9](#9-scale--non-functional-constraints), [§10.3](#103-paid--three-tiers-month-to-month) |
+| **new** | **Usage rebates, paid in credits** — 10k credits/mo → **10%** back · 100k → **15%** · 500k → **25%** · 1M+ → **75%**. **Placeholders, to be modeled.** The **75% step is flagged**: it plausibly prices the biggest catalogs below our cost. → [§10.3](#103-paid--three-tiers-month-to-month) |
+| **Q37** | **We eat the skipped-page cost. No floor, no minimum, no fee.** *"Yes we eat this cost, and the efficiency of the judge agent needs to be excellent."* **The answer is engineering, not billing** — any skipped-page charge would have billed the user for the safety feature at the moment it protected them. → [§10.4](#104-the-meter--one-pdp-successfully-published) |
+| **new** | **The preservation judge is an escalation ladder, not an agent.** **Tier 1 is deterministic and spends no tokens** — table counts, blank destination, length ratios, link counts. *"They are a very basic comparison judge that doesn't analyze content."* A model call happens **only** when tier 1 finds something it can't classify. This is what makes both the skipped-page exposure **and** the million-page run affordable. → [§4.5](#45-the-preservation-judge-pre-publish-integrity-check) |
+| **fixed** | **Numbering bug.** R1's table cited *"Q5, Q20"* for the version-control research assignment. **Q5 is the field-list question** and had never been answered — the miscitation made it read as resolved for three rounds. Corrected above. |
+
 ### Scope & sequencing
 
 - ~~**Q1.** Does the primary/secondary split hold?~~ **[RESOLVED — R1]** Yes, as a dependency
   order.
 - ~~**Q2.** Is bulk in the first shippable version?~~ **[RESOLVED — R1]** **Yes, v1.**
-- **Q3.** Who is the design target — a solo founder-operator, a 3-person content team, or an
-  agency running several stores? It changes the whole permissions model.
+- ~~**Q3.** Who is the design target — a solo founder-operator, a 3-person content team, or an
+  agency running several stores?~~ **[RESOLVED — R4]** **None of the three — the segment is not a
+  size.** The ICP is any e-commerce team running a **bespoke, built-as-needed stack**, from a
+  400-SKU operator to a $4B, 20-store merchant. Excluded: enterprises whose corporate stack is
+  prescribed, and Salesforce-class suites with heavy AI already inside.
+  → [§3](#3-users--personas)
 - ~~**Q4.** Is there a "no store connected" mode?~~ **[RESOLVED — R2]** **No.** A verified store
   connection is **mandatory on every tier** — the plagiarism gate. This **overrides `[15:03]`**;
   URL-crawl and CSS-upload survive only as *style* paths on top of a connection. See
   [§4.9](#49-preview--sandbox-site-publishing) and [§6](#6-data-platforms--integrations).
-- **Q5.** Are we editing anything besides the description body — title, bullets, images, SEO
-  fields — or is the description field the whole beachhead?
+- ~~**Q5.** Are we editing anything besides the description body — title, bullets, images, SEO
+  fields — or is the description field the whole beachhead?~~ **[RESOLVED — R4]** **Description,
+  bullets, images, SEO, and tags in v1. Not the title** — it is a join key that ad platforms,
+  feeds, and widgets match on, and rewriting it can silently detach a product from its ad spend.
+  A **"Title Optimizer" is v2.** This is the concrete content of hard constraint #2, and the spec
+  must enforce it per platform. → [§4.6](#46-publishing--the-hard-constraints)
 
 ### Site & style ingestion
 
@@ -1126,8 +1399,17 @@ the rest can be answered as we go.
   task for me, or does it wait for the test-storefront build?
 - **Q15.** Who decides which field we write — does the **user point us at it** every time, or do
   we detect a default and let them override?
-- **Q16.** If the user's theme renders the description through a **page builder or custom
-  block** rather than the raw field, do we refuse to publish, or write anyway and warn?
+- ~~**Q16.** If the user's theme renders the description through a **page builder or custom
+  block** rather than the raw field, do we refuse to publish, or write anyway and warn?~~
+  **[RESOLVED — R4]** **Refuse.** Writing the raw field would succeed and change nothing the
+  shopper sees — a publish that reports success and does nothing, which is the one failure this
+  product cannot survive. Page-builder stores get the **free copy-to-clipboard path**, where the
+  builder is the paste target. *"If a client uses a page builder but still needs pdpd, the page
+  builder sucks."* → [§4.6](#46-publishing--the-hard-constraints)
+- **Q41.** **How do we detect a page-builder-rendered description reliably?** `[NEW — R4]` The
+  refusal in Q16 is only as good as the detection behind it: a false positive turns away a store
+  that would have worked. Needs real stores — a first-class job for the
+  [test storefronts](../../test-sites/00-overview.md).
 - **Q17.** What does the **preservation judge** actually protect? ***[ASSIGNED TO CLAUDE — R1]***
   — *"you research this question on your own, and think like a customer who is afraid of breaking
   3rd party code on their PDP."* Research in flight across all three platforms plus the
@@ -1171,8 +1453,16 @@ the rest can be answered as we go.
 
 ### Scale & constraints
 
-- **Q26.** [`CLAUDE.md`](../../../CLAUDE.md) says *"catalogs of up to millions"*; this recording's
-  numbers are 100-listing batches and 10,000 SKUs/year. Which is the design target for v1?
+- ~~**Q26.** [`CLAUDE.md`](../../../CLAUDE.md) says *"catalogs of up to millions"*; this recording's
+  numbers are 100-listing batches and 10,000 SKUs/year. Which is the design target for v1?~~
+  **[RESOLVED — R4]** **Both — they are the two ends of one ICP, not a contradiction.** The large
+  catalog is protected commercially by **volume credit bundles and usage rebates**, and technically
+  by the **heuristics-first judge**. Scale is a **requirement on the v1 design, not a v1
+  deliverable**: the seams must exist and nothing may be O(catalog) in a way that only surfaces at
+  a million. → [§9](#9-scale--non-functional-constraints)
+- **Q43.** **The spot-check rule does not survive scale.** `[NEW — R4]` *"10% of the batch, max 25
+  listings"* `[19:34]` was written for a 100-listing run. At a million pages, 25 spot-checks is not
+  a sample — it is a gesture. What is the rule at catalog scale?
 - ~~**Q27.** Which certification, and which cloud?~~ **[RESOLVED — R1]** Anthropic's CCA-F. No
   cloud implication. See [§9](#9-scale--non-functional-constraints).
 
@@ -1189,9 +1479,18 @@ the rest can be answered as we go.
   structure in [§10](#10-business-model). *(The **numbers** are now
   [`planning/05-pricing-and-packaging.md`](../../planning/05-pricing-and-packaging.md)'s job, not
   this document's.)*
-- **Q37.** **A floor for the skipped-page exposure.** We eat the tokens for every page a bulk run
-  pre-flights and then refuses to touch, and bill nothing. Right incentive, real cost — what
-  stops a user re-running a catalog we keep declining? → [§10.4](#104-the-meter--one-pdp-successfully-published)
+- ~~**Q37.** **A floor for the skipped-page exposure.**~~ **[RESOLVED — R4]** **There is no floor.
+  We absorb it.** The exposure is an **efficiency problem, not a billing problem**: the judge's
+  tier-1 pass is deterministic and token-free, so a page we refuse costs a regex, not a completion.
+  A skipped-page fee would have billed the user for the safety feature at the exact moment it
+  protected them. **"Excellent judge efficiency" is now a non-functional requirement with a number
+  attached.** → [§10.4](#104-the-meter--one-pdp-successfully-published)
+- **Q42.** **Does flat per-store pricing survive twenty stores under one roof?** `[NEW — R4]` The
+  R4 ICP explicitly includes the 20-store merchant. Twenty × tier 3 is **$3,000/mo in subscription**
+  before a single PDP is published. Per-store pricing answered the multi-store question *by
+  default*; R4 makes it a case we have to price *on purpose*.
+- **Q44.** **Do rebate credits expire?** `[NEW — R4]` An unredeemed credit never ages off the books.
+  Expiry makes the rebate a retention device; no expiry makes it a permanent liability.
 - ~~**Q38.** What happens to a bulk run that hits its own spend cap mid-flight?~~ **[RESOLVED —
   R3]** **The question was wrong: it never gets there.** pdpd **predicts** the breach before the
   run and offers three doors — **pre-buy the deficit in credits at 25% off** (the CTA), **run it

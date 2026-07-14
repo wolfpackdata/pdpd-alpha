@@ -6,8 +6,9 @@
 | **Who uses it** | Ry. Nobody else. Ever. |
 | **Status** | **plan — approved shape, not yet built** |
 | **Decided** | 2026-07-13 (form factor, growth driver, funnel dynamics, P&L lines) |
-| **Blocks** | [`docs/planning/05-pricing-and-packaging.md`](../../docs/planning/05-pricing-and-packaging.md) — the subscription prices are still open ([summary 01 §10.7](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#107-still-open)), and this tool is how they get set |
+| **Blocks** | [`docs/planning/05-pricing-and-packaging.md`](../../docs/planning/05-pricing-and-packaging.md) — the subscription prices are still open ([summary 01 §10.8](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#108-still-open)), and this tool is how they get set |
 | **Sources** | [summary 01 §10](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#10-business-model) — the tier structure, the meter, the trial, the downgrade rules |
+| **Updated** | 2026-07-13 — **round-3 rulings**: placeholder prices ($10/$25/$150), the trial is **once per account**, and **spend caps** enter the model ([§10](#10-round-3-rulings--2026-07-13)) |
 
 > **This is not a financial document.** It does not do accounting, cash, working capital, deferred
 > revenue, taxes, or a balance sheet. It is a **directional simulator** whose job is to let Ry move
@@ -18,16 +19,22 @@
 
 ## 1. Why this exists
 
-The business model is settled in structure and empty in numbers. [Summary 01 §10.3](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#103-paid--three-tiers-month-to-month)
+The business model is settled in structure and **deliberately provisional in numbers**.
+[Summary 01 §10.3](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#103-paid--three-tiers-month-to-month)
 fixes three tiers, a per-PDP-published meter at $0.01 / $0.01 / $0.005, a 25%-off credit pre-buy,
-and an unspecified monthly credit allotment on tier 3 — and then says *"subscription figures are not
-yet set."* Those figures cannot be set by staring at them. They have to be set by watching what they
-do to the P&L across five years, against a free tier that costs real inference and returns nothing.
+and an unspecified monthly credit allotment on tier 3.
+
+**Round 3 gave the subscriptions numbers — and gave them as placeholders, in as many words:
+$10 / $25 / $150 per store per month.** They exist precisely so this tool has something to compute
+against instead of a blank, and **they are not a pricing decision.** This tool's job is unchanged
+and, if anything, sharper: those figures cannot be *settled* by staring at them. They get settled by
+watching what they do to the P&L across five years, against a free tier that costs real inference
+and returns nothing. **The simulator is where the placeholders either survive or get replaced.**
 
 So this tool comes **before** pricing, which comes before the pricing doc, which is a v1 planning
 dependency. It is not a nice-to-have that waits for pdpd to exist.
 
-It also does one thing nothing else in the repo does: it puts a number on **[Q37](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#business-model-1)**,
+It also does one thing nothing else in the repo does: it puts a number on **[Q37](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#business-model)**,
 the skipped-page exposure. §10.4 states plainly that we eat tokens on every page a bulk run
 pre-flights and then refuses to touch, and bill zero for them. That is the right incentive and an
 unbounded cost, and nobody knows how big it is. The simulator makes it a visible line.
@@ -122,9 +129,21 @@ Order of operations is where cohort models silently break, so it is specified, n
 > as derived outputs*. The mix is the input to ground in research (§9); the rate is the input to
 > argue about.
 
-**Deliberate simplification:** trial re-eligibility after 6 months (§10.5 ¶6) is **not** modeled as a
-cohort-aged pool. `trial_start_rate` is applied flat to the free base, which folds re-trials in
-approximately. Noted here so it isn't discovered later as a bug.
+**The trial is once per account, forever [RULED — R3].** Summary 01 §10.5 ¶6 previously allowed a
+re-offer after 6 months; **that is retired.** This *removes* the simplification the plan's first
+draft carried (a flat `trial_start_rate` on the whole free base, folding re-trials in
+approximately) — but it replaces it with a real constraint the model must now respect: **the free
+base is not uniformly trial-eligible.** It splits into
+
+- **never-trialed free users** — the only pool `trial_start_rate` may draw from, and
+- **spent-trial free users** — downgraded ex-trialists and ex-payers, who can *never* trial again
+  and can only convert **directly**.
+
+Tracking the two pools separately is cheap (one extra state variable) and it matters more over time
+than it looks: as the free base ages, an ever-larger share of it is **trial-spent**, so a model that
+applies `trial_start_rate` to the whole base **overstates trial starts — and therefore conversions —
+increasingly with every month of the 60-month horizon**. The error compounds in exactly the region
+of the chart Ry will be looking at. Model the two pools.
 
 ### 3.5 Revenue
 
@@ -151,6 +170,46 @@ Then, per tier:
 - **Pre-buy:** `prebuy_share` of billable volume is bought as credits at 25% off, giving an effective
   rate of `list × (1 − 0.25 × prebuy_share)`. Without this the model bills every PDP at sticker and
   overstates usage revenue.
+
+**And then the spend cap clamps all of it. [RULED — R3 — and this is the biggest single change R3
+makes to this model.]**
+
+Every paid account now carries a **default monthly spend cap** — **$50 (T1, T2) · $100 (T3)** — that
+the user must deliberately raise. A cap on what a user will spend is, from our side of the table, a
+**ceiling on metered revenue per subscriber per month**:
+
+| Tier | Default cap | Meter | **Implied ceiling on billable volume** |
+|---|---|---|---|
+| **T1** | $50 | $0.01 | **5,000 PDPs/mo** |
+| **T2** | $50 | $0.01 | **5,000 PDPs/mo** |
+| **T3** | $100 | $0.005 | **20,000 PDPs/mo**, *plus* the included allotment |
+
+So the metered chain gains a final clamp, applied **per subscriber, per month** — never to the
+aggregate, because a cap that binds on a heavy user is invisible in an average:
+
+```
+billable_revenue_per_subscriber = min( metered_revenue_per_subscriber , effective_cap )
+```
+
+- **`cap_raise_rate`** — the share of subscribers who raise or remove their default cap — becomes a
+  **new input**, and a load-bearing one. It is the knob that decides whether the caps are a footnote
+  or a wall.
+- **The clamp must be applied to a *distribution* of usage, not the mean.** With a mean of, say, 800
+  PDPs/month the T1 cap looks irrelevant — but metered revenue is exactly the kind of quantity where
+  a small tail of heavy users carries most of the volume, and **those are precisely the users the cap
+  binds on.** A model that clamps the average will conclude the caps cost nothing. That conclusion
+  would be an artifact of the averaging, not a finding. **At minimum, model a heavy-user share with
+  its own volume assumption; a mean-only model must display the clamp as "not modeled" rather than
+  as zero.**
+
+> **Why this is worth the trouble:** the caps were ruled for *user trust* — a merchant who cannot
+> bound the spend will not press the button ([summary 01 §10.7](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#107-spend-controls--usage-visibility)).
+> But they are also, quietly, the thing that decides whether the metered line scales. The credit
+> **pre-buy CTA at the cap breach** is the designed release valve — a capped user is offered credits
+> at 25% off *at the exact moment they want more volume* — so `prebuy_share` and `cap_raise_rate` are
+> now **coupled**, and the tool should let Ry see that: **the cap does not destroy the revenue, it
+> reroutes it through the discount.** Whether that is accretive or dilutive is a question this
+> simulator can actually answer, and it could not have been asked before R3.
 
 **Revenue deductions** (shown as their own block, so gross-vs-net is never fudged):
 
@@ -226,10 +285,11 @@ Every one of these is editable in the UI, and every one is a field in a scenario
 |---|---|
 | **Starting position** | Subscribers at month 0 for free / T1 / T2 / T3 |
 | **Growth** | New free signups in month 1 · monthly growth rate, **overridable per year** (5 values) |
-| **Funnel** | Free→paid monthly conversion % · **tier mix** (T1/T2/T3, sums to 100) · trial start rate (% of free/mo) · trial→paid conversion % |
+| **Funnel** | Free→paid monthly conversion % · **tier mix** (T1/T2/T3, sums to 100) · trial start rate (% of the **never-trialed** free pool/mo — see [§3.4](#34-monthly-flow--and-the-order-it-runs-in)) · trial→paid conversion % |
 | **Retention** | Monthly churn % per paid tier · free dormancy % · **downgrade share** (what fraction of paid churn returns to free rather than leaving) |
-| **Pricing** | Monthly price T1 / T2 / T3 · **meter rate** per tier · **T3 credit allotment** (PDPs/mo included) · pre-buy discount % (default 25) · **pre-buy share** of volume |
-| **Usage** | Bulk runs per store/month **per tier** · avg PDPs per run **per tier** · **skip rate %** · single-page edits per store/month, free vs. paid |
+| **Pricing** | Monthly price T1 / T2 / T3 — **placeholders: $10 / $25 / $150 [R3]** · **meter rate** per tier · **T3 credit allotment** (PDPs/mo included) · pre-buy discount % (default 25) · **pre-buy share** of volume |
+| **Spend caps [R3]** | Default monthly cap per tier (**$50 / $50 / $100**) · **`cap_raise_rate`** (share of subscribers who raise or remove it) · daily cap (modeled only if it binds below the monthly one) |
+| **Usage** | Bulk runs per store/month **per tier** · avg PDPs per run **per tier** · **skip rate %** · single-page edits per store/month, free vs. paid · **heavy-user share + their volume** (needed for the cap clamp to mean anything — see [§3.5](#35-revenue)) |
 | **AI cost** | $ per single edit (incl. the judge) · $ per bulk PDP processed |
 | **Infra** | Hosting base $/mo · hosting $/subscriber/mo · storage $/stored version/mo |
 | **Deductions** | App-store rev share % · rev-share threshold ($) · app-store on/off · processing % · processing $/invoice |
@@ -277,7 +337,7 @@ simulator over a spreadsheet, and it is why the engine has to be a fast pure fun
 | 3 | **Grid** | Monthly 1–24 + annual Y1–Y5, collapsible groups, live recompute |
 | 4 | **Charts + headline strip** | The five headline numbers and three charts |
 | 5 | **Scenarios + export** | Named JSON scenarios in git, CSV export, print view |
-| 6 | **README** | **Every formula in the model stated explicitly** — see [§10](#10-the-readme-carries-every-formula). Written *against the finished engine*, not from this plan, so it documents what was built. |
+| 6 | **README** | **Every formula in the model stated explicitly** — see [§11](#11-the-readme-carries-every-formula). Written *against the finished engine*, not from this plan, so it documents what was built. |
 
 Phase 1 is the only one with any real risk in it. Phases 2–5 are assembly. Phase 6 is where the tool
 becomes defensible rather than merely usable.
@@ -285,11 +345,20 @@ becomes defensible rather than merely usable.
 ## 7. Defaults, and the honesty problem with them
 
 The tool ships with a `base.json` whose numbers are **placeholders, and marked as such in the UI**.
-Two of them are load-bearing and currently invented:
+Four of them are load-bearing and currently invented:
 
 - **The tier mix.** Ry's brief says this is *"what we will base on research."* It isn't researched yet.
 - **The free→paid conversion rate.** Freemium conversion for a Shopify-app-distributed tool with a
   genuinely useful free tier is knowable from market data, and we don't know it.
+- **The subscription prices — $10 / $25 / $150. [R3]** Ry set these *as placeholders, explicitly*,
+  so this tool would have something to compute against. **They must render in the UI with the same
+  "guessed" provenance marker as everything else** ([§8](#8-guardrails-against-being-mistaken-for-a-real-model)),
+  and it is worth being blunt about the trap: **these are the numbers most likely to get quoted back
+  as decided**, because they are the only ones that look like a price. The tool exists to *replace*
+  them, and it should say so on the screen where they appear.
+- **`cap_raise_rate`. [R3]** Pure invention today, and it sits directly on top of the metered line
+  ([§3.5](#35-revenue)). Nothing in the market tells us what share of merchants raise a default spend
+  cap; we will learn it from our own users and not before.
 
 A simulator with plausible-looking defaults is more dangerous than one with obviously-fake defaults,
 because plausible numbers get quoted. So: **the placeholder defaults are deliberately round and
@@ -321,7 +390,25 @@ into the sections above; recorded here so the reasoning survives.
 | **Payroll milestones** | Keyed to **paid subscriber count**, not ARR. |
 | **The pricing doc** | [`05-pricing-and-packaging.md`](../../docs/planning/05-pricing-and-packaging.md) **cites the scenario JSON that produced its numbers**, so the pricing is reproducible rather than asserted. |
 
-## 10. The README carries every formula
+## 10. Round-3 rulings — 2026-07-13
+
+Three changes from [summary 01's round 3](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#round-3--2026-07-13--media-safety-drafts-identity-spend).
+Folded into the sections above; recorded here so the plan reads as one document rather than a diff.
+
+| Ruling | What it does to this model |
+|---|---|
+| **Placeholder subscription prices — $10 / $25 / $150 per store/mo** | The model finally has a number for `price_i`. **It is a placeholder and must look like one in the UI** ([§7](#7-defaults-and-the-honesty-problem-with-them)). The tool's purpose is unchanged: it is how these get replaced with something defensible. |
+| **The trial is once per account, forever** (R2's 6-month re-offer is retired) | **Removes** the plan's original simplification and **adds a real constraint**: the free base splits into **never-trialed** and **trial-spent** pools, and only the first can start a trial. Applying `trial_start_rate` to the whole base now **overstates conversions, increasingly over the 60-month horizon** ([§3.4](#34-monthly-flow--and-the-order-it-runs-in)). |
+| **Default monthly spend caps — $50 / $50 / $100** | **The largest change R3 makes here.** A user's spend cap is our **metered-revenue ceiling per subscriber** — $50 at $0.01 is 5,000 PDPs/month, and it binds on exactly the heavy users who carry the volume. Adds `cap_raise_rate` and a heavy-user distribution, and **couples the cap to the pre-buy discount**, which is the designed release valve ([§3.5](#35-revenue)). |
+
+> **The question R3 makes askable, and which the tool should be built to answer directly:** the
+> credit **pre-buy CTA fires at the cap breach** — so a capped heavy user is offered volume at
+> **25% off at the exact moment they most want it**. Every dollar the cap holds back is a dollar
+> offered again at a discount. **Is that accretive or dilutive?** It depends on `cap_raise_rate`,
+> `prebuy_share`, and the heavy-user tail, and it is precisely the kind of question that cannot be
+> answered by intuition. Put it on the screen.
+
+## 11. The README carries every formula
 
 **A requirement, not a nicety.** `README.md` must state **every formula in the model explicitly** —
 the population flows and their order of operations, the attempted→published→billable chain, the T3

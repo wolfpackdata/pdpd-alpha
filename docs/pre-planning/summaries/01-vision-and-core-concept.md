@@ -26,7 +26,9 @@
 > pdpd may add media but may never remove or displace media it did not add** ([§4.4a](#44a-media-safety--the-fourth-hard-constraint)) —
 > plus **draft versions** ([§4.7](#47-version-control)), **store-email authentication**
 > ([§4.1](#41-site--style-ingestion--three-paths)), and **user-set spend caps with a usage
-> dashboard** ([§10.7](#107-spend-controls--usage-visibility)). R3 also **kills the re-offerable
+> dashboard** ([§10.7](#107-spend-controls--usage-visibility)) whose breaches are **forecast before
+> a bulk run, not hit during one** — backed by **auto-saved, draftable bulk setups**
+> ([§4.10](#410-bulk-actions--gated-on-published-evidence)). R3 also **kills the re-offerable
 > trial**: the 30-day tier-3 trial is once per account, forever. Everything still tagged
 > `[UNCLEAR]` or `[EXPLORING]` remains open.
 
@@ -86,7 +88,7 @@ bring more human creativity to the task."* `[01:03]`
 | **The boss the user reports to** | Never logs in, but the reporting exists to be shown to them — *"so the users can show their boss how much ROI they're getting."* `[22:03]` |
 
 **[UNCLEAR]** Nothing was said about company size, team size, or whether an agency managing
-several stores is a target. → [Q3](#users--personas-1)
+several stores is a target. → [Q3](#scope--sequencing)
 
 ## 4. Capabilities & features
 
@@ -165,7 +167,7 @@ store it for later?"* The user answers in natural language — *"put it in the m
 **[DECIDED]** `[07:40]`
 
 Note the implication: there is a **persistent asset library** per account, not just per edit.
-**[LEANING]** — implied by *"store it for later,"* never stated outright. → [Q12](#assets)
+**[LEANING]** — implied by *"store it for later,"* never stated outright. → [Q12](#the-editing-loop)
 
 ### 4.4a Media safety — the fourth hard constraint
 
@@ -197,6 +199,16 @@ theme or CSS assets) and is not negotiable:
 > It also means media deletion is a **capability pdpd simply does not have**, not a permission it
 > withholds. Removing the ability from the code is stronger than gating it, and it is the cheapest
 > possible answer to an app-store reviewer asking what this app can do to a store's images.
+
+> **[RULED — R3] Media only ever leaves a page because the user asked it to.** Ry, closing Q39:
+> *"we're not going to remove media from the user's site unless they prompt us to, that would be
+> rude!"* So the removal right pdpd holds over its own media is **exercised on request, never
+> automatically** — and in particular, **a revert does not strip media pdpd added.** Reverting the
+> description text reverts the description text; the images stay until someone says otherwise.
+>
+> The general rule this is an instance of, and which should be applied wherever it fits: **pdpd
+> never takes something off a merchant's store as a side effect of doing something else.** Removal
+> is always its own act, always asked for. `[Q39 — resolved]`
 
 ### 4.5 The preservation judge (pre-publish integrity check)
 
@@ -349,6 +361,39 @@ Worked example Ry gave: 100 listings for the same water gun in different models 
 spec table at the top, feature bullets, two paragraphs of brand voice at the bottom, and the
 same branding image in the carousel across all 100. `[17:35]`
 
+> **[RULED — R3] A bulk setup is never lost, and it can be saved as a draft.** Assembling a bulk
+> run is real work — picking the exemplar, selecting the targets — and a browser tab closing must
+> not destroy it.
+>
+> - **Auto-save, always.** The setup in progress is persisted as the user builds it. There is a
+>   **"last bulk action setup"** they can always return to, with no explicit save.
+> - **Named drafts.** The user can also deliberately **save a bulk action as a draft** — the
+>   mechanism that lets them walk away and come back, including to go get approval for the spend
+>   (see [§10.7](#107-spend-controls--usage-visibility)).
+>
+> **A bulk draft is deliberately minimal — it stores *references*, not content:**
+>
+> | Field | Why |
+> |---|---|
+> | **Exemplar** | The one PDP being used as the source-of-truth example for the run — stored as the **published version's id**, not a copy of it |
+> | **Target set** | The collection of PDPs the action applies to |
+> | **Selection rule** | *How* the set was chosen (whole catalog / collection / URL pattern / title pattern), kept **alongside** the resolved set — see the drift note below |
+> | **Saved-at timestamp** | |
+> | **`draftID`** | Unique, for matching |
+> | **Label + status** | A user-given name, and whether this is the rolling auto-save or a named draft |
+> | **Cost estimate at save time** | So a stale estimate is visibly stale rather than silently wrong |
+>
+> **The drift problem, which is why the selection *rule* is stored and not just the resolved list:**
+> a catalog is a live thing. Between saving a draft and running it, products get added, renamed,
+> and deleted — so the set a rule resolved to last week is not the set it resolves to today, and a
+> stored list of ids may contain products that no longer exist. **Re-resolve the rule at run time,
+> re-count, and re-estimate the cost before the user commits.** A draft is a saved *intention*, not
+> a frozen work order.
+>
+> **Naming collision, flag for the spec:** "draft" now means two different things — an unpublished
+> **PDP version** ([§4.7](#47-version-control)) and a saved **bulk setup** here. They are unrelated
+> objects. Pick distinct user-facing words before this reaches the UI.
+
 ### 4.11 Metrics & ROI — in scope from day one
 
 **[DECIDED]**, and explicitly framed as the differentiator: *"a key feature that has to be in
@@ -475,12 +520,14 @@ preservation judge compares it to the original → approve → **the publish ste
 
 → offer SEO content → version saved. `[04:45]`–`[12:35]`
 
-**Flow C — bulk.** Select the set (catalog / collection / URL pattern / title pattern) → pdpd
-holds the action **pending evidence** → user runs Flow B on one representative PDP **all the way
-to live** → user verifies the live listing by hand → user supplies the published page as evidence
-and approves → agents read every target first, apply, and **skip anything that diverges wildly**
-into a review bucket → push field-scoped changes → spot-check ~10% (≤25) against originals →
-report, and route the user to the skipped bucket. `[16:15]`–`[20:23]`
+**Flow C — bulk.** Select the set (catalog / collection / URL pattern / title pattern) — **the setup
+auto-saves as you build it and can be saved as a draft [R3]** → pdpd holds the action **pending
+evidence** → user runs Flow B on one representative PDP **all the way to live** → user verifies the
+live listing by hand → user supplies the published page as evidence and approves → **pdpd estimates
+the cost and checks it against the spend cap; if it would breach, it offers pre-buy / run-anyway /
+save-as-draft [R3]** → agents read every target first, apply, and **skip anything that diverges
+wildly** into a review bucket → push field-scoped changes → spot-check ~10% (≤25) against originals
+→ report, and route the user to the skipped bucket. `[16:15]`–`[20:23]`
 
 **Flow D — prove it worked.** Metrics accrue per edited SKU against the pre-edit trailing
 30/90/365 baseline → user pulls a percent-change report → optionally marks version A and version
@@ -817,18 +864,48 @@ and they are a **product surface, not a billing afterthought.**
   (*"4,312 PDPs × $0.005 = $21.56"*) is the same surface seen from the other end: **the cost is
   known before the spend and visible after it.**
 
+**The forecast — the cap is predicted, never discovered.** **[RULED — R3, closing Q38]**
+
+pdpd already knows what a bulk run will cost before it runs. It must therefore also know whether
+that cost **fits inside the user's remaining cap** — and say so *before* the user commits, not by
+stopping a job halfway through and leaving them to work out why.
+
+So when a queued run would breach a daily or monthly cap, pdpd computes the **deficit** and the
+**credits needed to cover it**, and offers three doors:
+
+| Door | What happens |
+|---|---|
+| **Pre-buy credits** | The CTA, and the recommended path: *"this run needs 1,800 more credits than your cap allows — buy them now at **25% off**."* The discount makes the door that unblocks the user **also the best-value door**, which is exactly the alignment you want at a payment wall. |
+| **Run it anyway** | The run proceeds and **does as many bulk actions as the account allows**, stopping cleanly at the cap. Nothing is broken; the run is simply partial, and reported as such. |
+| **Save as a draft** | The run is parked as a **bulk action draft** ([§4.10](#410-bulk-actions--gated-on-published-evidence)) so the user can go **get permission for the additional spend** and come back to it intact. This is the door for the front-line editor who does not control the budget — which, per [§3](#3-users--personas), is *the primary persona*. |
+
+> **This is what makes the spend cap a feature rather than an obstacle.** A cap that silently
+> kills a job at PDP 1,900 of 4,000 is a bug the user experiences as our failure. A cap that says
+> *"this run is 1,800 credits past your limit — here are your three options"* is the tool doing its
+> job. The **prediction is the product**; the enforcement is just the backstop behind it.
+>
+> **The third door is the one that reveals the real user.** Front-line editors don't have spending
+> authority — the whole free tier exists because *"the boss"* is a separate person who must be
+> convinced (`[22:03]`, [§3](#3-users--personas)). "Save this run, go get approval, come back and
+> press go" is the same insight applied to money instead of write scopes, and it means **a spend
+> cap turns into a purchase conversation instead of an abandoned session.**
+>
+> **Architecturally:** the meter that bills ([§10.4](#104-the-meter--one-pdp-successfully-published))
+> and the meter that enforces the cap are **the same meter**, it must run **in real time during a
+> bulk run** (a cap discovered at invoice time is not a cap), and it must be able to **halt a run
+> cleanly mid-flight** — the "run it anyway" door requires exactly that. The forecast is a cheap
+> pre-flight query against the same numbers.
+>
+> **One derived point, mine and not ruled — flag it:** when "run it anyway" stops at the cap, the
+> **unpublished remainder should be handed back as a bulk draft** rather than discarded. It costs
+> nothing (the draft object already exists, and the selection rule re-resolves at run time), and it
+> turns a partial run into a resumable one without inventing a "paused run" state. Confirm or kill.
+
 > **Why this belongs in the summary and not only in the pricing doc:** *"we're going to have to
 > optimize model use and content reading, so token use doesn't go out of control"* `[19:58]` is a
 > constraint Ry stated about **our** costs. This is the same sentence pointed at the **user's**
 > costs — and a merchant who cannot see, predict, and bound what a bulk run will cost them will
 > not run one. A cap that stops a runaway job is worth more to adoption than a discount.
->
-> It also has architectural teeth: **spend must be metered and enforced in real time during a bulk
-> run**, not reconciled afterward, because a cap that is only discovered at invoice time is not a
-> cap. The meter that bills ([§10.4](#104-the-meter--one-pdp-successfully-published)) and the meter
-> that enforces the cap are **the same meter**, and it has to be able to halt a run mid-flight.
-> What happens to a batch stopped by its own cap — paused and resumable, or reported and closed —
-> is [Q38](#business-model-1).
 
 ### 10.8 Still open
 
@@ -841,14 +918,14 @@ and they are a **product surface, not a billing afterthought.**
   tracking. The metrics **event model must not make that list expensive to change.**
 - **A floor for the skipped-page exposure** in [§10.4](#104-the-meter--one-pdp-successfully-published).
 - **Agencies / multi-store.** Tiers are priced **per store**, which answers this by default rather
-  than by design. Still worth a deliberate look → [Q3](#users--personas-1).
+  than by design. Still worth a deliberate look → [Q3](#scope--sequencing).
 
 ## 11. Competitive positioning
 
 Not discussed in this recording, beyond the single claim that ROI tracking *"sets this apart
 from other tools out there."* `[20:24]` The standing competitive work lives in
 [`../../research/pdp-nl-editor-competitive-research.md`](../../research/pdp-nl-editor-competitive-research.md)
-and should be reconciled against this summary rather than restated here. → [Q29](#business-model-1)
+and should be reconciled against this summary rather than restated here. → [Q29](#business-model)
 
 ## 12. Scope calls
 
@@ -870,6 +947,8 @@ and should be reconciled against this summary rather than restated here. → [Q2
 | **Free read-only tier w/ copy-to-clipboard** **[R1]** — 5 seats, 1 store, unlimited edits **[R2]** | | |
 | **Three paid tiers + a once-only, never-expiring 30-day tier-3 trial** **[R2, R3]** | | |
 | **User-set daily/monthly spend caps + a usage & spend dashboard** **[R3]** | | |
+| **Cap-breach forecast before a bulk run + credit pre-buy CTA** **[R3]** | | |
+| **Auto-saved bulk setups + saveable bulk drafts** **[R3]** | | |
 | SEO field generation `[10:44]` | | |
 
 ## 13. Open questions & contradictions
@@ -915,6 +994,9 @@ the rest can be answered as we go.
 | **Q28 (numbers)** | **Placeholder subscription prices, per store per month: T1 $10 · T2 $25 · T3 $150.** Explicitly arbitrary — set so downstream models have something to compute against. **Not a pricing decision.** → [§10.3](#103-paid--three-tiers-month-to-month) |
 | **new** | **Spend caps and a usage dashboard, in v1.** User-set **daily and monthly** caps; **today's spend always visible**; a **`Usage` section in settings** with real usage and spend reporting. **Default monthly cap: $50 (T1, T2) · $100 (T3).** → [§10.7](#107-spend-controls--usage-visibility) |
 | **reversed** | **The trial is once, never re-offered** — R2's "re-offerable after 6 months" is retired. A recurring free tier-3 window is a discount schedule, not a trial. → [§10.5](#105-the-ladder--free--trial--paid) |
+| **Q38** | **A cap breach is predicted, not hit.** pdpd forecasts that a bulk run will exceed the cap, computes the deficit in **credits**, and offers three doors: **pre-buy at 25% off** (the CTA), **run it anyway** (as much as the account allows), or **save as a bulk draft** and go get spend approval. |
+| **new** | **Bulk setups auto-save and can be saved as drafts.** A closed browser never destroys one; there is always a **"last bulk action setup."** A draft = exemplar PDP + selected target set + selection rule + timestamp + `draftID` + label/status + cost estimate. → [§4.10](#410-bulk-actions--gated-on-published-evidence) |
+| **Q39** | **Media pdpd added stays unless the user asks for it to go** — *"that would be rude!"* A revert does not strip media. **Removal is always its own act, never a side effect.** |
 
 ### Scope & sequencing
 
@@ -999,12 +1081,15 @@ the rest can be answered as we go.
 - **Q18.** What is **revert**, operationally? Re-push the stored prior version to the field — or
   something stronger? And what happens if the merchant edited the page in their platform *after*
   our push, so our stored "before" is stale?
-- **Q39.** **Media provenance survives a revert — but how far?** If a user reverts a PDP to its
-  pristine original, does the media pdpd added come *out* (pdpd added it, so pdpd may remove it)
-  or *stay* (the merchant may have come to depend on it)? And if the merchant reordered or deleted
-  pdpd-added media by hand in their own admin, our provenance record is now a **claim about a page
-  we no longer match** — how do we detect that before acting on it? *(Falls straight out of the
-  R3 media ruling; cheap to answer now, ugly to retrofit.)* → [§4.4a](#44a-media-safety--the-fourth-hard-constraint)
+- ~~**Q39.** On a revert, does media pdpd added come out or stay?~~ **[RESOLVED — R3]** **It
+  stays.** *"We're not going to remove media from the user's site unless they prompt us to, that
+  would be rude!"* Removal is always its own act, never a side effect of another one — a revert of
+  the description reverts the description. → [§4.4a](#44a-media-safety--the-fourth-hard-constraint)
+- **Q40.** *(The half of Q39 that survives.)* If the merchant **reorders or deletes pdpd-added
+  media by hand** in their own admin, our provenance record becomes a claim about a page we no
+  longer match. Since we now only ever remove media **on request**, the blast radius is small — but
+  we should still **detect the mismatch on the next read** rather than act on a stale record.
+  Cheap now, ugly later. → [§4.4a](#44a-media-safety--the-fourth-hard-constraint)
 
 ### Version control & A/B
 
@@ -1050,11 +1135,11 @@ the rest can be answered as we go.
 - **Q37.** **A floor for the skipped-page exposure.** We eat the tokens for every page a bulk run
   pre-flights and then refuses to touch, and bill nothing. Right incentive, real cost — what
   stops a user re-running a catalog we keep declining? → [§10.4](#104-the-meter--one-pdp-successfully-published)
-- **Q38.** **What happens to a bulk run that hits its own spend cap mid-flight?** Paused and
-  resumable once the cap resets or is raised, or stopped and reported as a partial run? A
-  4,000-PDP job halted at PDP 1,900 by a $50 cap has to leave the catalog in a state the user
-  understands — and the answer decides whether the bulk queue needs a **resumable** state at all.
-  → [§10.7](#107-spend-controls--usage-visibility)
+- ~~**Q38.** What happens to a bulk run that hits its own spend cap mid-flight?~~ **[RESOLVED —
+  R3]** **The question was wrong: it never gets there.** pdpd **predicts** the breach before the
+  run and offers three doors — **pre-buy the deficit in credits at 25% off** (the CTA), **run it
+  anyway** (does as much as the account allows), or **save it as a bulk draft** and go get
+  permission for the spend. → [§10.7](#107-spend-controls--usage-visibility)
 - **Q29.** Should I reconcile this summary against the existing
   [competitive research](../../research/pdp-nl-editor-competitive-research.md) and report where
   the vision and the market map disagree? *(The free-read-only/paid-write split is a positioning

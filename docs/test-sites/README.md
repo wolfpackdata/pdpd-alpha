@@ -6,7 +6,7 @@ against — one per supported platform — instead of borrowing a client's live 
 | Document | Covers |
 |---|---|
 | [`00-overview.md`](00-overview.md) | **Source of truth.** Why we run our own storefronts, the three sites, what each one exists to exercise, and the rules of engagement that apply because all three are real transacting businesses. |
-| `01-pack-that-bowl.md` | _(not written)_ Comprehensive build plan — Shopify. |
+| `01-packbowl.md` | _(not written)_ Comprehensive build plan — Shopify. |
 | `02-wolfpack-ai-coaching.md` | _(not written)_ Comprehensive build plan — BigCommerce. |
 | `03-music-life-store.md` | _(not written)_ Comprehensive build plan — WooCommerce. |
 

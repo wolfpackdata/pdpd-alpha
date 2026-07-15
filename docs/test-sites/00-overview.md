@@ -35,7 +35,7 @@ doing that.** Instead Ry launches **three of his own e-commerce sites, one per p
 
 | Platform | Site name | URL | Business |
 |---|---|---|---|
-| **Shopify** | Pack That Bowl | [packthatbowl.food](https://packthatbowl.food) | _(TBD — see open questions)_ |
+| **Shopify** | PackBowl | [packbowl.food](https://packbowl.food) | _(TBD — see open questions)_ |
 | **BigCommerce** | Wolfpack AI Coaching | [www.wolfstrategyllc.com/aicoaching/](https://www.wolfstrategyllc.com/aicoaching/) — _subdomain proposed instead; see [recommendations](#recommendations--proposed-not-accepted)_ | AI coaching, sold under Wolf Strategy LLC |
 | **WooCommerce** | Music Life Store | [www.ryanmusiclife.com/store/](https://www.ryanmusiclife.com/store/) | _(TBD — see open questions)_ |
 
@@ -52,7 +52,7 @@ ambiguity about which store an adapter bug reproduces on.
 > *not* yet settled with Ry. Treat every row as a proposal until the per-site build plans
 > confirm it.
 
-| | Pack That Bowl (Shopify) | Wolfpack AI Coaching (BigCommerce) | Music Life Store (WooCommerce) |
+| | PackBowl (Shopify) | Wolfpack AI Coaching (BigCommerce) | Music Life Store (WooCommerce) |
 |---|---|---|---|
 | **Catalog shape** | Physical goods, variant-heavy (size / flavor / pack), SKU count grows on demand | Services and digital offerings — packages and tiers rather than shipped goods | Merch plus digital downloads — mixed fulfillment in one catalog |
 | **Hosting model** | Own apex domain, standard Shopify storefront | **Subpath of an existing site** — the hard case (see open questions) | **Subdirectory of a WordPress site** — the self-hosted, plugin-stack case |
@@ -158,7 +158,7 @@ platform sandbox store** — not the production instance pointed at a live site.
 
 ## Open questions
 
-- [ ] **What does Pack That Bowl actually sell?** The name and `.food` TLD suggest food/meal
+- [ ] **What does PackBowl actually sell?** The name and `.food` TLD suggest food/meal
       products, but the catalog, the variant model, and the target SKU count are unstated.
 - [ ] **What does Music Life Store actually sell?** Merch, music, lessons, digital downloads —
       and in what mix? Determines whether it really covers the "mixed fulfillment" case above.

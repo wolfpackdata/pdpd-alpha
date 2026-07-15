@@ -20,6 +20,22 @@
 > mandatory verified-store sign-in; **blocklist** social / search / marketplaces; two web-input
 > shapes (exact URL → direct fetch; homepage → sitemap/search discovery).
 
+> **⚠️ [REFINED — Ry, 2026-07-15]** Ry's answers on the [Open-Questions Backlog](https://app.notion.com/p/39ec70e5c7b48110a326eb2c5122021c)
+> task move four things:
+> 1. **No crawling — input shape (b) is dropped.** *"We're not going to crawl."* pdpd ingests a web
+>    source **only as a single, user-attested exact product URL fetched directly.** No homepage
+>    input, no sitemap parse, no search-within-domain, no discovery. This **moots the robots /
+>    discovery / crawl-rate-limit analysis** in [§3](#3-web-ingestion-approaches)/[§4](#4-legal-posture--aggressive-but-defensible)
+>    (kept below for the record); a homepage input is answered with *"give us the exact product URL,
+>    or upload a spreadsheet/PDF."* pdpd still self-rate-limits the one fetch as courtesy.
+> 2. **PDF vendor — my call (Ry deferred it):** anchor on **Docling** (free, permissive license) for
+>    complex/scanned, **Mistral OCR** for priced bulk, and **pdfplumber** for the born-digital common
+>    case; **avoid PyMuPDF** (AGPL) on the license-clean path. See [§7](#7-whats-decided-and-what-must-be-verified).
+> 3. **Source-usability judge thresholds** are **post-prototype** — *"we can't give the judge too
+>    many rules to start."* Ship a minimal gate, calibrate on real sources later.
+> 4. **Terms attestation + indemnity** → tracked as a **GitHub issue**, with **placeholders left for
+>    build 1** rather than drafted now.
+
 ---
 
 ## The summary, before the detail
@@ -255,20 +271,27 @@ No evasion techniques, no anti-bot workarounds, are offered beyond these.
 ## 7. What's decided, and what must be verified
 
 **Decided in R1 (recorded in summary 02):** buy don't build; spreadsheet/URL preferred, PDF judged;
-user-provided + attestation; **always rate-limit**; **honor robots for discovery, direct-fetch a
-single attested URL**; blocklist social/search/marketplaces.
+user-provided + attestation; **always rate-limit**; blocklist social/search/marketplaces.
 
-**Must be verified / chosen before the spec locks:**
-1. **Crawl-exclusion behavior on real manufacturer sites** — Ry's explicit test ask: exact-product
-   URLs (no crawl) vs. homepage inputs (sitemap/search). Test across real sites to confirm the
-   direct-fetch and discovery paths behave and to tune the escalation triggers.
-2. **PDF ingest vendor choice** — Docling (free) + Mistral OCR (bulk) is the recommended anchor;
-   confirm accuracy on representative complex catalogs and settle the PyMuPDF AGPL/licensing
-   question (prefer pdfplumber for the license-clean path).
-3. **Terms attestation + indemnity language** — draft with counsel; it's load-bearing for the
-   whole posture.
-4. **Source-usability judge thresholds** — calibrate the structural signals on real sources so the
-   reject/repair/pass routing is trustworthy.
+**Decided 2026-07-15 (Ry, on the backlog task):**
+- **No crawling.** A web source is a **single user-attested exact product URL, direct-fetch only** —
+  no discovery. Input shape (b) is dropped; homepage inputs are answered by asking for the exact URL
+  or an upload. (This is why *"honor robots for discovery"* no longer appears above — there is no
+  discovery.)
+- **PDF vendor (Claude's call):** **Docling** (free, permissive) for complex/scanned, **Mistral
+  OCR** ($1–2/1k) for priced bulk, **pdfplumber** for born-digital; **avoid PyMuPDF (AGPL)** on the
+  license-clean path. Confirm accuracy on representative complex catalogs at build.
+- **Terms attestation + indemnity** → a **GitHub issue**, **placeholders in build 1** (drafted with
+  counsel then), not now.
+- **Source-usability judge thresholds** → **post-prototype.** Start with a minimal gate; *"we can't
+  give the judge too many rules to start."* Calibrate structural signals on real sources once the
+  prototype is usable.
+
+**Still to verify on real stores before the spec locks:**
+1. **PDF extraction accuracy** on representative complex manufacturer catalogs, to confirm the
+   Docling/Mistral/pdfplumber routing above holds up.
+2. **Direct-fetch coverage** — how often a single attested product URL yields clean structured data
+   (JSON-LD/platform JSON) vs. needing a render/unlock escalation, so the per-failure cost is known.
 
 ---
 

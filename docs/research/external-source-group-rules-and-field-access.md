@@ -15,6 +15,19 @@
 > hand-bind `namespace:key`?** ([§2](#2-the-crux--auto-populate-detected-metafields-vs-manual-namespacekey)) and
 > **what the relevance judge does at group scale** ([§6](#6-heuristics-first-relevance)).
 
+> **⚠️ [REFINED — Ry, 2026-07-15] Auto-*populate* is not the default; auto-*discover* is.** This doc
+> concluded metafield **auto-population** should be the default UX. Ry's ruling sharpens that: **"by
+> default we read no metafields; only read metafields the user has provided as crucial to
+> description, SEO description, or media."** So the capability findings below stand — pdpd *can*
+> enumerate metafields on all three platforms — but the **policy** is now: **discovery only *offers*
+> the fields in a mapping picker; pdpd reads and uses only the metafields the user explicitly
+> designates. Default: none.** Read every "auto-populate is the default" statement below as
+> "**auto-discover** to populate the picker; the user selects." The WooCommerce protected-meta and
+> BigCommerce cross-app gaps ([§2](#2-the-crux--auto-populate-detected-metafields-vs-manual-namespacekey),
+> [§7](#7-what-must-be-verified-on-the-test-storefronts)) therefore only matter for a metafield the
+> user *has* designated. Same no-defaults principle as the core product's field-mapping
+> ([Q15/R7](../pre-planning/summaries/01-vision-and-core-concept.md#46-publishing--the-hard-constraints)).
+
 ---
 
 ## The summary, before the detail

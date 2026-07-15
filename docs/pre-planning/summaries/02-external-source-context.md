@@ -157,13 +157,19 @@ R1 direction (Q3):
   **metafields and tags**: MPN, fitment, compatible devices, required components, size/color
   options, add-ons. pdpd should be able to read all of it.
 - **Auto-populate detected standard fields** (description, tags, …) as much as possible.
-- **Metafields — resolved by research: auto-populate is the default.** All three platforms let
-  pdpd **auto-discover metafields for the common case** (Shopify `Product.metafields` +
-  `metafieldDefinitions`; Woo `meta_data`; BigCommerce custom fields + readable metafields), so
-  the UX is *pdpd shows you the fields it found*, not *type your `namespace:key`*. A narrow manual
-  escape hatch covers only **WooCommerce protected (`_`-prefixed) meta** and **BigCommerce
-  other-apps' private metafields**. See the
-  [Q3 research doc](../../research/external-source-group-rules-and-field-access.md#2-the-crux--auto-populate-detected-metafields-vs-manual-namespacekey).
+- **Metafields — [REFINED — 2026-07-15]: by default pdpd reads *no* metafields; the user
+  designates the relevant ones.** R1 recorded *"auto-populate is the default"*; Ry's R7 answer
+  sharpens (and largely reverses) that: **"only read metafields the user has provided as crucial to
+  description, SEO description, or media. By default we read no metafields."** So the mechanism is:
+  pdpd may **auto-*discover*** the store's metafields to *offer* them in the field-mapping picker
+  (Shopify `Product.metafields` + `metafieldDefinitions`; Woo `meta_data`; BigCommerce custom fields
+  + readable metafields), **but it reads and uses only the metafields the user explicitly maps as
+  relevant — default none.** This is the same **no-defaults, explicit-mapping** principle Ry ruled
+  for write targets in the core product ([Q15, R7](01-vision-and-core-concept.md#46-publishing--the-hard-constraints)):
+  discovery powers the picker; the *user's* selection is what pdpd acts on. The
+  [Q3 research doc](../../research/external-source-group-rules-and-field-access.md#2-the-crux--auto-populate-detected-metafields-vs-manual-namespacekey)
+  carries the per-platform enumeration detail; the WooCommerce protected-meta and BigCommerce
+  cross-app gaps matter only for metafields the user *does* designate.
 - Design intent holds that the user **adds one or two fields at a time**, not a wholesale
   re-import — Ry's own framing (*"one or two fields at a time"*). **[DECIDED]** `[03:30]`
 - Metafield **write-targets** stay consistent with the core product's field-scoped publishing —
@@ -268,10 +274,14 @@ rule]** *(judge-at-scale mechanism → Q3 research doc.)*
 - **Inbound sources:** manufacturer websites (read/navigated), **spreadsheets (CSV/XLSX,
   preferred)**, and **catalog PDFs** (manufacturer-, self-hosted, or uploaded). `[00:31]`
   `[01:04]` **[RULED — R1]** upload/spreadsheet in.
-- **Two web-input shapes (Q6):**
-  - **Exact product URL** → **direct fetch, no crawl.**
-  - **Homepage / broad input** → **sitemap parse** or **search-within-domain** to locate the
-    product (technically a crawl).
+- **Web input — [REFINED — 2026-07-15]: exact product URL only; pdpd does not crawl.** R1 kept two
+  web-input shapes (exact URL → direct fetch; homepage → sitemap/search discovery, *"technically a
+  crawl"*). Ry's R7 answer collapses it: **"we're not going to crawl."** So the only web input pdpd
+  reads is a **single, user-attested exact product URL, fetched directly** — no sitemap parse, no
+  search-within-domain, no discovery of any kind. **A homepage or broad input is not ingested;** pdpd
+  asks the user for the exact product URL, or for a **spreadsheet/PDF upload** instead. This removes
+  the entire robots/discovery question below and simplifies the legal posture to "fetch the one page
+  the merchant named."
 - **Ingestion tooling — buy, don't build (Q6).** *"We are not building a PDF-reading agent."*
   Use open-source / low-cost integrations for PDF and spreadsheet reading; the higher
   subscription tier absorbs the cost. The
@@ -281,18 +291,21 @@ rule]** *(judge-at-scale mechanism → Q3 research doc.)*
   - **Only user-provided sources** are read; **Terms language requires the user to attest** they
     may legally source that site/material.
   - **Always self-rate-limit.**
-  - **Crawl close to the legal line but stay legal** — the anti-crawl worry is hedged by the
-    **mandatory verified-store sign-in** (summary 01 R2), which frames pdpd's access as a
-    legitimate merchant reading supplier data. Honor robots for discovery/crawling; allow a
-    direct fetch of a single user-provided, user-attested URL.
+  - **No crawling — [REFINED — 2026-07-15].** R1 read *"crawl close to the legal line but stay
+    legal."* Ry's R7 answer removes crawling entirely: pdpd does a **direct fetch of a single
+    user-provided, user-attested URL and nothing more.** There is no discovery to govern, so the
+    robots/rate-limit-for-crawling question is moot; pdpd still **self-rate-limits** the one fetch as
+    courtesy. The **mandatory verified-store sign-in** (summary 01 R2) still frames pdpd's access as
+    a legitimate merchant reading supplier data.
   - **On a block, tell the user plainly it's the target site's security** and link **legal
     workaround** help-docs only: *(a) become an authorized dealer for proprietary catalogs;
     (b) export/print restricted pages or catalog URLs to spreadsheet/PDF and upload.*
   - **Source blocklist:** **social media, search engines, Amazon and other marketplaces** are
     never accepted as sources.
-- **Field access (Q3):** read **any field the store API exposes** — standard fields, **tags**,
-  and **metafields** — across Shopify / WooCommerce / BigCommerce. Metafield auto-discovery is the
-  default (with a narrow manual fallback); answered per-platform in the
+- **Field access (Q3):** pdpd **can** read any field the store API exposes — standard fields,
+  **tags**, and **metafields** — across Shopify / WooCommerce / BigCommerce, but **[REFINED —
+  2026-07-15]** it **reads no metafields by default;** the user **designates** which metafields are
+  relevant (auto-discovery only *offers* them in the mapping picker). Answered per-platform in the
   [Q3 research doc](../../research/external-source-group-rules-and-field-access.md).
 - **Write target:** the PDP **description body** and **user-pointed metafields**, through the
   same field-scoped publishing the core product already constrains
@@ -392,7 +405,18 @@ rule]** *(judge-at-scale mechanism → Q3 research doc.)*
 ## 13. Open questions & contradictions
 
 **Nothing open — this document is settled.** All eight originals were ruled or scoped in Round 1,
-and the two residuals were closed in the settling pass. Kept below for traceability:
+and the two residuals were closed in the settling pass. Kept below for traceability.
+
+> **[REFINED — 2026-07-15]** Two settled rulings were *sharpened* by Ry's answers on the
+> [Open-Questions Backlog](https://app.notion.com/p/39ec70e5c7b48110a326eb2c5122021c) task (these
+> refine, they don't reopen): **(1) metafield reading** — the earlier *"auto-populate is the
+> default"* becomes **"by default read *no* metafields; the user designates the relevant ones"**
+> (auto-discovery only powers the picker), matching the core product's no-defaults field-mapping
+> ([Q15, R7](01-vision-and-core-concept.md#46-publishing--the-hard-constraints)); and **(2) web
+> ingestion** — the *"close-to-the-legal-line crawl posture"* becomes **"no crawling at all: direct
+> fetch of a single user-attested exact product URL only"** (homepage/broad inputs are not
+> discovered; the user gives an exact URL or an upload). Both are reflected in
+> [§4.3](#43-connect-a-field-to-an-external-source) and [§6](#6-data-platforms--integrations) above.
 
 *Ruled / resolved:* **Q1** upload-catalog IN (spreadsheets preferred) · **Q2** per-store $10/mo
 (not per-seat) · **Q4** three presets + on-demand · **Q5** in-app always, email optional, **one

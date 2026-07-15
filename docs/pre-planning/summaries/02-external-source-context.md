@@ -5,16 +5,19 @@
 | **Source transcripts** | [`../transcripts/02-external-source-context.md`](../transcripts/02-external-source-context.md) |
 | **Recorded** | 2026-07-14 |
 | **Summarized** | 2026-07-14 |
-| **Status** | draft → **under review** → settled |
-| **Editing rounds** | **Round 1 — 2026-07-14** (8 questions ruled or scoped; see the R1 block below) |
+| **Status** | draft → under review → **settled** (2026-07-14) |
+| **Editing rounds** | **Round 1 — 2026-07-14** (8 questions ruled or scoped) · **settling pass — 2026-07-14** (the two residuals ruled; see the R1 block below) |
 
-> **Not settled.** Nothing in [`planning/`](../../planning/), [`spec/`](../../spec/), or
-> [`design/`](../../design/) may be written from this document until its status reads
-> `settled`. [§13](#13-open-questions--contradictions) is the agenda for getting it there.
+> ✅ **Settled (2026-07-14).** Every §13 question is ruled, scoped-and-researched, or resolved.
+> [`planning/`](../../planning/), [`spec/`](../../spec/), and [`design/`](../../design/) docs
+> **may now be written from this document.** The two research tracks (Q3, Q6) have companion
+> options docs that each graduate into an ADR; where this summary says "researched/ratified," the
+> ADR is the place the mechanism gets pinned. Re-open by adding a dated round below if new
+> transcript material lands.
 >
 > **Round 1 rulings are folded in below** and marked **[RULED — R1]** (or **[SCOPED — R1]**
 > for the two research tracks). All eight §13 questions were addressed in a one-at-a-time
-> editing pass with Ry:
+> editing pass with Ry, and the two residuals were closed in a settling pass:
 >
 > - **Q1 → upload-catalog is IN v1**, and the feature grew: **spreadsheets (CSV/XLSX) are a
 >   *preferred* source type**, PDFs acceptable-but-judged ([§4.1](#41-connect-external-sources-to-a-pdp), [§4.2](#42-source-types--the-preference-order)).
@@ -22,15 +25,18 @@
 >   slip.* The per-seat-vs-per-store clash is resolved, not open ([§10](#10-business-model)).
 > - **Q4 → three scheduled presets** (monthly / every-3-mo / every-6-mo, each with placement
 >   controls) plus **on-demand "look for changes now"**, single and bulk ([§4.5](#45-scheduled-source-watch--the-really-tasty-half)).
-> - **Q5 → in-app notification always, email optional** via settings. The digest-vs-per-page
->   *shape* is my working default, not yet ruled ([§4.5](#45-scheduled-source-watch--the-really-tasty-half), [§13](#13-open-questions--contradictions)).
+> - **Q5 → in-app notification always, email optional** via settings; **one digest per
+>   watch-run** (grouped by source/run, not one-per-page) — *ruled in the settling pass*
+>   ([§4.5](#45-scheduled-source-watch--the-really-tasty-half)).
 > - **Q7 → the relevance judge FLAGS** what it can't decide (a needs-review queue), never
 >   silently skips ([§7](#7-ai-behavior--guardrails)).
 > - **Q8 → detection is *included in the add-on subscription*, not "free"** — not metered
 >   per-check; the approved publish meters normally ([§10](#10-business-model)).
-> - **Q3 → [SCOPED]** bulk apply-a-source is a **dynamic rule**, reads **any API-visible field
->   incl. metafields/tags**, and is **heuristics-first**; judge-at-group-scale stays open.
->   This turned into a first-class **"connect a field to an external source"** capability
+> - **Q3 → [SCOPED + ratified]** bulk apply-a-source is a **dynamic rule**, reads **any
+>   API-visible field incl. metafields/tags** (metafield auto-populate confirmed feasible), and is
+>   **heuristics-first**; the **judge-at-group-scale design was ratified** in the settling pass
+>   (heuristics cascade + verdict cache → ADR). This turned into a first-class **"connect a field
+>   to an external source"** capability
 >   ([§4.3](#43-connect-a-field-to-an-external-source), [§4.7](#47-apply-a-source-to-a-group--the-dynamic-rule)).
 > - **Q6 → [SCOPED]** buy PDF reading, **user-provided sources only + Terms attestation**,
 >   a **source blocklist** (social/search/marketplaces), **always rate-limit**, and a
@@ -159,7 +165,7 @@ R1 direction (Q3):
   other-apps' private metafields**. See the
   [Q3 research doc](../../research/external-source-group-rules-and-field-access.md#2-the-crux--auto-populate-detected-metafields-vs-manual-namespacekey).
 - Design intent holds that the user **adds one or two fields at a time**, not a wholesale
-  re-import. **[LEANING]** `[03:30]`
+  re-import — Ry's own framing (*"one or two fields at a time"*). **[DECIDED]** `[03:30]`
 - Metafield **write-targets** stay consistent with the core product's field-scoped publishing —
   pdpd writes only to fields the user points at, never a whole page
   ([§4.6 there](01-vision-and-core-concept.md#46-publishing--the-hard-constraints)).
@@ -191,9 +197,10 @@ core product's draft/approve/version machinery
 ([§4.7](01-vision-and-core-concept.md#47-version-control),
 [§4.10](01-vision-and-core-concept.md#410-bulk-actions--gated-on-published-evidence) there).
 
-**Notifications (Q5):** **in-app always; email optional** via a user setting (store-email auth
-already exists in summary 01). *Working default (not yet ruled):* **one digest per watch-run**,
-grouped by source/run — never one notification per page — matching the burst story at `[06:31]`.
+**Notifications (Q5). [RULED — R1]** **in-app always; email optional** via a user setting
+(store-email auth already exists in summary 01), and **one digest per watch-run**, grouped by
+source/run — **never one notification per page** — matching the burst story at `[06:31]`. The
+digest is the notification; it opens the per-page review/approve list (single or bulk-approve).
 
 ### 4.6 Part-number supersession — the flagship mechanic — **[DECIDED]**
 The most relatable use case, and the one Ry specced concretely: `[06:31]` `[07:00]`
@@ -224,10 +231,10 @@ R1 direction (Q3):
 - **Gated on published evidence:** bulk source-linking must pass the core product's
   published-evidence gate ([§4.10 there](01-vision-and-core-concept.md#410-bulk-actions--gated-on-published-evidence))
   before it fans out.
-- **Judge behavior at group scale** — the Q3 research doc recommends a **heuristics-first
-  cascade** (normalized identifier/brand match resolves the majority for free; NL only for the
-  ambiguous middle) with a **verdict cache** keyed on content hashes so re-evaluation never
-  re-judges unchanged pairs. Still Ry's to ratify.
+- **Judge behavior at group scale — [RULED — R1, ratified].** A **heuristics-first cascade**
+  (normalized identifier/brand match resolves the majority for free; NL only for the ambiguous
+  middle) with a **verdict cache** keyed on content hashes so re-evaluation never re-judges
+  unchanged pairs. Ratified in the settling pass; the mechanism gets pinned in the Q3 ADR.
 - Rule storage, per-platform field/metafield access, and the heuristics gate are detailed in the
   [Q3 research doc](../../research/external-source-group-rules-and-field-access.md).
 
@@ -372,35 +379,36 @@ rule]** *(judge-at-scale mechanism → Q3 research doc.)*
 
 | In v1 (this feature) | Deliberately out | Later / maybe |
 |---|---|---|
-| Connect 1–2 sources to a PDP: mfr URL, **spreadsheet (preferred)**, PDF `[00:31]` `[01:04]` | **Free-form cadence scheduler** — presets only `[05:04]` | Digest-vs-per-page shape (Q5, pending) |
-| **Upload/spreadsheet as a source [RULED — R1]** `[01:34]` | Charging per agent-check `[09:00]` | Judge design at group scale (Q3.4 research) |
-| Field-to-source binding incl. metafields/tags `[02:34]` `[03:01]` | Usage-based pricing for the feature `[10:01]` | Auto-populate *all* metafields vs. manual bind (Q3 research) |
+| Connect 1–2 sources to a PDP: mfr URL, **spreadsheet (preferred)**, PDF `[00:31]` `[01:04]` | **Free-form cadence scheduler** — presets only `[05:04]` | — |
+| **Upload/spreadsheet as a source [RULED — R1]** `[01:34]` | Charging per agent-check `[09:00]` | |
+| Field-to-source binding incl. metafields/tags (auto-populate) `[02:34]` `[03:01]` | Usage-based pricing for the feature `[10:01]` | |
 | Live "flesh out from manufacturer" prompt `[04:31]` | **Sources: social / search / marketplaces** `[Q6]` | |
-| Scheduled watch → draft + notify → human approve `[05:04]` `[06:00]` | | |
+| Scheduled watch → draft + **digest** notify → human approve `[05:04]` `[06:00]` | | |
 | Part-number supersession mechanic `[06:31]` `[07:00]` | | |
 | Group rule (dynamic, judge-gated, evidence-gated) `[08:01]` | | |
-| In-app notify always, email optional `[05:36]` | | |
+| In-app notify always, email optional; one digest per run `[05:36]` | | |
 | $10/store/mo add-on, free in tier 3 `[10:30]` | | |
 
 ## 13. Open questions & contradictions
 
-*R1 closed or scoped all eight originals. What remains:*
+**Nothing open — this document is settled.** All eight originals were ruled or scoped in Round 1,
+and the two residuals were closed in the settling pass. Kept below for traceability:
 
-- **Q5 (residual) — notification shape.** Channel is ruled (in-app always, email optional). The
-  **digest-per-watch-run vs. one-per-page** shape is my working default (digest) but **not yet
-  ruled by Ry.** `[05:36]` `[06:31]`
-- **Q3.4 (researched, needs ratification) — judge design at group scale.** Ry: *"I don't know."*
-  The [Q3 research doc](../../research/external-source-group-rules-and-field-access.md#6-heuristics-first-relevance)
-  recommends a **heuristics-first cascade + verdict cache** (identifier/brand match resolves most
-  for free; NL only for the ambiguous middle). Awaits Ry's ratification → ADR. `[09:00]`
-- ~~**Q3 (sub-question) — metafield auto-populate vs. manual bind.**~~ **[RESOLVED by research]**
-  Auto-populate is the default on all three platforms; narrow manual fallback for Woo protected
-  meta / BigCommerce cross-app metafields ([§4.3](#43-connect-a-field-to-an-external-source)).
-  `[03:01]`
+*Ruled / resolved:* **Q1** upload-catalog IN (spreadsheets preferred) · **Q2** per-store $10/mo
+(not per-seat) · **Q4** three presets + on-demand · **Q5** in-app always, email optional, **one
+digest per watch-run** · **Q7** judge flags to a needs-review queue · **Q8** detection
+subscription-included, publish meters normally · **Q3 metafield sub-question** auto-populate default
+with a narrow manual fallback.
 
-*Resolved in R1 (kept for traceability):* **Q1** upload-catalog IN · **Q2** per-store $10/mo ·
-**Q4** three presets + on-demand · **Q5** channel in-app/email · **Q6** ingest posture &
-blocklist · **Q7** judge flags · **Q8** detection subscription-included.
+*Scoped + ratified (mechanism pinned in an ADR):* **Q3** dynamic-rule storage, any-API-field
+access, and the **heuristics-first judge + verdict cache** at group scale
+([Q3 doc](../../research/external-source-group-rules-and-field-access.md)) · **Q6** buy-don't-build
+ingest stack, user-provided + attestation, blocklist, rate-limit, and the close-to-the-line crawl
+posture ([Q6 doc](../../research/external-source-ingestion-feasibility-and-legality.md)).
+
+*Downstream, not blocking settlement:* the two research docs each graduate into an **ADR**, and the
+build-time items they flag (`[§7 of Q3](../../research/external-source-group-rules-and-field-access.md#7-what-must-be-verified-on-the-test-storefronts)`,
+Q6 §7) get **verified on the test storefronts** — normal spec/implementation work, tracked there.
 
 ## 14. Notable verbatim
 

@@ -214,10 +214,14 @@ is not (a platform-API connection already knows where products are; see
 
 > **[RULED — R7] The sitemap agent is retired; a *catalog-dimensions agent* takes its place.** The
 > plan evolved: with a platform-API connection, pdpd already knows where products live, so the
-> sitemap agent has no job. What the catalog actually needs read is its **dimensions** — the
-> template/CSS variants (Q9) and the taxonomy (tags, collections, product types) that bulk actions
-> bucket on. That is the catalog-dimensions agent. `[Q8 — resolved R7]` *(Its exact enumeration
-> scope is the one small follow-up R7 left open — see the [R7 banner in §13](#round-7--2026-07-15--the-editing-loop-the-free-tier-hand-off-explicit-field-mapping-version-control-and-the-retention-answer).)*
+> sitemap agent has no job. What the catalog actually needs read is its **dimensions**, and the
+> catalog-dimensions agent enumerates: the **template / CSS variants** (Q9); the **taxonomy** —
+> **tags, collections, product types**, and **brand / vendor**; and then, **while it learns the
+> user's store, it *guesses possible bulk-action buckets*** based on **URL, tags, and brand.**
+> `[Q8 — resolved R7]` So it is not just a reader — it is the agent that **proposes the buckets a
+> bulk run offers**, which the user then only **orders** (the user picks the run order, never the
+> bucket definitions — [§4.10](#410-bulk-actions--gated-on-published-evidence), R6). Its output is
+> the raw material for both CSS-consistency bucketing (Q9) and the staged-rollout tranches.
 
 ### 4.3 Single-PDP editing in the sandbox — **the core loop**
 
@@ -1789,7 +1793,7 @@ Ry's inline answers on the [Open-Questions Backlog](https://app.notion.com/p/39e
 | Q | Ruling |
 |---|---|
 | **Q7** | **CSS is always obtainable, because the connection is authenticated *as* the store.** A site-authorized account can always read the theme CSS; the **fallback is a direct upload.** No crawl is needed for CSS. → [§4.1](#41-site--style-ingestion--three-paths) |
-| **Q8** | **The sitemap agent is retired.** The plan evolved; its replacement is a **catalog-dimensions agent** — the thing that detects catalog structure (including multiple CSS templates, see Q9) for bulk bucketing. *(What exactly the catalog-dimensions agent enumerates is a small open follow-up — see the R7 banner below.)* → [§4.2](#42-site-map--catalog-learning) |
+| **Q8** | **The sitemap agent is retired; a *catalog-dimensions agent* replaces it.** It enumerates the CSS-template variants (Q9) and the taxonomy (**tags, collections, product types, brand/vendor**), and **guesses possible bulk-action buckets** from **URL, tags, and brand** while learning the store — i.e. it *proposes* the buckets a bulk run offers, which the user then only orders. → [§4.2](#42-site-map--catalog-learning) |
 | **Q9** | **One CSS is LOADED per PDP-editing session.** Bulk actions must **verify the target's CSS is consistent with the loaded CSS and bucket the mismatches**; pdpd must **detect multiple CSS templates across a catalog** and which CSS elements are relevant to the PDP. → [§4.1](#41-site--style-ingestion--three-paths), [§4.10](#410-bulk-actions--gated-on-published-evidence) |
 | **Q10** | **Iterate = overwrite, with an easy undo.** Forking is an explicit user act: **"save this version as a draft."** → [§4.3](#43-single-pdp-editing-in-the-sandbox--the-core-loop) |
 | **Q11** | **Up to 10 option drafts.** An 11th prompts the user to discard one (**oldest is the one-click default**); a discarded draft is unrecoverable except (maybe) through undo. **Draft lifetime 30 days; abandoned (unsaved) options 3 days.** → [§4.3](#43-single-pdp-editing-in-the-sandbox--the-core-loop) |
@@ -1807,7 +1811,7 @@ Ry's inline answers on the [Open-Questions Backlog](https://app.notion.com/p/39e
 | **Q24** | **Deferred** — reference apps to be discussed in an upcoming transcript, with screenshots. |
 | **Q25** | **Metrics/ROI: on for admins, off by default for regular users; an admin can enable it per-user.** → [§4.11](#411-metrics--roi--in-scope-from-day-one) |
 | **Q29** | **Deprioritized** — *"not important now."* |
-| **Q30** | **Cloud: Ry leans Azure** (his experience), would consider Google (more red tape), and rules out **AWS** — and asked which is best *for Claude*. **Recommendation: Azure** (see banner). Pending Ry's confirmation → ADR. |
+| **Q30** | **Cloud: Azure — DECIDED.** Ry confirmed **Azure** (AWS ruled out; Google carried red tape). Claude runs on **Azure AI Foundry**, with the **Anthropic API from Azure-hosted compute** as the fallback where a model version lags Foundry. → ADR + technical-architecture spec. |
 | **Q46** | **Deferred** — measure the 3× multiplier once a working prototype exists. |
 | **Q47** | **The retention answer.** The **scheduled external-source auto-update feature is the annuity**, plus pdpd **encouraging never-ending, human-operated media enrichment** — more and updated photos/videos, which raise conversion and never finish. → [§10.10](#1010-the-burst-and-the-annuity--how-a-big-catalog-actually-pays) |
 
@@ -1815,20 +1819,16 @@ Ry's inline answers on the [Open-Questions Backlog](https://app.notion.com/p/39e
 > Those bullets predate R7 and are kept for the audit trail; where one still reads as "open," its
 > ruling is in the Round 7 table above. Resolved or deferred in R7: **Q7, Q8, Q9, Q10, Q11, Q12,
 > Q14, Q15, Q17, Q18, Q19, Q20, Q22, Q23, Q24, Q25, Q29, Q30, Q35, Q36, Q46, Q47.** Two small
-> follow-ups R7 *opened* remain genuinely live:
+> follow-ups R7 opened are now **also answered (Ry, 2026-07-15):**
 >
-> - **Q8-a — what does the catalog-dimensions agent enumerate?** It replaces the sitemap agent and
->   clearly covers CSS-template detection (Q9); whether it also enumerates the catalog taxonomy
->   (tags, collections, product types, templates) used for bulk bucketing ([§4.10](#410-bulk-actions--gated-on-published-evidence))
->   is worth one sentence from Ry.
-> - **Q30 — cloud, recommendation for confirmation.** Claude models are served first-party on the
->   **Anthropic API** and on **AWS Bedrock**, **Google Vertex AI**, and **Microsoft / Azure AI
->   Foundry**. Given Ry's Azure experience, his exclusion of AWS, and the red-tape concern on
->   Google, **Azure is the clean pick**: it hosts Claude through Azure AI Foundry, and where Foundry
->   lags the very newest Claude version, pdpd can call the Anthropic API directly from Azure-hosted
->   compute with no penalty. **Recommended: Azure**, with a build-time check that the specific Claude
->   models pdpd needs are available on Foundry (else call the Anthropic API directly). Awaiting Ry's
->   confirmation, then an ADR.
+> - **Q8-a — the catalog-dimensions agent's scope: resolved.** It enumerates the CSS-template
+>   variants (Q9) and the taxonomy (**tags, collections, product types, brand/vendor**), and
+>   **guesses possible bulk-action buckets** from **URL, tags, and brand** while learning the store
+>   — it *proposes* the bulk buckets the user then orders. → [§4.2](#42-site-map--catalog-learning)
+> - **Q30 — cloud: DECIDED — Azure.** Claude runs on **Azure AI Foundry** (and, where a model
+>   version lags there, via the **Anthropic API** from Azure-hosted compute). Ry confirmed Azure;
+>   AWS is out and Google carried red tape. This graduates into an ADR alongside the
+>   technical-architecture spec. → [`spec/02-technical-architecture.md`](../../spec/02-technical-architecture.md)
 
 ### Scope & sequencing
 

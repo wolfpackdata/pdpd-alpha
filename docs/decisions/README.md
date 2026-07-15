@@ -6,6 +6,9 @@ Architecture Decision Records. One file per decision, numbered sequentially, usi
 | ADR | Decision | Status |
 |---|---|---|
 | [0001](0001-v1-platform-support.md) | v1 supports Shopify, WooCommerce, BigCommerce; Adobe Commerce deferred | accepted |
+| [0002](0002-version-control-storage.md) | Version control: GitHub-like semantics on Postgres, not a repo per store | accepted |
+| [0003](0003-external-source-group-rules-and-field-access.md) | External sources: dynamic group rules, user-designated field access, heuristics-first relevance | accepted |
+| [0004](0004-external-source-ingestion-and-legal-posture.md) | External-source ingestion: buy-not-build stack, single attested URL, no crawling | accepted |
 
 ## Rules
 

@@ -4,7 +4,7 @@
 |---|---|
 | **Question** | [Q5 / Q20](../pre-planning/summaries/01-vision-and-core-concept.md#version-control--ab) — *"I want to set up a github-like version control on every piece of PDP that the customer uses the tool to edit… if I can use [Git] to do the version tracking per account, that would be great because I know GitHub and love it. But if there's some other version control front end that's better, I will adopt that instead."* `[12:37]` `[24:30]` |
 | **Asked by** | Ry, editing round 1 — *"Is a repo per store a crazy idea? I don't have the experience to answer this."* |
-| **Status** | **RATIFIED by Ry, 2026-07-15** — *"a GitHub-like approach using Postgres, and not repo-per-store."* Graduates to an ADR. |
+| **Status** | **RATIFIED by Ry, 2026-07-15** — *"a GitHub-like approach using Postgres, and not repo-per-store."* Graduated → [ADR 0002](../decisions/0002-version-control-storage.md). |
 | **Written** | 2026-07-13 |
 
 > **✅ Decision (Ry, 2026-07-15).** On the [Open-Questions Backlog](https://app.notion.com/p/39ec70e5c7b48110a326eb2c5122021c)

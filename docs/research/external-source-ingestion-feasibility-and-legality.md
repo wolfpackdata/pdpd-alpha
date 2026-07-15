@@ -5,7 +5,7 @@
 | **Question** | [Q6](../pre-planning/summaries/02-external-source-context.md#13-open-questions--contradictions) — scoped in R1: can we reliably read manufacturer sources, and are we allowed to? |
 | **Feeds** | Summary 02 [§4.2](../pre-planning/summaries/02-external-source-context.md#42-source-types--the-preference-order) (source types) and [§6](../pre-planning/summaries/02-external-source-context.md#6-data-platforms--integrations) (ingestion & legal posture). |
 | **Companion** | [`external-source-group-rules-and-field-access.md`](external-source-group-rules-and-field-access.md) — *what the store lets us read & how we group*. This doc is *how we read the external source itself*. |
-| **Status** | **Research.** Tooling prices/capabilities current as of 2025–2026, move fast — re-check at build. Graduates into an ADR (ingest stack) once a vendor is chosen. |
+| **Status** | **Research.** Tooling prices/capabilities current as of 2025–2026, move fast — re-check at build. Graduated → [ADR 0004](../decisions/0004-external-source-ingestion-and-legal-posture.md). |
 | **Written** | 2026-07-14 |
 
 > ⚖️ **The legality section ([§4](#4-legal-posture--aggressive-but-defensible)) is informational

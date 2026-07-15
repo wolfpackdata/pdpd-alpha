@@ -5,26 +5,47 @@
 | **Source transcripts** | [`../transcripts/02-external-source-context.md`](../transcripts/02-external-source-context.md) |
 | **Recorded** | 2026-07-14 |
 | **Summarized** | 2026-07-14 |
-| **Status** | **draft** → under review → settled |
+| **Status** | draft → **under review** → settled |
+| **Editing rounds** | **Round 1 — 2026-07-14** (8 questions ruled or scoped; see the R1 block below) |
 
 > **Not settled.** Nothing in [`planning/`](../../planning/), [`spec/`](../../spec/), or
 > [`design/`](../../design/) may be written from this document until its status reads
-> `settled`. This is a **first-pass draft of a brand-new feature** — Ry's own framing at
-> `[00:00]` is *"a feature that's not yet in the planning document."* [§13](#13-open-questions--contradictions)
-> is the agenda for the editing conversation that turns it into an authoritative input.
+> `settled`. [§13](#13-open-questions--contradictions) is the agenda for getting it there.
 >
-> One thing in here Ry **explicitly handed to Claude as research**, in his own words —
-> *"somehow, which I don't know, and I need Claude's help researching"* `[08:01]`: **how a
-> source linked on one PDP gets applied across a whole group of pages.** That is [Q3](#13-open-questions--contradictions),
-> the central unresolved design question of the feature.
+> **Round 1 rulings are folded in below** and marked **[RULED — R1]** (or **[SCOPED — R1]**
+> for the two research tracks). All eight §13 questions were addressed in a one-at-a-time
+> editing pass with Ry:
 >
-> This feature layers on top of the core product described in
-> [`01-vision-and-core-concept.md`](01-vision-and-core-concept.md); cross-references to that
-> document use its section numbers (e.g. [§4.10 there](01-vision-and-core-concept.md#410-bulk-actions--gated-on-published-evidence)).
+> - **Q1 → upload-catalog is IN v1**, and the feature grew: **spreadsheets (CSV/XLSX) are a
+>   *preferred* source type**, PDFs acceptable-but-judged ([§4.1](#41-connect-external-sources-to-a-pdp), [§4.2](#42-source-types--the-preference-order)).
+> - **Q2 → the add-on is per *store*, flat $10/store/mo**, free on tier 3 — *"per seat" was a
+>   slip.* The per-seat-vs-per-store clash is resolved, not open ([§10](#10-business-model)).
+> - **Q4 → three scheduled presets** (monthly / every-3-mo / every-6-mo, each with placement
+>   controls) plus **on-demand "look for changes now"**, single and bulk ([§4.5](#45-scheduled-source-watch--the-really-tasty-half)).
+> - **Q5 → in-app notification always, email optional** via settings. The digest-vs-per-page
+>   *shape* is my working default, not yet ruled ([§4.5](#45-scheduled-source-watch--the-really-tasty-half), [§13](#13-open-questions--contradictions)).
+> - **Q7 → the relevance judge FLAGS** what it can't decide (a needs-review queue), never
+>   silently skips ([§7](#7-ai-behavior--guardrails)).
+> - **Q8 → detection is *included in the add-on subscription*, not "free"** — not metered
+>   per-check; the approved publish meters normally ([§10](#10-business-model)).
+> - **Q3 → [SCOPED]** bulk apply-a-source is a **dynamic rule**, reads **any API-visible field
+>   incl. metafields/tags**, and is **heuristics-first**; judge-at-group-scale stays open.
+>   This turned into a first-class **"connect a field to an external source"** capability
+>   ([§4.3](#43-connect-a-field-to-an-external-source), [§4.7](#47-apply-a-source-to-a-group--the-dynamic-rule)).
+> - **Q6 → [SCOPED]** buy PDF reading, **user-provided sources only + Terms attestation**,
+>   a **source blocklist** (social/search/marketplaces), **always rate-limit**, and a
+>   **close-to-the-legal-line crawl posture** hedged by the mandatory verified-store sign-in
+>   ([§6](#6-data-platforms--integrations)).
+>
+> Two research tracks — **Q3 (bulk source rule / field access)** and **Q6 (ingestion
+> feasibility & legality)** — have companion options docs in
+> [`../../research/`](../../research/), each to graduate into an ADR.
 
 ## Conviction key
 
-- **[DECIDED]** — Ry stated it as a settled call.
+- **[DECIDED]** — Ry stated it as a settled call (in the transcript).
+- **[RULED — R1]** — settled in the Round 1 editing pass (2026-07-14).
+- **[SCOPED — R1]** — direction set in R1, details handed to a research doc.
 - **[LEANING]** — a clear preference, but still open to argument.
 - **[EXPLORING]** — thinking out loud; no commitment.
 - **[UNCLEAR]** — said, but ambiguous or contradicted elsewhere. Needs a ruling.
@@ -35,25 +56,27 @@ Citations are timestamps into the transcript, e.g. `[04:31]`.
 
 ## 1. The idea in one paragraph
 
-**External source context** lets a user, while working a single PDP, connect **one or two
-internet URLs that carry authoritative catalog data for that product** — typically a
-manufacturer's website and/or a manufacturer-hosted (or self-hosted) catalog PDF. pdpd's AI
-then asks **what data from those sources the user wants related to the PDP** — part numbers,
-inclusions/exclusions and fit ("this fits / this doesn't fit"), and metadata present in the
-manufacturer catalog but missing from the PDP (specs, dimensions, bullet/table data). With the
-sources connected, the user can simply prompt *"flesh out my description with all of the
-manufacturer's details."* `[00:00]` `[02:01]` `[02:34]` `[04:31]` That is the **live, real-time**
-half of the feature. The **other half — where Ry says it "gets really tasty"** — is turning that
-link into a **scheduled watch**: pdpd's agent re-checks the source on a cadence (monthly,
-quarterly, whatever), and when it detects a change it **drafts the updated page and notifies the
-account**, leaving the human to approve the diff and publish (singly or in bulk). `[04:31]`
-`[05:04]` `[06:00]` The headline use case is **part-number supersession** in technical
-e-commerce — automotive, electronics, music/audio — where a manufacturer discontinues a part
-and pdpd swaps in the new number while preserving the old one under a *"previous part numbers"*
-line. `[06:31]` `[07:00]`
+**External source context** lets a user, while working a single PDP, connect **authoritative
+external catalog data for that product** — a manufacturer's website, a **spreadsheet**, and/or a
+**catalog PDF** (manufacturer-hosted, self-hosted, or uploaded). pdpd's AI then asks **what data
+from those sources the user wants related to the PDP** — part numbers, inclusions/exclusions and
+fit ("this fits / this doesn't fit"), and metadata present in the source but missing from the
+PDP (specs, dimensions, bullet/table data). With the sources connected, the user can simply
+prompt *"flesh out my description with all of the manufacturer's details."* `[00:00]` `[02:01]`
+`[02:34]` `[04:31]` That is the **live, real-time** half of the feature. The **other half —
+where Ry says it "gets really tasty"** — is turning that link into a **scheduled watch**: pdpd's
+agent re-checks the source on a cadence (monthly, quarterly, or semi-annually), and when it
+detects a change it **drafts the updated page and notifies the account**, leaving the human to
+approve the diff and publish (singly or in bulk). `[04:31]` `[05:04]` `[06:00]` The headline use
+case is **part-number supersession** in technical e-commerce — automotive, electronics,
+music/audio — where a manufacturer discontinues a part and pdpd swaps in the new number while
+preserving the old one under a *"previous part numbers"* line. `[06:31]` `[07:00]`
 
-This is a **paid-only, subscription add-on feature** — **$10 per seat**, bundled into tier 3.
-`[00:00]` `[10:30]`
+The feature also scales sideways: after linking a source to one PDP, the user can **apply it as a
+rule across a whole group** (all products of a brand), with pdpd reading **any field the store's
+API exposes** — including metafields and tags — to power the comparison. It is a **paid-only,
+subscription add-on** — **$10 per store per month, bundled into tier 3.** `[00:00]` `[08:01]`
+`[10:30]`
 
 ## 2. Problem & who has it
 
@@ -61,8 +84,9 @@ This is a **paid-only, subscription add-on feature** — **$10 per seat**, bundl
   parts constantly — *"superseding and discontinuation is a huge part… of the game"* — and a
   merchant's PDPs silently fall out of date until someone notices. **[DECIDED]** `[07:00]`
 - **The busywork is copying the manufacturer's own data onto your page.** Specs, dimensions,
-  fit/compatibility, part numbers already exist authoritatively on the manufacturer's site or
-  catalog PDF; today a human re-keys them onto each PDP by hand. **[DECIDED]** `[03:01]` `[03:30]`
+  fit/compatibility, part numbers already exist authoritatively on the manufacturer's site,
+  spreadsheet, or catalog PDF; today a human re-keys them onto each PDP by hand. **[DECIDED]**
+  `[03:01]` `[03:30]`
 - **A new store standing up whole brands has this at maximum volume.** A store launching new
   brands has to fill out every PDP to its own spec, and the source of truth is the brand's own
   site — doing it *"flat file"* or *"Gen AI one by one"* is the status quo pain. **[DECIDED]**
@@ -80,60 +104,96 @@ narrowed to those whose catalogs are **tied to an external manufacturer source**
 | Who | Why this feature is for them |
 |---|---|
 | **Technical-catalog merchants** (automotive, electronics, music/audio) | Live and die by **part numbers, fit, and supersession**; the manufacturer site is the authority. `[03:30]` `[07:00]` |
-| **New stores launching brands** | Need to **populate many PDPs from a brand's site fast**, then keep them current. `[07:30]` |
+| **New stores launching brands** | Need to **populate many PDPs from a brand's site fast**, then keep them current, via the group rule. `[07:30]` `[08:01]` |
 | **Outdoors / adventure retailers** | Manufacturers add **tested-product caveats and special details** they want reflected in the description. `[04:00]` |
-| **Stable-catalog merchants** (the upload-catalog segment) | Rarely change their catalog and treat **an uploaded file as their source of truth** — Ry doesn't want to exclude them, but is leaning away from serving them. **[UNCLEAR]** `[01:34]` `[02:01]` |
+| **Stable-catalog merchants** (the spreadsheet/upload segment) | Rarely change their catalog and treat **a spreadsheet or uploaded file as their source of truth**. **[RULED — R1]** *served, not excluded* — upload is IN v1 (Q1). `[01:34]` `[02:01]` |
 
 ## 4. Capabilities & features
 
 ### 4.1 Connect external sources to a PDP — **[DECIDED]**
-While working a given PDP, the user connects **one or two URLs** where catalog data for that
-product lives. `[00:00]` `[00:31]` Named source types:
-- A **manufacturer's website**. `[00:31]`
-- A **catalog PDF** — hosted by the manufacturer, **or hosted by the user on their own back end**.
-  `[01:04]`
+While working a given PDP, the user connects **one or two** authoritative sources for that
+product. `[00:00]` `[00:31]` Named source types:
+- A **manufacturer's website** (a specific product URL, or a homepage pdpd navigates). `[00:31]`
+- A **catalog PDF** — manufacturer-hosted, **self-hosted on the user's own back end**, or
+  **uploaded**. `[01:04]`
+- A **spreadsheet** (CSV/XLSX). **[RULED — R1]** — added in R1 as a *preferred* structured
+  source (Q6 direction).
 
 The user also **tells pdpd which of the connected sources is the manufacturer** (the
 authoritative one). `[04:31]`
 
-### 4.2 Upload-catalog as a source — **[LEANING no, EXPLORING]**
-Ry is *considering* letting users upload a catalog file, but leans against it — *"I kind of
-want to keep it all on the internet… uploading some catalog is a thing of the past."* He
-records it anyway because **upload is very user-friendly for the large segment whose catalogs
-rarely change and who treat the file as a source of truth**, and he *"doesn't want to exclude
-them."* `[01:34]` `[02:01]` **Unresolved — see [Q1](#13-open-questions--contradictions).**
+### 4.2 Source types & the preference order — **[RULED — R1]**
+Upload is **in v1** — Ry's rationale is partly product (the large stable-catalog segment he
+*"doesn't want to exclude"*, `[02:01]`) and partly practical: *"we'll thank ourselves during
+testing when we can provide a static source easily."*
+- **Preferred: spreadsheets and URLs** — structured, reliable.
+- **Accepted: PDFs** — *"fine, but sometimes inaccurate for highly complex catalogs."*
+- **pdpd judges source usability** rather than struggling with a bad source — a source that
+  can't be parsed reliably is rejected up front, not fought (see [§7](#7-ai-behavior--guardrails)).
+- The already-allowed **self-hosted PDF URL** `[01:04]` and a plain **upload** converge on the
+  same ingest layer; upload is simply another source type feeding it.
+- Ingest reliability, tooling, and the legal posture are the subject of the Q6 research doc
+  ([§6](#6-data-platforms--integrations)).
 
-### 4.3 AI-guided relationship mapping — **[DECIDED]**
+### 4.3 Connect a field to an external source — **[SCOPED — R1]**
 Once sources are connected, **pdpd's AI asks what data from those sources the user wants related
-to the PDP.** `[02:01]` `[02:34]` The **suggested relationships** are:
-- **Part number** `[02:34]`
-- **Inclusions / exclusions and fit** — *"this fits / this doesn't fit"*, called out as common
-  in technical e-commerce. `[02:34]`
-- **Metadata present on the manufacturer catalog but missing from the PDP** — specifications,
-  dimensions, and other data that *"would be contained in bullets or a table."* `[03:01]`
+to the PDP.** `[02:01]` `[02:34]` R1 turned this into a first-class **field-to-source binding**
+capability. Suggested relationships `[02:34]` `[03:01]`:
+- **Part number / MPN**
+- **Inclusions / exclusions and fit** — *"this fits / this doesn't fit"*, common in technical
+  e-commerce.
+- **Metadata present in the source but missing from the PDP** — specifications, dimensions, and
+  data that *"would be contained in bullets or a table."*
 
-Design intent: the user **adds one or two fields at a time**, not a wholesale re-import.
-**[LEANING]** `[03:30]`
+R1 direction (Q3):
+- **Read any field the store's API exposes** — the best stores keep comparison-gold data in
+  **metafields and tags**: MPN, fitment, compatible devices, required components, size/color
+  options, add-ons. pdpd should be able to read all of it.
+- **Auto-populate detected standard fields** (description, tags, …) as much as possible.
+- **Metafields are the open sub-question:** can pdpd **auto-discover and populate all detected
+  store metafields**, or must the user hand-bind one via `namespace:key` (Shopify-style)? Ry
+  leans toward populating everything detected; feasibility per platform is answered in the Q3
+  research doc.
+- Design intent holds that the user **adds one or two fields at a time**, not a wholesale
+  re-import. **[LEANING]** `[03:30]`
+- Metafield **write-targets** stay consistent with the core product's field-scoped publishing —
+  pdpd writes only to fields the user points at, never a whole page
+  ([§4.6 there](01-vision-and-core-concept.md#46-publishing--the-hard-constraints)).
 
 ### 4.4 Live "flesh out from the manufacturer" prompt — **[DECIDED]**
 With sources mapped, the user can prompt in plain language — *"flesh out my description with all
 of the manufacturer's details"* — and pdpd pulls from the designated manufacturer source. This
 is the **live, real-time** function of the feature. `[04:31]`
 
-### 4.5 Scheduled source watch — **[DECIDED]** (the "really tasty" half)
-The user can turn a source link into a **scheduled update**. `[04:31]` `[05:04]`
-- **Cadence is user-chosen** — *"every month… or every three months, or whatever cadence they
-  want."* `[05:04]` (Preset vs. free-form is [Q4](#13-open-questions--contradictions).)
-- The agent **runs on schedule; if it detects an update**, it **creates a draft of the updated
-  page** and **notifies the account**. `[05:36]` `[06:00]`
-- The human then **reviews and approves the diff**, and **publishes it themselves — singly, or
-  in bulk after bulk-approving.** `[06:00]` This reuses the core product's draft/approve/version
-  machinery ([§4.7](01-vision-and-core-concept.md#47-version-control),
-  [§4.10](01-vision-and-core-concept.md#410-bulk-actions--gated-on-published-evidence) there).
+### 4.5 Scheduled source watch — the "really tasty" half — **[DECIDED]** / cadence **[RULED — R1]**
+The user can turn a source link into a **scheduled update.** `[04:31]` `[05:04]`
+
+**Cadence — three presets, no free-form (Q4):**
+| Preset | Placement controls |
+|---|---|
+| **Monthly** | choose **day of month** |
+| **Every 3 months** | choose the **month-set** (anchor/phase) **and** day of month |
+| **Every 6 months** | choose the **month-set** **and** day of month |
+
+Plus **two manual triggers**, independent of any schedule:
+- **"Look for changes now"** — on a single PDP.
+- **Bulk "look for changes now"** — across a group (overlaps mechanically with the group rule,
+  [§4.7](#47-apply-a-source-to-a-group--the-dynamic-rule)).
+
+**On a detected change:** the agent **creates a draft** of the updated page and **notifies the
+account** — it **never auto-publishes.** `[05:36]` `[06:00]` The human **reviews and approves the
+diff**, then **publishes — singly, or in bulk after bulk-approving.** `[06:00]` This reuses the
+core product's draft/approve/version machinery
+([§4.7](01-vision-and-core-concept.md#47-version-control),
+[§4.10](01-vision-and-core-concept.md#410-bulk-actions--gated-on-published-evidence) there).
+
+**Notifications (Q5):** **in-app always; email optional** via a user setting (store-email auth
+already exists in summary 01). *Working default (not yet ruled):* **one digest per watch-run**,
+grouped by source/run — never one notification per page — matching the burst story at `[06:31]`.
 
 ### 4.6 Part-number supersession — the flagship mechanic — **[DECIDED]**
 The most relatable use case, and the one Ry specced concretely: `[06:31]` `[07:00]`
-- A manufacturer **supersedes/updates dozens of part numbers in a single quarter**; pdpd's
+- A manufacturer **supersedes/updates dozens of part numbers in a single quarter**; the
   scheduled watch detects them, so **many pages surface at once.** `[06:00]` `[06:31]`
 - The merchant sees **two notifications** — one from the manufacturer that things changed, then
   one **from pdpd** that the changes are *"detected and ready to push."* `[06:31]`
@@ -145,52 +205,83 @@ The most relatable use case, and the one Ry specced concretely: `[06:31]` `[07:0
   it, consistent with the core product's media/content-preservation stance
   ([§4.4a there](01-vision-and-core-concept.md#44a-media-safety--the-fourth-hard-constraint)).
 
-### 4.7 Apply a source to a group of pages (bulk source-linking) — **[EXPLORING / research]**
-After linking a source to **one** PDP, Ry wants it **easy to apply that link to a whole group of
-pages it applies to.** Worked example: sell Yamaha, link one PDP to `Yamaha.com`, then *"I now
-want the part number on all Yamaha traced."* `[08:01]` `[08:30]`
-- He frames it as **a bulk action to apply a source to other listings**, with candidate
-  selectors: **by brand, by URL contents, or by title contents.** `[08:30]`
-- A **judge then runs to confirm the source is actually relevant to each page.** `[09:00]`
-  (Same judge pattern as the core product's relevance/preservation judge.)
-- **Ry does not know the mechanism and explicitly asked Claude to research it** — *"somehow,
-  which I don't know, and I need Claude's help researching."* `[08:01]` This is
-  [Q3](#13-open-questions--contradictions).
+### 4.7 Apply a source to a group — the dynamic rule — **[SCOPED — R1]**
+After linking a source to **one** PDP, the user can **apply it across a whole group it belongs
+to.** Worked example: sell Yamaha, link one PDP to `Yamaha.com`, then *"I now want the part
+number on all Yamaha traced."* `[08:01]` `[08:30]`
+
+R1 direction (Q3):
+- **It's a dynamic RULE, not a one-time stamp** — new products matching the selector
+  **auto-inherit** the source link going forward.
+- **Selectors:** by **brand**, by **URL contents**, or by **title contents.** `[08:30]`
+- **Judge-gated relevance:** a judge confirms the source actually applies to each page `[09:00]`,
+  **heuristics-first** — *"mostly looking for 'brand' or a 'model'"* passes the test well enough,
+  minimizing NL/LLM calls. Mirrors summary 01's heuristics-first judge.
+- **Gated on published evidence:** bulk source-linking must pass the core product's
+  published-evidence gate ([§4.10 there](01-vision-and-core-concept.md#410-bulk-actions--gated-on-published-evidence))
+  before it fans out.
+- **Judge behavior at group scale is still open** — cost and design go to the Q3 research doc.
+- Rule storage, per-platform field/metafield access, and the heuristics gate are detailed in
+  the Q3 research doc ([`../../research/`](../../research/)).
 
 ## 5. User flows
 
 **Flow A — connect & flesh out (live).**
-1. User is working a PDP. → 2. Connects one or two source URLs (manufacturer site, catalog PDF).
-`[00:31]` `[01:04]` → 3. Tells pdpd which source is the manufacturer. `[04:31]` → 4. pdpd's AI
-asks which relationships to pull (part number, fit, missing spec/dimension metadata). `[02:34]`
-`[03:01]` → 5. User prompts *"flesh out my description with the manufacturer's details."* → 6.
-pdpd drafts; user reviews/publishes through the normal loop. `[04:31]`
+1. User is working a PDP. → 2. Connects one or two sources (manufacturer site, spreadsheet, or
+catalog PDF). `[00:31]` `[01:04]` → 3. Tells pdpd which source is the manufacturer. `[04:31]`
+→ 4. pdpd's AI asks which fields to bind (part number, fit, missing spec/dimension metadata;
+including store metafields/tags). `[02:34]` `[03:01]` → 5. User prompts *"flesh out my
+description with the manufacturer's details."* → 6. pdpd drafts; user reviews/publishes through
+the normal loop. `[04:31]`
 
 **Flow B — schedule a watch (supersession).**
-1. From a linked source, user sets a cadence (e.g. quarterly). `[05:04]` → 2. Agent runs on
-schedule. `[05:36]` → 3. On a detected change, pdpd **drafts** the update and **notifies** the
-account. `[05:36]` `[06:00]` → 4. If a supersession, pdpd adds a *"previous part numbers"* line
-and swaps the number. `[06:31]` → 5. User approves the diff and publishes — one page, or
-**bulk-approve** across the batch the manufacturer changed. `[06:00]`
+1. From a linked source, user picks a preset (monthly / every-3-mo / every-6-mo, with day and
+month-set). `[05:04]` → 2. Agent runs on schedule (or user clicks "look for changes now").
+`[05:36]` → 3. On a detected change, pdpd **drafts** the update and **notifies** the account
+(in-app; email if enabled). `[05:36]` `[06:00]` → 4. If a supersession, pdpd adds a *"previous
+part numbers"* line and swaps the number. `[06:31]` → 5. User approves the diff and publishes —
+one page, or **bulk-approve** across the batch the manufacturer changed. `[06:00]`
 
-**Flow C — new-store brand rollout.**
-1. Store adds a brand's site as a source on one PDP. `[07:30]` → 2. Teaches pdpd the
-relationship on that one page. `[07:30]` → 3. **Applies the source to the rest of the brand's
-listings** (by brand / URL / title), judge-verified. `[08:01]` `[08:30]` `[09:00]` *(Mechanism
-unresolved — [Q3](#13-open-questions--contradictions).)*
+**Flow C — new-store brand rollout (the group rule).**
+1. Store adds a brand's site (or spreadsheet) as a source on one PDP and binds the fields.
+`[07:30]` → 2. **Applies the source as a rule to the rest of the brand's listings** (by brand /
+URL / title), judge-verified, gated on published evidence. `[08:01]` `[08:30]` `[09:00]` → 3.
+The rule keeps catching **future** matching products automatically. **[RULED — R1: dynamic
+rule]** *(judge-at-scale mechanism → Q3 research doc.)*
 
 ## 6. Data, platforms & integrations
 
-- **Inbound sources:** manufacturer websites (scraped/read) and catalog PDFs (manufacturer- or
-  self-hosted). `[00:31]` `[01:04]` PDF ingestion and web reading are both required. Feasibility
-  and terms-of-service for scraping manufacturer sites are unaddressed — [Q6](#13-open-questions--contradictions).
-- **Write target:** the PDP **description body** (the *"previous part numbers"* line and the
-  in-body part-number replacement), through the same field-scoped publishing the core product
-  already constrains ([§4.6 there](01-vision-and-core-concept.md#46-publishing--the-hard-constraints)).
-  `[06:31]` `[07:00]`
-- **Notifications:** an account-level notification channel is required (*"notify that account"*)
-  — in-app and/or email is unspecified ([Q5](#13-open-questions--contradictions)). `[05:36]`
-  `[06:31]`
+- **Inbound sources:** manufacturer websites (read/navigated), **spreadsheets (CSV/XLSX,
+  preferred)**, and **catalog PDFs** (manufacturer-, self-hosted, or uploaded). `[00:31]`
+  `[01:04]` **[RULED — R1]** upload/spreadsheet in.
+- **Two web-input shapes (Q6):**
+  - **Exact product URL** → **direct fetch, no crawl.**
+  - **Homepage / broad input** → **sitemap parse** or **search-within-domain** to locate the
+    product (technically a crawl).
+- **Ingestion tooling — buy, don't build (Q6).** *"We are not building a PDF-reading agent."*
+  Use open-source / low-cost integrations for PDF and spreadsheet reading; the higher
+  subscription tier absorbs the cost. Options and a recommended stack are in the Q6 research doc.
+- **Legal posture (Q6):**
+  - **Only user-provided sources** are read; **Terms language requires the user to attest** they
+    may legally source that site/material.
+  - **Always self-rate-limit.**
+  - **Crawl close to the legal line but stay legal** — the anti-crawl worry is hedged by the
+    **mandatory verified-store sign-in** (summary 01 R2), which frames pdpd's access as a
+    legitimate merchant reading supplier data. Honor robots for discovery/crawling; allow a
+    direct fetch of a single user-provided, user-attested URL.
+  - **On a block, tell the user plainly it's the target site's security** and link **legal
+    workaround** help-docs only: *(a) become an authorized dealer for proprietary catalogs;
+    (b) export/print restricted pages or catalog URLs to spreadsheet/PDF and upload.*
+  - **Source blocklist:** **social media, search engines, Amazon and other marketplaces** are
+    never accepted as sources.
+- **Field access (Q3):** read **any field the store API exposes** — standard fields, **tags**,
+  and **metafields** — across Shopify / WooCommerce / BigCommerce. Metafield auto-discovery vs.
+  manual `namespace:key` binding is answered per-platform in the Q3 research doc.
+- **Write target:** the PDP **description body** and **user-pointed metafields**, through the
+  same field-scoped publishing the core product already constrains
+  ([§4.6 there](01-vision-and-core-concept.md#46-publishing--the-hard-constraints)). `[06:31]`
+  `[07:00]`
+- **Notifications:** account-level, **in-app always + optional email** (Q5). `[05:36]` `[06:31]`
 
 ## 7. AI behavior & guardrails
 
@@ -200,10 +291,16 @@ unresolved — [Q3](#13-open-questions--contradictions).)*
 - **Supersession edits are minimal and preservative** — add the old number under *"previous part
   numbers,"* swap the new one in place; *"everything else is staying the same."* **[DECIDED]**
   `[06:31]`
-- **Relevance is judge-gated on bulk source application** — a judge confirms a source actually
-  applies to each page before the link is accepted. **[DECIDED (as intent)]** `[09:00]`
-- Open: what the judge does when it's **unsure** a source applies (skip / flag / ask) — not
-  specified.
+- **The relevance judge FLAGS uncertainty — it never silently skips (Q7). [RULED — R1]** A
+  **three-way outcome**: *confidently-linked* / *confidently-excluded* / **needs-review
+  (flagged)**. The uncertain pages collect in a review queue the user clears; a bulk run
+  completes rather than stalling. Same pattern for scheduled-watch proposals the judge is unsure
+  about.
+- **Heuristics-first, NL-sparing (Q3). [RULED — R1]** Relevance is decided with cheap
+  deterministic checks (brand / model / MPN match) before spending any NL/LLM call.
+- **Source-usability judgment (Q6). [RULED — R1]** pdpd assesses whether a source (esp. a
+  complex PDF) is parseable enough to trust, and **rejects an unusable source up front** instead
+  of producing bad data.
 
 ## 8. Design & UX cues
 
@@ -211,40 +308,47 @@ unresolved — [Q3](#13-open-questions--contradictions).)*
   then pdpd says "detected and ready to push." The UI should make pdpd's notification legible
   against the manufacturer's. `[06:31]`
 - **Bulk-approve surface** for a quarter's worth of supersessions arriving together — a batch a
-  human can clear efficiently, not dozens of one-off diffs. `[06:00]` `[06:31]`
-- **"One or two fields at a time"** framing implies a **light, additive mapping UI**, not a
-  full field-mapping importer. `[03:30]`
+  human can clear efficiently, not dozens of one-off diffs; fed by a **digest per watch-run**.
+  `[06:00]` `[06:31]`
+- **"One or two fields at a time"** framing implies a **light, additive field-binding UI**, not
+  a full field-mapping importer. `[03:30]`
+- **Source-type guidance in the UI** — nudge toward spreadsheets/URLs, warn that complex PDFs may
+  be imperfect. **[RULED — R1]**
+- **A "needs-review" bucket** distinct from confidently-linked/excluded, for the judge's flagged
+  pages. **[RULED — R1]**
 
 ## 9. Scale & non-functional constraints
 
 - **Bursty detection volume:** a single manufacturer can change **dozens of part numbers in one
   quarter**, so a scheduled run can surface many drafts at once — the review/approve path must
-  absorb a burst. `[06:00]` `[06:31]`
-- **Source count per PDP:** **one or two** URLs (not open-ended). `[00:31]`
-- **Cadence range:** monthly to quarterly named; *"whatever cadence they want"* implies a
-  configurable scheduler. `[05:04]`
+  absorb a burst (digest + bulk-approve). `[06:00]` `[06:31]`
+- **Source count per PDP:** **one or two** sources (not open-ended). `[00:31]`
+- **Cadence:** fixed presets (monthly / 3-mo / 6-mo) bound agent load; no free-form scheduler.
+  **[RULED — R1]** `[05:04]`
+- **Rate-limited ingestion** at catalog scale; a group rule may span thousands of products.
+  **[RULED — R1]**
 
 ## 10. Business model
 
 - **Paid-only feature.** *"This is for paid subscriptions only."* **[DECIDED]** `[00:00]`
 - **Priced as a subscription add-on, not usage-based.** Ry explicitly rejects per-use: it's
   *"hard to defend"* and *"messy bookkeeping,"* and the user **already pays per post** when they
-  publish a detected change, so charging for the agent's checks would be **charging for something
-  they might not use.** **[DECIDED]** `[09:00]` `[09:33]` `[10:01]`
-- **Price: $10 per seat**, as an add-on for the *"internet context feature."* **[DECIDED]**
-  `[10:30]`
-- **Included free in tier 3** — *"which justifies that higher price for tier 3 even more."*
-  **[DECIDED]** `[10:30]`
-- **Do not charge for the agent checking** — only the resulting publish carries cost, via the
-  existing per-PDP meter. **[DECIDED]** `[09:00]` `[10:01]`
-
-> ⚠️ **Unit clash with the core pricing model.** Summary 01 prices the product **per store, with
-> seats *banded* inside each store** (T1 ≤5 seats, T2 ≤20, T3 unlimited — seats are not charged
-> individually; base is **$10 / $25 / $150 per store/mo**,
-> [§10.3 there](01-vision-and-core-concept.md#103-paid--three-tiers-month-to-month)). This add-on
-> is quoted **per *seat*** — a different unit. On T1 (up to 5 seats) a per-seat add-on is **up to
-> $50/store, 5× the $10 base subscription.** This needs an explicit reconciliation —
-> [Q2](#13-open-questions--contradictions).
+  publish a detected change. **[DECIDED]** `[09:00]` `[09:33]` `[10:01]`
+- **Price: $10 per *store* per month. [RULED — R1]** The transcript says *"$10 per seat"*
+  `[10:30]`, but Ry ruled that a **slip** — the add-on follows the core **per-store** convention
+  ([§10.3 in 01](01-vision-and-core-concept.md#103-paid--three-tiers-month-to-month)), so it is
+  **flat $10/store/mo**, not multiplied by seats.
+- **Included (bundled) in tier 3. [RULED — R1]** *"which justifies that higher price for tier 3
+  even more."* `[10:30]` With per-store flat pricing, the old "per-seat is undefined at unlimited
+  T3 seats" rationale is **moot** — T3 bundling stands purely as a value-add.
+- **Detection is *included in the add-on subscription*, not "free." [RULED — R1]** Scheduled
+  watches and "look for changes now" are **not metered per-check** — they are a capability the
+  add-on pays for. Ry's reframe: *"detection is included in the upgraded subscription — it's not
+  free."* `[09:00]` `[10:01]`
+- **Publishing meters normally. [RULED — R1]** An approved supersession publish is **one normal
+  metered PDP publish** (summary 01 §10.4); a bulk run of 30 supersessions = **30 metered
+  publishes**, one per page. **Invariant:** detection is subscription-included, publishing is
+  metered — the two never stack on the same event.
 
 ## 11. Competitive positioning
 
@@ -256,46 +360,36 @@ unresolved — [Q3](#13-open-questions--contradictions).)*
 
 ## 12. Scope calls
 
-| In v1 (this feature) | Deliberately out / leaning out | Later / maybe |
+| In v1 (this feature) | Deliberately out | Later / maybe |
 |---|---|---|
-| Connect 1–2 source URLs to a PDP (mfr site + catalog PDF) `[00:31]` `[01:04]` | **Upload-catalog file as a source** — leaning out, *"thing of the past"* `[01:34]` | Serving the stable-catalog / upload segment `[02:01]` |
-| AI relationship mapping (part number, fit, missing metadata) `[02:34]` `[03:01]` | Charging per agent-check `[09:00]` | |
-| Live "flesh out from manufacturer" prompt `[04:31]` | Usage-based pricing for the feature `[10:01]` | |
+| Connect 1–2 sources to a PDP: mfr URL, **spreadsheet (preferred)**, PDF `[00:31]` `[01:04]` | **Free-form cadence scheduler** — presets only `[05:04]` | Digest-vs-per-page shape (Q5, pending) |
+| **Upload/spreadsheet as a source [RULED — R1]** `[01:34]` | Charging per agent-check `[09:00]` | Judge design at group scale (Q3.4 research) |
+| Field-to-source binding incl. metafields/tags `[02:34]` `[03:01]` | Usage-based pricing for the feature `[10:01]` | Auto-populate *all* metafields vs. manual bind (Q3 research) |
+| Live "flesh out from manufacturer" prompt `[04:31]` | **Sources: social / search / marketplaces** `[Q6]` | |
 | Scheduled watch → draft + notify → human approve `[05:04]` `[06:00]` | | |
 | Part-number supersession mechanic `[06:31]` `[07:00]` | | |
-| $10/seat add-on, free in tier 3 `[10:30]` | | |
-| **Bulk apply-a-source to a group** — intended, but **mechanism unresolved / research** `[08:01]` | | |
+| Group rule (dynamic, judge-gated, evidence-gated) `[08:01]` | | |
+| In-app notify always, email optional `[05:36]` | | |
+| $10/store/mo add-on, free in tier 3 `[10:30]` | | |
 
 ## 13. Open questions & contradictions
 
-*The agenda for the editing conversation. Each should be answerable by Ry in roughly a sentence.*
+*R1 closed or scoped all eight originals. What remains:*
 
-- **Q1 — Upload-catalog: in or out?** Leaning out (*"thing of the past"*) but noted as valuable
-  for the stable-catalog segment he *"doesn't want to exclude."* Ship it, punt it, or design the
-  feature so a future upload path drops in? `[01:34]` `[02:01]`
-- **Q2 — Per-seat add-on vs. per-store base.** The core model is per-store with banded seats;
-  this add-on is per-seat. Is it truly **$10 × each seat** (up to $50 on a 5-seat T1 store), or
-  did Ry mean **per store**? And since T3 has unlimited seats, per-seat is undefined there
-  anyway — is that *why* it's bundled into T3? `[10:30]` (vs.
-  [§10.3 in 01](01-vision-and-core-concept.md#103-paid--three-tiers-month-to-month))
-- **Q3 — How does a source linked on one PDP get applied to a group?** *Ry's explicit research
-  ask.* Candidate selectors named: **by brand / by URL contents / by title contents**, with a
-  **judge** verifying per-page relevance. What actually stores the "source→group" relationship,
-  how are the pages selected and re-selected as the catalog grows, and does bulk source-linking
-  have to pass the core product's **published-evidence gate** before it can fan out? `[08:01]`
-  `[08:30]` `[09:00]`
-- **Q4 — Cadence: presets or free-form?** Monthly/quarterly were named, plus *"whatever cadence
-  they want."* Fixed options (weekly/monthly/quarterly) or an arbitrary scheduler? `[05:04]`
-- **Q5 — Notification channel.** *"Notify that account"* — in-app, email, both? And is there a
-  digest for a burst of dozens of supersessions vs. one-per-change? `[05:36]` `[06:31]`
-- **Q6 — Source ingestion feasibility & legality.** Reading manufacturer sites (scraping) and
-  parsing catalog PDFs — reliability across arbitrary sites, and terms-of-service exposure for
-  automated scraping. Likely a research task alongside Q3. `[00:31]` `[01:04]`
-- **Q7 — Judge-uncertain behavior.** When the relevance judge can't confirm a source applies to
-  a page, does pdpd skip, flag for the user, or ask? `[09:00]`
-- **Q8 — Does the supersession draft still consume the per-PDP publish meter?** Ry says users
-  *"pay per post anyway"* — so an approved supersession publish meters like any other publish.
-  Confirm there's no double-charge and no charge on the detection itself. `[09:00]` `[10:01]`
+- **Q5 (residual) — notification shape.** Channel is ruled (in-app always, email optional). The
+  **digest-per-watch-run vs. one-per-page** shape is my working default (digest) but **not yet
+  ruled by Ry.** `[05:36]` `[06:31]`
+- **Q3.4 (open) — judge design at group scale.** Ry: *"I don't know."* Cost and design of the
+  relevance judge when a rule fans across thousands of products — **being researched** (Q3
+  doc), returns as a recommendation → ADR. `[09:00]`
+- **Q3 (sub-question) — metafield auto-populate vs. manual bind.** Can pdpd auto-discover and
+  populate **all** detected store metafields, or must the user hand-bind `namespace:key`?
+  Per-platform answer is in the Q3 research doc; **fold the answer back here** when it lands.
+  `[03:01]`
+
+*Resolved in R1 (kept for traceability):* **Q1** upload-catalog IN · **Q2** per-store $10/mo ·
+**Q4** three presets + on-demand · **Q5** channel in-app/email · **Q6** ingest posture &
+blocklist · **Q7** judge flags · **Q8** detection subscription-included.
 
 ## 14. Notable verbatim
 
@@ -305,18 +399,17 @@ unresolved — [Q3](#13-open-questions--contradictions).)*
 > then fill the part number wherever it exists with the new one it detects."* `[06:31]` `[07:00]`
 > — the whole supersession mechanic in one sentence.
 
-> *"Somehow, which I don't know, and I need Claude's help researching."* `[08:01]` — the bulk
-> source-application problem, handed off explicitly.
+> *"Somehow, which I don't know, and I need Claude's help researching."* `[08:01]` — the group
+> rule, handed off explicitly; scoped in R1, detailed in the Q3 research doc.
 
 > *"I don't want them to pay for something they don't use… but per-use, it's hard to defend and
 > it's messy bookkeeping."* `[10:01]` — the case against usage-based pricing, in his words.
+> R1 reframe: detection is **subscription-included**, not free.
 
 ## 15. Parked ideas
 
-- **Self-hosted catalog PDFs as a source** — Ry allows a catalog PDF *"hosted by the user on
-  their own back end in their company"* `[01:04]`, which is a soft on-ramp for the very
-  upload-catalog segment he's otherwise leaning away from (Q1). Worth noting the two are related:
-  a self-hosted PDF URL is functionally "upload" without the upload.
 - **Outdoors/adventure "tested-product caveats"** `[04:00]` — a distinct use case from part
   numbers (qualitative field notes a manufacturer wants added), and a candidate for its own
   relationship type beyond part-number/fit/spec.
+- **Self-hosted catalog PDFs as a source** `[01:04]` — now subsumed by the R1 upload/spreadsheet
+  ruling; noted as the on-ramp that made the stable-catalog segment impossible to exclude.

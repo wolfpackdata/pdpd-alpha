@@ -132,8 +132,9 @@ testing when we can provide a static source easily."*
   can't be parsed reliably is rejected up front, not fought (see [§7](#7-ai-behavior--guardrails)).
 - The already-allowed **self-hosted PDF URL** `[01:04]` and a plain **upload** converge on the
   same ingest layer; upload is simply another source type feeding it.
-- Ingest reliability, tooling, and the legal posture are the subject of the Q6 research doc
-  ([§6](#6-data-platforms--integrations)).
+- Ingest reliability, tooling, and the legal posture are detailed in the
+  [Q6 research doc](../../research/external-source-ingestion-feasibility-and-legality.md) (see
+  also [§6](#6-data-platforms--integrations)).
 
 ### 4.3 Connect a field to an external source — **[SCOPED — R1]**
 Once sources are connected, **pdpd's AI asks what data from those sources the user wants related
@@ -150,10 +151,13 @@ R1 direction (Q3):
   **metafields and tags**: MPN, fitment, compatible devices, required components, size/color
   options, add-ons. pdpd should be able to read all of it.
 - **Auto-populate detected standard fields** (description, tags, …) as much as possible.
-- **Metafields are the open sub-question:** can pdpd **auto-discover and populate all detected
-  store metafields**, or must the user hand-bind one via `namespace:key` (Shopify-style)? Ry
-  leans toward populating everything detected; feasibility per platform is answered in the Q3
-  research doc.
+- **Metafields — resolved by research: auto-populate is the default.** All three platforms let
+  pdpd **auto-discover metafields for the common case** (Shopify `Product.metafields` +
+  `metafieldDefinitions`; Woo `meta_data`; BigCommerce custom fields + readable metafields), so
+  the UX is *pdpd shows you the fields it found*, not *type your `namespace:key`*. A narrow manual
+  escape hatch covers only **WooCommerce protected (`_`-prefixed) meta** and **BigCommerce
+  other-apps' private metafields**. See the
+  [Q3 research doc](../../research/external-source-group-rules-and-field-access.md#2-the-crux--auto-populate-detected-metafields-vs-manual-namespacekey).
 - Design intent holds that the user **adds one or two fields at a time**, not a wholesale
   re-import. **[LEANING]** `[03:30]`
 - Metafield **write-targets** stay consistent with the core product's field-scoped publishing —
@@ -220,9 +224,12 @@ R1 direction (Q3):
 - **Gated on published evidence:** bulk source-linking must pass the core product's
   published-evidence gate ([§4.10 there](01-vision-and-core-concept.md#410-bulk-actions--gated-on-published-evidence))
   before it fans out.
-- **Judge behavior at group scale is still open** — cost and design go to the Q3 research doc.
-- Rule storage, per-platform field/metafield access, and the heuristics gate are detailed in
-  the Q3 research doc ([`../../research/`](../../research/)).
+- **Judge behavior at group scale** — the Q3 research doc recommends a **heuristics-first
+  cascade** (normalized identifier/brand match resolves the majority for free; NL only for the
+  ambiguous middle) with a **verdict cache** keyed on content hashes so re-evaluation never
+  re-judges unchanged pairs. Still Ry's to ratify.
+- Rule storage, per-platform field/metafield access, and the heuristics gate are detailed in the
+  [Q3 research doc](../../research/external-source-group-rules-and-field-access.md).
 
 ## 5. User flows
 
@@ -260,7 +267,9 @@ rule]** *(judge-at-scale mechanism → Q3 research doc.)*
     product (technically a crawl).
 - **Ingestion tooling — buy, don't build (Q6).** *"We are not building a PDF-reading agent."*
   Use open-source / low-cost integrations for PDF and spreadsheet reading; the higher
-  subscription tier absorbs the cost. Options and a recommended stack are in the Q6 research doc.
+  subscription tier absorbs the cost. The
+  [Q6 research doc](../../research/external-source-ingestion-feasibility-and-legality.md)
+  recommends a tiered, judge-gated stack (pdfplumber/PyMuPDF → Docling → Mistral OCR).
 - **Legal posture (Q6):**
   - **Only user-provided sources** are read; **Terms language requires the user to attest** they
     may legally source that site/material.
@@ -275,8 +284,9 @@ rule]** *(judge-at-scale mechanism → Q3 research doc.)*
   - **Source blocklist:** **social media, search engines, Amazon and other marketplaces** are
     never accepted as sources.
 - **Field access (Q3):** read **any field the store API exposes** — standard fields, **tags**,
-  and **metafields** — across Shopify / WooCommerce / BigCommerce. Metafield auto-discovery vs.
-  manual `namespace:key` binding is answered per-platform in the Q3 research doc.
+  and **metafields** — across Shopify / WooCommerce / BigCommerce. Metafield auto-discovery is the
+  default (with a narrow manual fallback); answered per-platform in the
+  [Q3 research doc](../../research/external-source-group-rules-and-field-access.md).
 - **Write target:** the PDP **description body** and **user-pointed metafields**, through the
   same field-scoped publishing the core product already constrains
   ([§4.6 there](01-vision-and-core-concept.md#46-publishing--the-hard-constraints)). `[06:31]`
@@ -379,12 +389,13 @@ rule]** *(judge-at-scale mechanism → Q3 research doc.)*
 - **Q5 (residual) — notification shape.** Channel is ruled (in-app always, email optional). The
   **digest-per-watch-run vs. one-per-page** shape is my working default (digest) but **not yet
   ruled by Ry.** `[05:36]` `[06:31]`
-- **Q3.4 (open) — judge design at group scale.** Ry: *"I don't know."* Cost and design of the
-  relevance judge when a rule fans across thousands of products — **being researched** (Q3
-  doc), returns as a recommendation → ADR. `[09:00]`
-- **Q3 (sub-question) — metafield auto-populate vs. manual bind.** Can pdpd auto-discover and
-  populate **all** detected store metafields, or must the user hand-bind `namespace:key`?
-  Per-platform answer is in the Q3 research doc; **fold the answer back here** when it lands.
+- **Q3.4 (researched, needs ratification) — judge design at group scale.** Ry: *"I don't know."*
+  The [Q3 research doc](../../research/external-source-group-rules-and-field-access.md#6-heuristics-first-relevance)
+  recommends a **heuristics-first cascade + verdict cache** (identifier/brand match resolves most
+  for free; NL only for the ambiguous middle). Awaits Ry's ratification → ADR. `[09:00]`
+- ~~**Q3 (sub-question) — metafield auto-populate vs. manual bind.**~~ **[RESOLVED by research]**
+  Auto-populate is the default on all three platforms; narrow manual fallback for Woo protected
+  meta / BigCommerce cross-app metafields ([§4.3](#43-connect-a-field-to-an-external-source)).
   `[03:01]`
 
 *Resolved in R1 (kept for traceability):* **Q1** upload-catalog IN · **Q2** per-store $10/mo ·

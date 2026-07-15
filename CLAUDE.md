@@ -66,13 +66,22 @@ Two rules that matter more than the rest:
 - **Transcripts are never edited.** Not even typos. Ambiguity gets resolved in the summary,
   which cites the transcript.
 
-### Planning-phase docs: batched PRs
-Planning documents churn fast through editing rounds, so a PR per file edit is the wrong
-ceremony. Instead: **one issue and branch per chunk of work** (e.g. "summarize transcript
-batch 2"), several commits, one PR into `develop`. Everything else in the SOP is unchanged —
-`docs/` prefix, Conventional Commits, plain `#N` references, `fixed-on-develop` after merge,
-and issues stay open until Ry closes them. **This carve-out covers documentation only.** Once
-code lands, full one-issue-one-PR discipline applies.
+### Planning-phase docs: one standing branch (Ry, 2026-07-13)
+Planning documents churn fast through editing rounds, so a PR — let alone an issue — per chunk
+of work is the wrong ceremony. **Until code lands, all planning, spec, design, and pre-planning
+work happens on a single standing branch: `docs/planning-workstream`.**
+
+- **No issue per chunk.** Issues get opened only when Ry says to. Commits reference nothing.
+- **Commit freely** as work happens, still Conventional with an area scope
+  (`docs(test-sites): …`) so the history stays readable.
+- **One PR into `develop` when Ry calls a stopping point** — he calls it, not Claude. **Ask
+  before merging; never self-merge this branch.** After the merge, cut a fresh
+  `docs/planning-workstream` for the next stretch.
+- Never commit directly to `develop` or `main`. That rule does not bend.
+
+**This carve-out covers documentation only, and expires when code lands** — at which point the
+full SOP snaps back: one issue → one branch → one PR, plain `#N` references, `fixed-on-develop`
+after merge, and issues stay open until Ry closes them.
 
 ## Application-spec requirement — do not drop it
 [`docs/spec/07-test-instance.md`](docs/spec/07-test-instance.md) specs an **isolated-profile

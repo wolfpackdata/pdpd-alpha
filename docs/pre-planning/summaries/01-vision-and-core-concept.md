@@ -867,7 +867,7 @@ scope from the beginning because it sets this apart from other tools out there."
 > |---|---|---|
 > | **KPIs** | Revenue, unit sales, traffic | + **conversion** (where the platform provides it), + the remaining top-5 platform KPIs |
 > | **Windows** | Trailing **30** only | + trailing **90** and **365** |
-> | **SKU coverage** | SKUs **sold in the last 30 days**, plus **every SKU the user has edited** | **Full-catalog tracking** |
+> | **SKU coverage** | SKUs **sold in the last 30 days**, plus **every SKU published through pdpd** | ~~Full-catalog tracking~~ SKUs **sold in the last 2 years**, plus **every SKU published through pdpd** **[AMENDED — R8]** |
 > | **% change vs. pre-edit baseline** | **Yes** — on edited SKUs. This is the point. | Yes, everywhere |
 >
 > The free tier is not a teaser that withholds the punchline: the **pre-edit baseline vs. now
@@ -881,6 +881,24 @@ scope from the beginning because it sets this apart from other tools out there."
 >
 > **Unchanged by tiering:** baselines must start collecting **at first edit**, on every tier,
 > or they are gone forever. A free user's baseline is exactly as irreplaceable as a paid one.
+
+> **[RULED — R8] "Full catalog" has a floor: a sale in the trailing two years.** The tracked-SKU
+> population is now explicit on both tiers:
+>
+> - **Free:** every SKU with **at least one sale in the trailing 30 days**.
+> - **Paid (all tiers):** every SKU with **at least one sale in the trailing 2 years**. A SKU
+>   with no sale in two years is **not brought into metrics tracking at all** — the paid tier
+>   tracks the *living* catalog, not the graveyard.
+> - **The exception, on every tier: any SKU published through pdpd is always tracked**, sold or
+>   not. Editing a never-sold SKU will be *common* — Ry expects a user to pick one obscure SKU as
+>   their **standing test SKU** and iterate on it over and over rather than risk a top seller.
+>   Those pages are exactly the ones whose metrics and pre-edit baselines must exist.
+>
+> This amends R2's "full-catalog tracking" above. It also sharpens the free-tier clause from
+> "every SKU the user has *edited*" to "every SKU **published through pdpd**" — consistent with
+> Q36 (R7): on free, a copied option that never passes the *"I pasted and launched, now check"*
+> verification stays a draft and **earns no tracking or ROI**, so publish-verification is already
+> the free tier's tracking gate.
 
 > **[RULED — R7] Metrics/ROI is an admin surface by default.** `[Q25 — resolved R7]` The metrics and
 > ROI reporting is **on for admins and off by default for regular (front-line) users**; an **admin
@@ -1218,7 +1236,7 @@ never had to trust us with write access.
 | **Hand-off** | **Clipboard, one page at a time.** No bulk. No CSV. No file export. |
 | **Preservation judge** | **Yes** — every edit, every tier |
 | **Version history** | **Yes**, verified by re-reading the public page |
-| **Metrics** | Revenue / units / traffic · trailing 30 · recently-sold + edited SKUs · **% change vs. pre-edit baseline** |
+| **Metrics** | Revenue / units / traffic · trailing 30 · SKUs sold in the last 30 days + every pdpd-published SKU `[R8]` · **% change vs. pre-edit baseline** |
 
 Free is **five seats, not one** — deliberately mirroring tier 1's seat count, so that the free and
 paid products differ by **exactly one thing: the ability to touch your store.** That is the
@@ -1496,8 +1514,9 @@ So when a queued run would breach a daily or monthly cap, pdpd computes the **de
   ([§10.3](#103-paid--three-tiers-month-to-month)). The real numbers are the pricing doc's.
 - **The exact paid KPI list** — a **post-build-1 question**, by Ry's explicit call: *"I won't know
   until I experiment."* The *shape* is fixed (see [§4.11](#411-metrics--roi--in-scope-from-day-one)):
-  three KPIs free, conversion + the full top-5 paid, plus the longer windows and full-catalog
-  tracking. The metrics **event model must not make that list expensive to change.**
+  three KPIs free, conversion + the full top-5 paid, plus the longer windows and catalog-wide
+  tracking (bounded by R8's two-year sale window). The metrics **event model must not make that
+  list expensive to change.**
 - ~~**A floor for the skipped-page exposure.**~~ **[RULED — R4]** There isn't one. We absorb it,
   and the answer is an efficient judge — see [§10.4](#104-the-meter--one-pdp-successfully-published).
 - **The rebate rates**, and whether the **75% tier** survives contact with our own cost per page —
@@ -1725,7 +1744,7 @@ the rest can be answered as we go.
 | **new** | **Downgrade keeps everything** — versions, originals, paper trails, metrics. They lose the abilities, not the record. |
 | **Q4** | **No anonymous mode. A verified store connection is mandatory on every tier** — *"I don't see how we could prevent or high-friction site plagiarism without requiring a login to the store."* **Overrides the transcript at `[15:03]`.** |
 | **Q31** | **Free-tier history is verified, not claimed** — pdpd **re-reads the public product page** and confirms its own text landed. |
-| **Q32** | **Metrics are free, deliberately partial** — revenue/units/traffic, trailing 30, recently-sold + edited SKUs, **with the % change vs. pre-edit baseline**. Paid adds trailing **90/365**, **conversion**, and **full-catalog** tracking. |
+| **Q32** | **Metrics are free, deliberately partial** — revenue/units/traffic, trailing 30, recently-sold + edited SKUs, **with the % change vs. pre-edit baseline**. Paid adds trailing **90/365**, **conversion**, and ~~full-catalog~~ tracking. **[AMENDED — R8: paid tracks SKUs sold in the trailing 2 years, plus every pdpd-published SKU on any tier — a SKU with no sale in two years and no pdpd publish is not tracked.]** |
 | **Q33** | **The clipboard carries what the connected platform's editor accepts**, detected automatically, with matching paste instructions. **And free gets no bulk hand-off of any kind** — no CSV, no file export. |
 | **Q34** | **The preservation judge runs on every tier, free included.** A free user breaks their store just as thoroughly, and blames us just as publicly. |
 | **deferred** | **The exact paid KPI list** is a **post-build-1** question — *"I won't know until I experiment."* Shape fixed, list open. |
@@ -1830,6 +1849,12 @@ Ry's inline answers on the [Open-Questions Backlog](https://app.notion.com/p/39e
 >   AWS is out and Google carried red tape. This graduates into an ADR alongside the
 >   technical-architecture spec. → [`spec/02-technical-architecture.md`](../../spec/02-technical-architecture.md)
 
+### Round 8 — 2026-07-16 — the tracked-SKU population
+
+| Q | Ruling |
+|---|---|
+| **new** | **Which SKUs metrics tracking ingests, exactly — R2's "full catalog" gets a floor.** Free: every SKU with **≥1 sale in the trailing 30 days**. Paid (all tiers): every SKU with **≥1 sale in the trailing 2 years** — a SKU with no sale in two years is **not brought in at all**. **Exception, every tier: any SKU published through pdpd is always tracked**, sold or not — Ry expects a user to iterate on one never-sold **standing test SKU** repeatedly rather than risk a top seller, and those pages are exactly the ones whose baselines must exist. Sharpen the free clause from "edited" to **"published through pdpd"**, consistent with Q36's no-check-no-tracking rule. → [§4.11](#411-metrics--roi--in-scope-from-day-one) |
+
 ### Scope & sequencing
 
 - ~~**Q1.** Does the primary/secondary split hold?~~ **[RESOLVED — R1]** Yes, as a dependency
@@ -1883,6 +1908,9 @@ Ry's inline answers on the [Open-Questions Backlog](https://app.notion.com/p/39e
 - ~~**Q32.** Does the free tier get metrics?~~ **[RESOLVED — R2]** **Yes, deliberately partial.**
   Revenue / units / traffic, trailing 30, recently-sold + edited SKUs, **including the % change
   vs. pre-edit baseline**. Paid adds trailing 90/365, conversion, and full-catalog tracking.
+  **[AMENDED — R8: the tracked population is now explicit — free tracks SKUs sold in the trailing
+  30 days, paid tracks SKUs sold in the trailing 2 years, and every pdpd-published SKU is tracked
+  on every tier regardless of sales.]**
 - ~~**Q33.** HTML or rich text on the clipboard?~~ **[RESOLVED — R2]** **Whatever the connected
   platform's editor accepts** — detected, not asked. Rich text alone would have been
   disqualifying: it cannot carry a script, app block, or liquid tag, and would silently undo the

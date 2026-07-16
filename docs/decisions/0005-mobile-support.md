@@ -26,8 +26,9 @@ action whose value is highest precisely when the user is away from a desk.
 Build 1 ships a **dedicated mobile web view — installable PWA-lite (manifest, home-screen
 icon, standalone window), online-only, in the browser, no native app** — that is strictly a
 **metrics viewer, a current/past-PDP viewer, and a version-control viewer-and-revert tool**:
-returning login only (no mobile onboarding), catalog reporting (non-zero-sales windows:
-**30 days free / 2 years paid**), admin-only team-settings editing, a file-browser PDP viewer
+returning login only (no mobile onboarding), catalog reporting over the tier's tracked-SKU
+population (summary 01 R8: ≥1 sale in the trailing **30 days** free / **2 years** paid, plus
+every pdpd-published SKU on any tier), admin-only team-settings editing, a file-browser PDP viewer
 (live version → new tab; past versions → in-app, view-only), background jobs + activity log
 (a requirement, for debugging and security), and **revert of one PDP or an entire batch run**
 — the sole mobile action that touches a live store. A phone gets no NL prompt, no batch

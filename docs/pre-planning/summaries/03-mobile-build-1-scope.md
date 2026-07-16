@@ -51,11 +51,12 @@ mobile ships **no editing at all** rather than weak editing. **[DECIDED]**
 1. **Returning login only.** A clean mobile experience the user can log into **after** they
    have already logged in the first time elsewhere — **onboarding / first login cannot happen
    from a phone.** **[DECIDED]**
-2. **Catalog reporting viewer** — the revenue + metrics from pdpd's reporting.
-   - **Free tier:** only the SKUs they've run through pdpd — non-zero-sales window
-     **30 days**. **[DECIDED]**
-   - **Paid tiers:** the whole catalog, limited to items with non-zero sales — window
-     **2 years**. **[DECIDED]**
+2. **Catalog reporting viewer** — the revenue + metrics from pdpd's reporting, over the
+   tier's tracked-SKU population as ruled in **summary 01, Round 8** (also 2026-07-16):
+   **free** = every SKU with ≥1 sale in the trailing **30 days**; **paid** = ≥1 sale in the
+   trailing **2 years**; **every tier** additionally tracks **every SKU published through
+   pdpd**, sold or not (the standing-test-SKU exception). The mobile view *displays* that
+   reporting — it does not define its own population. **[DECIDED]**
 3. **Team settings, admin-only.** An administrator can view their team's settings and
    **remotely update a setting for a teammate** (the on-the-road unblock). **[DECIDED]**
 4. **PDP viewer** — a **file-browser-style interface** over every PDP published from pdpd:
@@ -112,7 +113,7 @@ desktop editor**, so a change can be checked at mobile width before publishing.
 | In v1 | Deliberately out (v1) | Later / maybe |
 |---|---|---|
 | Dedicated in-browser mobile view (PWA-lite, installable, online-only) | Mobile onboarding / first login | Tablet support (pushed to a future release) |
-| Mobile reporting viewer (30 d free / 2 yr paid non-zero-sales windows) | Any NL prompt on the phone | Automated mobile visual QA (tap targets, overflow) |
+| Mobile reporting viewer (tracked-SKU population per summary 01 R8) | Any NL prompt on the phone | Automated mobile visual QA (tap targets, overflow) |
 | Admin team-settings view + remote edit | Creating batch runs from the phone | Full PWA: offline, push notifications (pairs with job monitoring) |
 | PDP file-browser: live → new tab, past versions in-app, view-only | Publishing anything from the phone except revert | Richer mobile version-control interaction beyond view + revert |
 | Background jobs + activity log (debugging + security) | Review/approve queue on mobile | |

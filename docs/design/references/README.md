@@ -14,7 +14,10 @@ A reference is only useful with a stated reason. "This app is nice" tells the de
 nothing; "this app's diff view makes a 200-line change reviewable in five seconds, and our
 review-before-apply screen has the same job" tells it everything.
 
-So every reference gets: **what it is**, **what to take**, and **what to leave**.
+So every reference gets: **what it is**, **what to take**, and **what to leave** — and, where
+the reference has one, **how it handles mobile** (pdpd's own mobile surface is a dedicated
+viewer-and-revert view, [ADR 0005](../../decisions/0005-mobile-support.md), so mobile patterns
+worth stealing are in scope for the app references).
 
 ## Screenshot naming
 

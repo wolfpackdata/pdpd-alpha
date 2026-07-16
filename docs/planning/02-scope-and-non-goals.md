@@ -13,6 +13,7 @@ The fence around v1. A feature is in scope, deliberately out, or deferred — an
 - [ ] In scope for v1
 - [ ] Deliberately out of scope, and why (e.g. Adobe Commerce — see decisions/0001)
 - [ ] Deferred to a later version, with the trigger that would pull it forward
+- [ ] Mobile hard restrictions (v1): no onboarding, no NL prompt, no batch creation, nothing publishes from a phone except revert, no desktop UI on a phone — and **no tablet support at all** (deferred to a future release); see [summary 03](../pre-planning/summaries/03-mobile-build-1-scope.md) + [ADR 0005](../decisions/0005-mobile-support.md)
 - [ ] Explicit non-goals — things pdpd will not become
 
 ## Open questions

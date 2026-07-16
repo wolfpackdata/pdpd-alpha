@@ -16,6 +16,7 @@ How we prove pdpd works before a merchant's live catalog is the thing that finds
 - [ ] Write-back testing against sandbox stores, per platform
 - [ ] The full local suite that gates every PR (see the root CLAUDE.md)
 - [ ] The CI workflow on PRs into develop
+- [ ] Mobile acceptance criteria — each mobile function (reporting, team settings, PDP/version browsing, jobs log, revert) validated at phone viewports, and the test-site build plans include a phone-viewport pass per platform ([summary 03](../pre-planning/summaries/03-mobile-build-1-scope.md))
 
 ## Open questions
 

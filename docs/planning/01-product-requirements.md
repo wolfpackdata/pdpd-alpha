@@ -15,6 +15,7 @@ The canonical answer to *what pdpd is and what it must do* — the document ever
 - [ ] Functional requirements, grouped by capability (fix, generate, beautify, experiment, optimize, categorize, A/B test, measure, version control)
 - [ ] Non-functional requirements — catalog scale (up to millions of PDPs), latency, cost ceilings
 - [ ] Constraints inherited from the platforms we integrate with
+- [ ] The build-1 mobile surface — a dedicated viewer-and-revert web view: reporting (non-zero-sales windows 30 d free / 2 yr paid), admin team settings, PDP/version browser, jobs + activity log, and revert; see [summary 03](../pre-planning/summaries/03-mobile-build-1-scope.md) + [ADR 0005](../decisions/0005-mobile-support.md)
 - [ ] Acceptance criteria: what makes v1 done
 
 ## Open questions

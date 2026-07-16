@@ -16,6 +16,8 @@ pdpd's own visual language: color, type, spacing, and components. Distinct from 
 - [ ] Core components and their states
 - [ ] Diff, preview, and before/after presentation — the signature interaction
 - [ ] Data visualization conventions for measurement and A/B results
+- [ ] The mobile view's visual language — PWA-lite (home-screen install, standalone window), phone breakpoints, touch targets ≥44 px; **no tablet targets in v1** (deferred — [ADR 0005](../decisions/0005-mobile-support.md))
+- [ ] Device-frame presentation for the desktop editor's mobile-width PDP preview (~375–430 px proposed)
 
 ## Open questions
 

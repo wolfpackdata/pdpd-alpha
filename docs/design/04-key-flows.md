@@ -15,6 +15,7 @@ The screens, in order, for the journeys that matter. A flow is not done until it
 - [ ] Bulk operation across a large slice of the catalog
 - [ ] Set up an A/B test and read its result
 - [ ] Roll back a change
+- [ ] The mobile flows — check catalog metrics on the road; browse a PDP's versions and open the live page; fix a teammate's setting remotely; spot a bad batch in the activity log and **revert it from the phone** ([summary 03](../pre-planning/summaries/03-mobile-build-1-scope.md))
 - [ ] Failure, empty, and loading states for each of the above
 
 ## Open questions

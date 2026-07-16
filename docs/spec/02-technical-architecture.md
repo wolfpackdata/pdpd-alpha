@@ -15,6 +15,7 @@ How the system is put together: services, boundaries, and the flow of a change f
 - [ ] How a single request travels the system end to end
 - [ ] Scale strategy for million-page catalogs (batching, incremental sync, cost control)
 - [ ] Isolated-profile test instance — see 07-test-instance.md (required, not optional)
+- [ ] The mobile delivery surface — dedicated in-browser PWA-lite route (web manifest, standalone display, online-only, no native app), read-only APIs plus the revert and team-settings writes; auth must issue mobile sessions for accounts onboarded on desktop ([ADR 0005](../decisions/0005-mobile-support.md))
 - [ ] Deployment topology and environments
 
 ## Open questions

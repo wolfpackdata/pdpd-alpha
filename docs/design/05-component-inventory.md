@@ -14,6 +14,7 @@ Every component the flows need, listed once, so the build has a finite target an
 - [ ] Which are off-the-shelf and which are bespoke
 - [ ] Accessibility requirements per component
 - [ ] Mapping from component to the flows that use it
+- [ ] Mobile-view components — metric cards, file-browser list, in-app version viewer, jobs/activity list, revert confirmation — and which desktop components they share ([summary 03](../pre-planning/summaries/03-mobile-build-1-scope.md))
 
 ## Open questions
 

@@ -17,6 +17,8 @@ Precisely what the application does, behavior by behavior — the contract a dev
 - [ ] Version control and rollback semantics for catalog changes
 - [ ] A/B testing: variant definition, traffic split, result attribution
 - [ ] Error, conflict, and partial-failure behavior
+- [ ] The mobile view, behavior by behavior — returning login only (no mobile onboarding); reporting viewer with tier windows (30 d free / 2 yr paid, non-zero sales); admin-only team-settings edit; PDP file-browser (live version → new tab, past versions → in-app, view-only); background jobs + activity log; revert of one PDP or an entire batch run — the **only** mobile write ([summary 03](../pre-planning/summaries/03-mobile-build-1-scope.md), [ADR 0005](../decisions/0005-mobile-support.md))
+- [ ] Mobile-width PDP preview in the desktop editor — the mobile-layout QA mechanism (preview-only, human judgment; no automated visual check in v1)
 
 ## Open questions
 

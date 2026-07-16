@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Source** | Ry's rulings, 2026-07-16 — delivered on the [Add "AI Store-specific context memory" function](https://app.notion.com/p/39fc70e5c7b480d0b56cfdf3773af531) Notion task (task body, a two-layer addendum, and a four-question clarifying batch). **Not a Loom transcript** — same precedent as [`03-mobile-build-1-scope.md`](03-mobile-build-1-scope.md). |
+| **Source** | Ry's rulings, 2026-07-16 — delivered on the [Add "AI Store-specific context memory" function](https://app.notion.com/p/39fc70e5c7b480d0b56cfdf3773af531) Notion task (task body, a two-layer addendum, a four-question clarifying batch, an inline comment on persistence, and a chat confirmation of the 2k cap). **Not a Loom transcript** — same precedent as [`03-mobile-build-1-scope.md`](03-mobile-build-1-scope.md). |
 | **Recorded** | 2026-07-16 (rulings, in writing) |
 | **Summarized** | 2026-07-16 |
 | **Status** | draft → under review → **settled** (2026-07-16) |
@@ -48,6 +48,13 @@ context** and a **store-user-level context** — with the admin layer authoritat
 All five rows **[DECIDED]** — the injection-scope and persistence cells from the 2026-07-16
 clarifying batch ("Admin everywhere, user in chat"; "Persists per user+store").
 
+**The non-blank reminder.** Because the user layer persists across sessions, **pdpd reminds
+the user that a non-blank store-user-level context exists** — a standing instruction they set
+weeks ago must never silently shape today's output. **[DECIDED — Ry, inline comment,
+2026-07-16:** "store-user-level context does persist across sessions, but we should remind
+the user that a non-blank store-user-level context exists"**]** Where and how the reminder
+surfaces (e.g. an indicator at editing-session start) is a design call — **[PROPOSED]**.
+
 ## 3. Precedence — admin wins
 
 When the admin store context and a user's own context conflict, **the admin context is
@@ -57,9 +64,8 @@ guardrails hold. **[DECIDED]**
 ## 4. Field shape — free text, tight cap
 
 Each layer is a **single free-text field with a tight character cap**, to keep prompt
-overhead down — no imposed structure. **[DECIDED]** The exact cap (~2,000 characters was the
-figure floated in the clarifying batch) is **[PROPOSED]** — spec should treat ~2k as the
-default until Ry pins a number.
+overhead down — no imposed structure. The cap is **2,000 characters** — floated in the
+clarifying batch, confirmed by Ry in chat the same day. **[DECIDED]**
 
 ## 5. Permissions — AI settings are admin-only
 
@@ -90,11 +96,13 @@ This doubles as a spec-grade example of an admin-layer guardrail the agent canno
 | Admin store-level context, injected into every AI surface | Account-wide context | Account-wide context (v2, if v1 testing shows value) |
 | Store-user-level context, per user + store, chat/editing sessions only | Any structure beyond a single free-text field per layer | |
 | Admin-wins precedence | | |
-| Tight per-field character cap | | |
+| 2,000-character cap per field | | |
+| Reminder that a non-blank store-user-level context exists | | |
 
 ## 9. Open questions & contradictions
 
-- [ ] Exact character cap per field (~2k **[PROPOSED]** — needs Ry's number before spec settles)
+- [ ] _(none — the cap was confirmed at 2,000 characters and persistence + the non-blank
+  reminder were ruled via inline comment, all 2026-07-16)_
 
 ## 10. Notable verbatim
 
@@ -104,3 +112,7 @@ This doubles as a spec-grade example of an admin-layer guardrail the agent canno
 > "there will be a admin-settings-store-level context which is updated in admin settings.
 > there will be another store-level context at store-user-level which is editable by any user
 > inside their PDPD editing session" *(Ry, 2026-07-16, chat — the two-layer addendum)*
+
+> "store-user-level context does persist across sessions, but we should remind the user that
+> a non-blank store-user-level context exists" *(Ry, inline comment on the Notion task,
+> 2026-07-16)*

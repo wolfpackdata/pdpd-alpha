@@ -13,7 +13,7 @@ What the agent may do, what it must ask about, and what it may never do. The res
 - [ ] Agent capabilities and the operations it can perform
 - [ ] Model selection, and where each model is used
 - [ ] Grounding: how ingested content, catalog data, and the design system reach the model
-- [ ] Merchant-defined guardrails (brand voice, policies, limits) the agent cannot violate
+- [ ] Merchant-defined guardrails (brand voice, policies, limits) the agent cannot violate — the delivery mechanism is the **store-specific context memory** ([summary 04](../pre-planning/summaries/04-store-context-memory.md)): admin store-level context injected into every AI surface, store-user-level context into that user's chat/editing sessions, admin wins on conflict; summary 04 §7 carries Ry's worked example (PDP format ordering, "do not deviate")
 - [ ] Review-before-apply as a hard gate — what may never auto-apply
 - [ ] Brand-voice capture from the merchant's existing content
 - [ ] Cost control and action budgeting per operation

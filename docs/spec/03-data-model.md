@@ -16,6 +16,7 @@ The normalized product/PDP schema — deliberately independent of any single pla
 - [ ] Version history and diff storage at a scale of millions of pages
 - [ ] Experiment, variant, and measurement entities
 - [ ] Mapping tables per platform — what is lossy, and what we do about it
+- [ ] Context-memory entities ([summary 04](../pre-planning/summaries/04-store-context-memory.md)): admin store-level context (one per store) and store-user-level context (one per user + store, persistent), each a single capped free-text field
 
 ## Open questions
 

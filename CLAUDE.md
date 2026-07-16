@@ -7,7 +7,8 @@ selected subfolder name.
 
 ## GitHub workflow
 This repo follows the Wolfpack GitHub SOP (the `github-gitflow` and `create-github-issue`
-skills + the `wolfpackdata/wp-github-sop` repo). Nothing here overrides it — see those
+skills + the [`wolfpackdata/wp-github-sop`](https://github.com/wolfpackdata/wp-github-sop)
+repo). Nothing here overrides it — see those
 for branching, commits, PRs, labels, versioning, and releases.
 
 ### Repo specifics
@@ -28,6 +29,10 @@ Work that touches my Notion team space follows the Wolfpack Notion SOP (the
 `notion-create-project` / `-task` / `-product` / `-client` and `notion-link-task-github`
 skills + the `wolfpackdata/wp-notion-team` repo's `docs/notion-sop/`). Nothing here
 overrides it — the live Notion team space is authoritative for icons, templates, and schema.
+Full SOP page (readable from any session, mobile included):
+[Wolfpack Notion SOP](https://app.notion.com/p/39dc70e5c7b481078ab8e2f2de4603b8). If that
+link doesn't resolve, warn Ry it's dead, then search the Notion teamspace for the
+*Wolfpack Notion SOP* page to recover the current URL.
 
 ### This repo's Notion pages (permanent)
 - **Product:** [pdpd-alpha](https://app.notion.com/p/399c70e5c7b4804c93e1d6eaf3c7685e) — the

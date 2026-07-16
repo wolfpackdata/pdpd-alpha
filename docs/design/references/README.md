@@ -7,6 +7,7 @@ screenshots or images of specific interactions.
 |---|---|
 | [`apps/`](apps/) | Existing web apps used as reference, each with a note on *what specifically* to take from it |
 | [`screenshots/`](screenshots/) | Images — screenshots, mockups, sketches |
+| [`sketches/`](sketches/) | Interactive HTML sketches of pdpd screens, self-contained — open in a browser |
 
 ## How to use these
 

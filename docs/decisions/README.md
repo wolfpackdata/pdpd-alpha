@@ -10,6 +10,10 @@ Architecture Decision Records. One file per decision, numbered sequentially, usi
 | [0003](0003-external-source-group-rules-and-field-access.md) | External sources: dynamic group rules, user-designated field access, heuristics-first relevance | accepted |
 | [0004](0004-external-source-ingestion-and-legal-posture.md) | External-source ingestion: buy-not-build stack, single attested URL, no crawling | accepted |
 | [0005](0005-mobile-support.md) | Mobile: dedicated viewer-and-revert PWA-lite web view; no phone editing; tablets deferred | accepted |
+| [0006](0006-azure-as-the-cloud.md) | Azure is the cloud; Claude on Azure AI Foundry, Anthropic-API-from-Azure fallback | accepted |
+| [0007](0007-v1-platform-staging.md) | v1.0.0 ships Shopify + BigCommerce; WooCommerce in a later build (amends 0001's shipping order) | accepted |
+| [0008](0008-bigcommerce-test-site-subdomain.md) | BigCommerce test site serves from a subdomain, not a subpath | accepted |
+| [0009](0009-v1-application-stack.md) | v1.0.0 stack: Python/FastAPI + Postgres (queue included) + React; blobs in object storage | accepted |
 
 ## Rules
 

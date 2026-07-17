@@ -1,0 +1,28 @@
+{
+  "_note": "STRESS (PLAN §3.8) — every adversarial knob at once. The floor of the business: huge free base, judge escalates always, deep pre-buy at the floor, generous allotment, high churn, and the whale rebate live. If the model survives this it is broken; if it flags loudly it is working.",
+  "start_free": 10000,
+  "signups_m1": 3000,
+  "growth_by_year": [0.08, 0.06, 0.04, 0.02, 0.0],
+  "conv_rate": 0.01,
+  "tier_mix": [0.2, 0.2, 0.6],
+  "trial_start_rate": 0.02,
+  "trial_conv": 0.10,
+  "churn_t1": 0.15,
+  "churn_t2": 0.13,
+  "churn_t3": 0.10,
+  "churn_free": 0.05,
+  "downgrade_share": 0.60,
+  "t3_allotment": 500000,
+  "prebuy_share": 1.0,
+  "bundle_discount_curve": [
+    { "volume": 0, "discount": 0.25 },
+    { "volume": 100000, "discount": 0.50 }
+  ],
+  "escalation_rate": 1.0,
+  "judge_model_cost": 0.006,
+  "skip_rate": 0.35,
+  "edits_per_free_store": 50,
+  "bulk_runs": { "t1": 3, "t2": 5, "t3": 8 },
+  "avg_pdps_per_run": { "t1": 400, "t2": 1500, "t3": 6000 },
+  "storage_per_version": 0.00001
+}

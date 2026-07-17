@@ -1,0 +1,20 @@
+{
+  "_note": "REALISTIC POLE (PLAN §12, summary 01 §10.9) — the million-published-PDP merchant. The meter dwarfs the subscription; usage revenue and rebates dominate the economics. T3-heavy, deep pre-buy, real rebate volume. The other end of the ICP from content-team.json.",
+  "start_free": 300,
+  "start_t1": 8,
+  "start_t2": 10,
+  "start_t3": 12,
+  "signups_m1": 120,
+  "growth_by_year": [0.05, 0.04, 0.03, 0.02, 0.01],
+  "conv_rate": 0.04,
+  "tier_mix": [0.15, 0.25, 0.60],
+  "trial_conv": 0.30,
+  "churn_t1": 0.04,
+  "churn_t2": 0.03,
+  "churn_t3": 0.02,
+  "t3_allotment": 10000,
+  "prebuy_share": 0.60,
+  "bulk_runs": { "t1": 2, "t2": 4, "t3": 6 },
+  "avg_pdps_per_run": { "t1": 300, "t2": 3000, "t3": 20000 },
+  "edits_per_paid_store": 80
+}

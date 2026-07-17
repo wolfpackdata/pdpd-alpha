@@ -1,0 +1,7 @@
+{
+  "_note": "STRESS (PLAN §3.8, R6) — usage set HIGH for the whole horizon. NOT a cohort model: this is the 'burst held forever' bracket of the same customer. Pair it against content-team.json (the maintenance-floor bracket) to ask the burst/annuity question honestly with a flat-rate tool.",
+  "tier_mix": [0.2, 0.3, 0.5],
+  "bulk_runs": { "t1": 4, "t2": 6, "t3": 10 },
+  "avg_pdps_per_run": { "t1": 500, "t2": 2000, "t3": 8000 },
+  "skip_rate": 0.25
+}

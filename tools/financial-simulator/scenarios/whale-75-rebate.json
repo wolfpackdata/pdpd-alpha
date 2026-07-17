@@ -1,0 +1,15 @@
+{
+  "_note": "STRESS (PLAN §3.8) — Ry's original. One 1M-credit T3 store at the 75% rebate tier, pre-buying 100% at the floor. Does the biggest customer in the business make money? Expected: NO. The tool must fire a red-flag finding.",
+  "start_free": 0, "start_t1": 0, "start_t2": 0, "start_t3": 1,
+  "signups_m1": 0, "growth_by_year": [0, 0, 0, 0, 0],
+  "conv_rate": 0, "trial_start_rate": 0, "trial_conv": 0,
+  "churn_t1": 0, "churn_t2": 0, "churn_t3": 0, "churn_free": 0, "downgrade_share": 0,
+  "t3_allotment": 5000,
+  "prebuy_share": 1.0,
+  "bulk_runs": { "t1": 0, "t2": 0, "t3": 1 },
+  "avg_pdps_per_run": { "t1": 0, "t2": 0, "t3": 1300000 },
+  "skip_rate": 0.20,
+  "edits_per_free_store": 0, "edits_per_paid_store": 0,
+  "sm_by_year": [0, 0, 0, 0, 0],
+  "payroll_milestones": [{ "threshold": 0, "role": "Founder", "salary": 0 }]
+}

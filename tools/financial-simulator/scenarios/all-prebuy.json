@@ -1,0 +1,9 @@
+{
+  "_note": "STRESS (PLAN §3.8) — prebuy_share = 1.0 at the deepest bundle discount. Every billable PDP sold at the floor rate. Tests whether usage revenue survives when nobody pays sticker.",
+  "prebuy_share": 1.0,
+  "bundle_discount_curve": [
+    { "volume": 0, "discount": 0.25 },
+    { "volume": 10000, "discount": 0.35 },
+    { "volume": 100000, "discount": 0.50 }
+  ]
+}

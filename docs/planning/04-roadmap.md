@@ -15,6 +15,7 @@ Sequence, not dates — what gets built before what, and why that order de-risks
 - [ ] What is explicitly parked until after v1
 - [ ] Where the build-1 mobile view lands in the milestone order, and the parked mobile items — tablet support, automated mobile visual QA, full PWA (offline/push) — with their pull-forward triggers ([summary 03](../pre-planning/summaries/03-mobile-build-1-scope.md), [ADR 0005](../decisions/0005-mobile-support.md))
 - [ ] Dependencies between milestones
+- [ ] Parked-with-priority items: **light theme** (later build, but a priority — [summary 05](../pre-planning/summaries/05-design-direction-rulings.md) §8) vs parked-as-maybe: **A/B testing** (v2, only maybe — [summary 05](../pre-planning/summaries/05-design-direction-rulings.md) §10)
 
 ## Open questions
 

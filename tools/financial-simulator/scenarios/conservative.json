@@ -1,0 +1,16 @@
+{
+  "_note": "Conservative pole — slower growth, lower conversion, higher churn. Overrides base.json.",
+  "signups_m1": 150,
+  "growth_by_year": [0.03, 0.02, 0.015, 0.01, 0.0],
+  "conv_rate": 0.03,
+  "trial_start_rate": 0.05,
+  "trial_conv": 0.20,
+  "churn_t1": 0.07,
+  "churn_t2": 0.06,
+  "churn_t3": 0.04,
+  "churn_free": 0.04,
+  "downgrade_share": 0.50,
+  "prebuy_share": 0.15,
+  "escalation_rate": 0.30,
+  "sm_by_year": [3000, 6000, 10000, 15000, 20000]
+}

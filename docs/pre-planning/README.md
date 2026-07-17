@@ -11,3 +11,9 @@ Where Ry's spoken thinking becomes something the planning documents can be built
 
 **Nothing in `planning/`, `spec/`, or `design/` gets written from a transcript directly.**
 The summary is the interface between the two, and it is the thing Ry has actually reviewed.
+
+One sanctioned variant: a summary may be sourced from **Ry's written rulings** instead of a
+Loom transcript (e.g. rulings delivered on a Notion task —
+[`summaries/03-mobile-build-1-scope.md`](summaries/03-mobile-build-1-scope.md) is the first).
+Such a summary names its source in the header and is typically settled at birth, since every
+statement in it is already a ruling.

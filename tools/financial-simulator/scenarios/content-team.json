@@ -1,0 +1,20 @@
+{
+  "_note": "REALISTIC POLE (PLAN §12, summary 01 §10.9) — the 10-person content team. Low bulk volume relative to the subscription: the meter is small, the sub carries the account. The maintenance-floor bracket to pair against burst-then-collapse.json.",
+  "start_free": 400,
+  "start_t1": 15,
+  "start_t2": 12,
+  "start_t3": 4,
+  "signups_m1": 250,
+  "growth_by_year": [0.05, 0.04, 0.03, 0.02, 0.01],
+  "conv_rate": 0.05,
+  "tier_mix": [0.35, 0.4, 0.25],
+  "trial_conv": 0.35,
+  "churn_t1": 0.04,
+  "churn_t2": 0.03,
+  "churn_t3": 0.025,
+  "prebuy_share": 0.20,
+  "bulk_runs": { "t1": 1, "t2": 2, "t3": 2 },
+  "avg_pdps_per_run": { "t1": 50, "t2": 150, "t3": 400 },
+  "edits_per_free_store": 15,
+  "edits_per_paid_store": 40
+}

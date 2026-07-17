@@ -5,7 +5,7 @@
 | **Question** | [Q3](../pre-planning/summaries/02-external-source-context.md#13-open-questions--contradictions) — Ry's explicit research ask, scoped in R1: *"somehow, which I don't know, and I need Claude's help researching"* `[08:01]`. How a source linked on one PDP fans out across a **dynamic group**, what fields we can read, and how the rule is stored. |
 | **Feeds** | Summary 02 [§4.3](../pre-planning/summaries/02-external-source-context.md#43-connect-a-field-to-an-external-source) (connect-field-to-source) and [§4.7](../pre-planning/summaries/02-external-source-context.md#47-apply-a-source-to-a-group--the-dynamic-rule) (the dynamic rule). |
 | **Companion** | [`external-source-ingestion-feasibility-and-legality.md`](external-source-ingestion-feasibility-and-legality.md) — *how we read the sources themselves*. This doc is *what the store lets us read and how we group*. |
-| **Status** | **Research.** External-API facts, current as of the versions noted; not transcript-derived. Platform-behavior claims flagged **must be verified on the test storefronts** ([§7](#7-what-must-be-verified-on-the-test-storefronts)). Graduates into an ADR once the rule-storage model is chosen. |
+| **Status** | **Research.** External-API facts, current as of the versions noted; not transcript-derived. Platform-behavior claims flagged **must be verified on the test storefronts** ([§7](#7-what-must-be-verified-on-the-test-storefronts)). Graduated → [ADR 0003](../decisions/0003-external-source-group-rules-and-field-access.md). |
 | **Written** | 2026-07-14 |
 
 > R1 rulings this doc builds on: the group apply is a **dynamic rule** (future matching products
@@ -14,6 +14,19 @@
 > and this doc answers them: **can we auto-populate all detected metafields, or must the user
 > hand-bind `namespace:key`?** ([§2](#2-the-crux--auto-populate-detected-metafields-vs-manual-namespacekey)) and
 > **what the relevance judge does at group scale** ([§6](#6-heuristics-first-relevance)).
+
+> **⚠️ [REFINED — Ry, 2026-07-15] Auto-*populate* is not the default; auto-*discover* is.** This doc
+> concluded metafield **auto-population** should be the default UX. Ry's ruling sharpens that: **"by
+> default we read no metafields; only read metafields the user has provided as crucial to
+> description, SEO description, or media."** So the capability findings below stand — pdpd *can*
+> enumerate metafields on all three platforms — but the **policy** is now: **discovery only *offers*
+> the fields in a mapping picker; pdpd reads and uses only the metafields the user explicitly
+> designates. Default: none.** Read every "auto-populate is the default" statement below as
+> "**auto-discover** to populate the picker; the user selects." The WooCommerce protected-meta and
+> BigCommerce cross-app gaps ([§2](#2-the-crux--auto-populate-detected-metafields-vs-manual-namespacekey),
+> [§7](#7-what-must-be-verified-on-the-test-storefronts)) therefore only matter for a metafield the
+> user *has* designated. Same no-defaults principle as the core product's field-mapping
+> ([Q15/R7](../pre-planning/summaries/01-vision-and-core-concept.md#46-publishing--the-hard-constraints)).
 
 ---
 

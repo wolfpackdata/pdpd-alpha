@@ -9,9 +9,9 @@ without guessing.
 | [`01-functional-specification.md`](01-functional-specification.md) | Behavior, capability by capability |
 | [`02-technical-architecture.md`](02-technical-architecture.md) | Services, boundaries, stack, request flow |
 | [`03-data-model.md`](03-data-model.md) | The normalized, platform-independent PDP schema |
-| [`04-platform-adapters.md`](04-platform-adapters.md) | Shopify / WooCommerce / BigCommerce / repo plugins |
+| [`04-platform-adapters.md`](04-platform-adapters.md) | The adapter interface; Shopify + BigCommerce now, WooCommerce shape specced ([ADR 0007](../decisions/0007-v1-platform-staging.md)) |
 | [`05-ai-agent-and-guardrails.md`](05-ai-agent-and-guardrails.md) | What the agent may do — and what it may never do |
-| [`06-api-surface.md`](06-api-surface.md) | The external contract |
+| [`06-api-surface.md`](06-api-surface.md) | The internal frontend↔backend contract (public API is later) |
 | [`07-test-instance.md`](07-test-instance.md) | Isolated-profile test instance — **required** |
 | [`08-security-and-compliance.md`](08-security-and-compliance.md) | We hold write credentials to live stores |
 | [`09-testing-strategy.md`](09-testing-strategy.md) | How we prove it works |

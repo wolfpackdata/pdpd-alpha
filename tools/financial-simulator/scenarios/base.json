@@ -1,0 +1,73 @@
+{
+  "_note": "PLACEHOLDER defaults — deliberately round and obviously arbitrary (PLAN §7). Prices $10/$25/$150 and the tier mix 50/30/20 are NOT pricing decisions; this tool exists to replace them. Provenance: 'ruled' = from summary 01, 'guessed' = everything else. Most of this is guessed.",
+
+  "start_free": 500,
+  "start_t1": 20,
+  "start_t2": 10,
+  "start_t3": 2,
+
+  "signups_m1": 300,
+  "growth_by_year": [0.06, 0.04, 0.03, 0.02, 0.01],
+
+  "conv_rate": 0.05,
+  "tier_mix": [0.5, 0.3, 0.2],
+  "trial_start_rate": 0.08,
+  "trial_conv": 0.30,
+
+  "churn_t1": 0.05,
+  "churn_t2": 0.04,
+  "churn_t3": 0.03,
+  "churn_free": 0.03,
+  "downgrade_share": 0.40,
+
+  "price_t1": 10,
+  "price_t2": 25,
+  "price_t3": 150,
+  "rate_t1": 0.01,
+  "rate_t2": 0.01,
+  "rate_t3": 0.005,
+  "t3_allotment": 5000,
+  "prebuy_discount": 0.25,
+  "prebuy_share": 0.25,
+
+  "bundle_discount_curve": null,
+  "rebate_table": [
+    { "credits": 10000, "pct": 0.10 },
+    { "credits": 100000, "pct": 0.15 },
+    { "credits": 500000, "pct": 0.25 }
+  ],
+  "breakage_rate": 0,
+
+  "bulk_runs": { "t1": 2, "t2": 3, "t3": 4 },
+  "avg_pdps_per_run": { "t1": 200, "t2": 800, "t3": 3000 },
+  "skip_rate": 0.20,
+  "edits_per_free_store": 20,
+  "edits_per_paid_store": 50,
+
+  "cost_per_edit": 0.002,
+  "cost_per_bulk_pdp": 0.001,
+  "judge_tier1_cost": 0.0,
+  "judge_model_cost": 0.004,
+  "escalation_rate": 0.20,
+
+  "hosting_base": 500,
+  "hosting_per_sub": 0.05,
+  "storage_per_version": 0.000002,
+
+  "app_store_on": true,
+  "app_store_pct": 0.15,
+  "app_store_threshold": 1000000,
+  "processing_pct": 0.029,
+  "processing_per_invoice": 0.30,
+
+  "payroll_milestones": [
+    { "threshold": 0, "role": "Founder", "salary": 120000 },
+    { "threshold": 100, "role": "Engineer", "salary": 160000 },
+    { "threshold": 300, "role": "Support", "salary": 70000 },
+    { "threshold": 750, "role": "Second Engineer", "salary": 160000 },
+    { "threshold": 1500, "role": "Growth/Marketing", "salary": 120000 }
+  ],
+  "loading_factor": 1.25,
+  "sm_by_year": [5000, 10000, 20000, 30000, 40000],
+  "ga_pct": 0.10
+}

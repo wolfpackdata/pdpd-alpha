@@ -269,19 +269,27 @@ The rules for that surface, all of which matter:
    and a description goes live, pdpd has traded a provable guarantee for a probabilistic one — and
    has become exactly the tool Ry is afraid of building.
 
-## Open questions this raises for Ry
+## Open questions this raises for Ry — ✅ both resolved (Ry, 2026-07-15)
 
-- **Rendering the candidate without publishing it** is real engineering cost, and it's the one part
-  of this design that isn't cheap. The sound approach is a **hidden canary product** per store
-  (WordPress has native draft previews; Shopify and BigCommerce need a hidden/draft product). The
-  cheap alternative — render the live page and swap the description's `innerHTML` — is *unsound*,
-  because the apps have already initialized against the old DOM and won't re-init. **Do we accept a
-  canary product on the merchant's store?** It is not a *customer-facing* page, so it doesn't
-  violate the never-create-a-page constraint `[09:21]` in spirit — but it is *technically* a page
-  creation, and that constraint was stated absolutely. **This needs Ry's explicit ruling.**
-- **Does the free tier run the judge?** ([Q34](../pre-planning/summaries/01-vision-and-core-concept.md#the-free-read-only-tier--new-questions-from-the-r1-ruling))
-  It should: it's what warns a free user *"your review widget lives in that description"* before they
-  paste over it. It costs tokens and earns trust.
+> Ruled on the [Open-Questions Backlog](https://app.notion.com/p/39ec70e5c7b48110a326eb2c5122021c)
+> task. Both went the safe way.
+
+- ~~**Rendering the candidate without publishing it** — do we accept a hidden **canary product** per
+  store?~~ **RESOLVED — NO. Never create a page, period.** Ry: *"stick to the never-create-a-page
+  rule. The judge is looking at text and hyperlinks and media links for inconsistency, not
+  pixel-perfect rendered comparisons."* This **narrows the judge's remit on purpose**: it is a
+  **text / hyperlink / media-link preservation check, not a visual/DOM-rendering check** — so no
+  rendered canary is needed, and the `innerHTML`-swap idea is moot too. The engineering-cost problem
+  the canary was solving **disappears** because pixel-perfect rendering was never the job.
+  - **Instead, an onboarding recommendation (not a pdpd action).** For a merchant whose PDP carries
+    **invisible custom code (pixels, trackers, app blocks)**, pdpd **recommends they manually
+    duplicate that product as a hidden test page** and try pdpd on it first — with **per-platform
+    help docs** walking through duplicate-and-hide — while assuring them pdpd's **layered AI checks
+    are built not to break those invisible things.** The duplication is always the *merchant's*
+    optional-but-recommended act; **pdpd never creates the page.**
+- ~~**Does the free tier run the judge?**~~ **RESOLVED — YES.** *"Yes the judge runs on free tier."*
+  Consistent with [Q34/R2](../pre-planning/summaries/01-vision-and-core-concept.md#45-the-preservation-judge-pre-publish-integrity-check):
+  in free mode it **warns** rather than gates, since there is no publish to block.
 
 ## Sources
 

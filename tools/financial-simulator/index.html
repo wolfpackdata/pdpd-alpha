@@ -1,0 +1,67 @@
+<div class="banner">
+  DIRECTIONAL SIMULATOR — not a financial statement, not for accounting. No cash, balance sheet,
+  deferred revenue, or taxes. Stops at EBITDA. Every default is a <strong>placeholder</strong>.
+</div>
+
+<header class="app">
+  <h1>pdpd pricing simulator</h1>
+  <span class="sub">60 months · month 1 = <strong>July 2026</strong> (five-years-from-now basis, not calendar years) · the unit is a <strong>store</strong> (1 subscriber = 1 connected store)</span>
+  <span class="basis">internal / admin-only</span>
+</header>
+
+<div class="toolbar">
+  <button id="btn-reset">Reset to base defaults</button>
+  <label class="rowbtn" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+    Load scenario<input id="file-load" type="file" accept="application/json,.json" style="display:none">
+  </label>
+  <button id="btn-save">Save scenario (JSON)</button>
+  <button id="btn-csv">Export grid CSV</button>
+  <button id="btn-print">Print view</button>
+  <span class="spacer"></span>
+  <span class="sub" id="scenario-name">base (placeholders)</span>
+  <button id="btn-theme" class="theme-toggle">Toggle theme</button>
+</div>
+
+<main>
+  <!-- headline strip -->
+  <section class="headline" id="headline"></section>
+
+  <!-- findings -->
+  <section class="findings" id="findings"></section>
+
+  <!-- inputs -->
+  <aside class="panel inputs" id="inputs"></aside>
+
+  <!-- right: charts + grid -->
+  <div class="right">
+    <section class="charts">
+      <figure class="chart wide">
+        <figcaption>Subscribers by tier <span class="cap-sub">— stacked, 60 months</span></figcaption>
+        <div id="chart-subs"></div>
+        <div class="legend" id="legend-subs"></div>
+      </figure>
+      <figure class="chart">
+        <figcaption>Net revenue vs. total expense <span class="cap-sub">— crossover is breakeven</span></figcaption>
+        <div id="chart-rev"></div>
+        <div class="legend" id="legend-rev"></div>
+      </figure>
+      <figure class="chart">
+        <figcaption>Gross margin % <span class="cap-sub">— watch it sag as free grows</span></figcaption>
+        <div id="chart-margin"></div>
+      </figure>
+    </section>
+
+    <section class="gridwrap">
+      <table class="grid" id="grid"></table>
+    </section>
+  </div>
+</main>
+
+<footer class="app">
+  Formulas: see <code>README.md</code> (every line names the <code>engine.js</code> function that
+  implements it). Model logic lives in <code>engine.js</code> only — this page reads it.
+  Scenarios are JSON in <code>scenarios/</code>; edits here persist to this browser's localStorage.
+</footer>
+
+<script src="engine.js"></script>
+<script src="ui.js"></script>

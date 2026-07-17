@@ -1,0 +1,11 @@
+{
+  "_note": "STRESS (PLAN §3.8) — enormous free base, near-zero conversion. The free tier as pure cost: unlimited edits, judge on every one, no revenue against it.",
+  "start_free": 20000,
+  "signups_m1": 5000,
+  "growth_by_year": [0.10, 0.08, 0.06, 0.04, 0.02],
+  "conv_rate": 0.002,
+  "trial_start_rate": 0.005,
+  "trial_conv": 0.05,
+  "churn_free": 0.01,
+  "edits_per_free_store": 60
+}

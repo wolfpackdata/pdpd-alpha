@@ -1,0 +1,7 @@
+{
+  "_note": "STRESS (PLAN §3.8) — an allotment sized so generously that T3 metered revenue is ~0 while AI cost runs at full volume. Volume inside the allotment earns nothing incremental and still costs us AI.",
+  "tier_mix": [0.1, 0.2, 0.7],
+  "t3_allotment": 20000000,
+  "bulk_runs": { "t1": 2, "t2": 3, "t3": 5 },
+  "avg_pdps_per_run": { "t1": 200, "t2": 800, "t3": 4000 }
+}

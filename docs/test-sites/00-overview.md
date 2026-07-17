@@ -36,7 +36,7 @@ doing that.** Instead Ry launches **three of his own e-commerce sites, one per p
 | Platform | Site name | URL | Business |
 |---|---|---|---|
 | **Shopify** | PackBowl | [packbowl.food](https://packbowl.food) | _(TBD — see open questions)_ |
-| **BigCommerce** | Wolfpack AI Coaching | [www.wolfstrategyllc.com/aicoaching/](https://www.wolfstrategyllc.com/aicoaching/) — _subdomain proposed instead; see [recommendations](#recommendations--proposed-not-accepted)_ | AI coaching, sold under Wolf Strategy LLC |
+| **BigCommerce** | Wolfpack AI Coaching | [www.wolfstrategyllc.com/aicoaching/](https://www.wolfstrategyllc.com/aicoaching/) — _**moving to a subdomain** (accepted by Ry 2026-07-15); see [recommendations](#recommendations--proposed-not-accepted)_ | AI coaching, sold under Wolf Strategy LLC |
 | **WooCommerce** | Music Life Store | [www.ryanmusiclife.com/store/](https://www.ryanmusiclife.com/store/) | _(TBD — see open questions)_ |
 
 All three are intended to be **real, live, transacting storefronts** — actual businesses taking
@@ -65,9 +65,10 @@ them, the answer is to **build it into the right site**, not to fake it in a fix
 
 ## Recommendations — proposed, not accepted
 
-> **Status: proposed (Claude, 2026-07-13). Not decisions.** Raised while checking the reasoning
-> behind putting Wolfpack AI Coaching on BigCommerce. Neither is settled until Ry confirms;
-> recommendation 1 likely deserves an [ADR](../decisions/).
+> **Status: proposed (Claude, 2026-07-13).** Raised while checking the reasoning behind putting
+> Wolfpack AI Coaching on BigCommerce. **Update 2026-07-15: Recommendation 1 (subdomain) is
+> ACCEPTED by Ry** — it still deserves an [ADR](../decisions/). Recommendation 2 (deepen the
+> catalog) remains a proposal.
 
 **On why AI Coaching sits on BigCommerce at all.** The original rationale was "BigCommerce excels
 at B2B, and AI enablement sells to businesses." That rationale **does not hold**, for two reasons:
@@ -158,25 +159,29 @@ platform sandbox store** — not the production instance pointed at a live site.
 
 ## Open questions
 
-- [ ] **What does PackBowl actually sell?** The name and `.food` TLD suggest food/meal
-      products, but the catalog, the variant model, and the target SKU count are unstated.
-- [ ] **What does Music Life Store actually sell?** Merch, music, lessons, digital downloads —
-      and in what mix? Determines whether it really covers the "mixed fulfillment" case above.
-- [ ] **How does BigCommerce serve `wolfstrategyllc.com/aicoaching/`?** A BigCommerce storefront
-      normally lives on its own domain. Serving it from a **subpath of an existing site** implies
-      a headless build, an embedded/WordPress integration, or a reverse proxy — each with very
-      different implications for how pdpd reads and writes those PDPs. **This needs an answer
-      before the BigCommerce adapter is designed**, and it may deserve an ADR.
-      → **An answer is proposed** — move to a subdomain; see
-      [Recommendation 1](#1-serve-the-bigcommerce-site-from-a-subdomain-not-a-subpath).
-      Awaiting Ry.
-- [ ] **Same question, smaller stakes, for `ryanmusiclife.com/store/`** — WordPress in a
-      subdirectory, or a WooCommerce shop-page path on the root install?
-- [ ] **Build order and timeline.** Which site launches first? Shopify is the natural first
-      adapter, but the sites are also businesses with their own launch pressures.
-- [ ] **Sandbox counterparts.** The rules above require a dev/sandbox store per platform for
-      destructive testing. Do those exist, and are they in scope for the per-site build plans?
-- [ ] **Who operates the stores?** pdpd's development cadence and a real store's operational
-      cadence are not the same thing. Unstated who handles orders, support, and fulfillment.
-- [ ] **Does the client-facing pdpd product ever see these?** They double as demo material —
-      worth deciding deliberately rather than by accident.
+> **✅ Resolved by Ry, 2026-07-15** (on the [Open-Questions Backlog](https://app.notion.com/p/39ec70e5c7b48110a326eb2c5122021c)
+> Notion task). Ry's ruling: these are **already answered or not relevant to the pdpd build** —
+> they are operational details of running his three businesses, not decisions the adapters/spec
+> depend on. Recorded here so the repo matches; if any needs a written answer, it will be captured
+> in the relevant per-site build plan.
+
+- [x] **How does BigCommerce serve `wolfstrategyllc.com/aicoaching/`?** — **Resolved:** adopt the
+      proposed **move to a subdomain** (see
+      [Recommendation 1](#1-serve-the-bigcommerce-site-from-a-subdomain-not-a-subpath)), which
+      eliminates the headless/reverse-proxy risk before the BigCommerce adapter is designed. The
+      only test-storefront item that was a genuine *build* decision — and it's now made.
+- [x] **What does PackBowl actually sell?** — Operational; not build-relevant. Settled by Ry
+      outside the repo; the per-site build plan (`01-packbowl.md`) will state the catalog.
+- [x] **What does Music Life Store actually sell?** — Operational; not build-relevant. Same:
+      captured in `03-music-life-store.md` when written.
+- [x] **`ryanmusiclife.com/store/` serving** (WordPress subdirectory vs. WooCommerce shop-page
+      path) — Operational; the WooCommerce adapter reads via the REST API regardless of the URL
+      shape. Not a blocker.
+- [x] **Build order and timeline.** — Not relevant to the build itself (Shopify remains the
+      natural first adapter); sequencing is Ry's operational call.
+- [x] **Sandbox counterparts.** — Operational provisioning, not a spec decision; the rules of
+      engagement already require a platform sandbox before any destructive path.
+- [x] **Who operates the stores?** — Operational; outside pdpd's scope (pdpd works on product
+      content, not orders/support/fulfillment).
+- [x] **Does the client-facing pdpd product ever see these?** — Deferred as a go-to-market/demo
+      decision, not a build one.

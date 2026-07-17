@@ -1,0 +1,6 @@
+{
+  "_note": "STRESS (PLAN §3.8) — escalation_rate = 1.0. The heuristics-first judge fails and every skipped page takes a model call. Q37's exposure fully restored: cost_per_skipped_pdp = judge_tier1_cost + 1.0 * judge_model_cost.",
+  "escalation_rate": 1.0,
+  "judge_model_cost": 0.006,
+  "skip_rate": 0.40
+}

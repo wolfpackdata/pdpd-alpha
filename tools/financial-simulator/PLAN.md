@@ -4,7 +4,7 @@
 |---|---|
 | **What** | An internal, admin-only tool for experimenting with pdpd's pricing model and seeing the P&L fall out of it |
 | **Who uses it** | Ry. Nobody else. Ever. |
-| **Status** | **plan — approved shape, not yet built** |
+| **Status** | **built 2026-07-17** — see [`README.md`](README.md). `node engine.test.js` 31/31, `node run-scenarios.js` clean across 13 scenarios. First-run findings folded into [pricing doc §10](../../docs/planning/05-pricing-and-packaging.md). |
 | **Decided** | 2026-07-13 (form factor, growth driver, funnel dynamics, P&L lines) |
 | **Blocks** | [`docs/planning/05-pricing-and-packaging.md`](../../docs/planning/05-pricing-and-packaging.md) — the subscription prices are still open ([summary 01 §10.8](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#108-still-open)), and this tool is how they get set |
 | **Sources** | [summary 01 §10](../../docs/pre-planning/summaries/01-vision-and-core-concept.md#10-business-model) — the tier structure, the meter, the trial, the downgrade rules |

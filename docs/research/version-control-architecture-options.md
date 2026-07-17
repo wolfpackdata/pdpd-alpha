@@ -4,8 +4,20 @@
 |---|---|
 | **Question** | [Q5 / Q20](../pre-planning/summaries/01-vision-and-core-concept.md#version-control--ab) — *"I want to set up a github-like version control on every piece of PDP that the customer uses the tool to edit… if I can use [Git] to do the version tracking per account, that would be great because I know GitHub and love it. But if there's some other version control front end that's better, I will adopt that instead."* `[12:37]` `[24:30]` |
 | **Asked by** | Ry, editing round 1 — *"Is a repo per store a crazy idea? I don't have the experience to answer this."* |
-| **Status** | **Recommendation — awaiting Ry's call.** Becomes an ADR once chosen. |
+| **Status** | **RATIFIED by Ry, 2026-07-15** — *"a GitHub-like approach using Postgres, and not repo-per-store."* Graduated → [ADR 0002](../decisions/0002-version-control-storage.md). |
 | **Written** | 2026-07-13 |
+
+> **✅ Decision (Ry, 2026-07-15).** On the [Open-Questions Backlog](https://app.notion.com/p/39ec70e5c7b48110a326eb2c5122021c)
+> task, Ry ruled **exactly this doc's recommendation**: *"use a GitHub-like approach using Postgres
+> and not use repo-per-store."* So the storage engine is a **database (Postgres), append-only and
+> content-addressed, with Git's *semantics* in the product** (history, diff, revert, tag) — **not a
+> literal Git repo per store.** The optional one-way Git mirror (below) stays a *later feature*, not
+> a foundation. This now needs an **ADR** to record it, and it is **blocking for the data model**
+> ([summary 01, Q20/R7](../pre-planning/summaries/01-vision-and-core-concept.md#round-7--2026-07-15--the-editing-loop-the-free-tier-hand-off-explicit-field-mapping-version-control-and-the-retention-answer)).
+> The four "decide now" structural items in [§What to decide now](#what-to-decide-now-and-what-can-wait)
+> are part of that ADR. Related R7 rulings: **history is per-PDP**, **bulk runs revert in full at no
+> credit cost**, and **NL iterations are discarded** (only the pristine original + published
+> versions are kept).
 
 ## The short answer
 

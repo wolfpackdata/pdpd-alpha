@@ -5,12 +5,15 @@
 | **Source transcripts** | [`../transcripts/01-vision-and-core-concept.md`](../transcripts/01-vision-and-core-concept.md) |
 | **Recorded** | 2026-07-13 |
 | **Summarized** | 2026-07-13 |
-| **Status** | draft → **under review** → settled |
+| **Status** | draft → under review → **settled** (2026-07-16) |
 | **Editing rounds** | **Round 1 — 2026-07-13** (7 rulings) · **Round 2 — 2026-07-13** (the business model, end to end) · **Round 3 — 2026-07-13** (media safety, draft versions, store-email auth, spend controls) · **Round 4 — 2026-07-14** (the ICP, the editable field list, scale, volume rebates, the judge's economics) · **Round 5 — 2026-07-14** (page-builder detection, the ROI case, spot-check honesty, credits never expire) · **Round 6 — 2026-07-14** (the burst vs. the annuity, natural-break rollout; see [§13](#13-open-questions--contradictions)) |
 
-> **Not settled.** Nothing in [`planning/`](../../planning/), [`spec/`](../../spec/), or
-> [`design/`](../../design/) may be written from this document until its status reads
-> `settled`. [§13](#13-open-questions--contradictions) is the agenda for getting it there.
+> ✅ **Settled (2026-07-16).** Every [§13](#13-open-questions--contradictions) question is ruled
+> or explicitly deferred (rounds 1–8), and Ry ruled the flip on the
+> [Build1 imminent questions before spec docs](https://app.notion.com/p/3a0c70e5c7b4817799cae9badb5ac12e)
+> Notion task (A1, 2026-07-16). [`planning/`](../../planning/), [`spec/`](../../spec/), and
+> [`design/`](../../design/) **may now be written from this document.** Re-open by adding a dated
+> round below if new transcript material lands.
 >
 > **Round 1 rulings are folded in below** and marked **[RULED — R1]**. Six of the seven
 > blocking questions were answered; the seventh (Q17, the preservation judge) was handed back
@@ -194,6 +197,16 @@ site's CSS. Three routes, all named: **[DECIDED]** that all three exist. `[02:10
 > connection proves *you may look at this store*, and the second, explicit write authorization
 > proves *you may change it* — and both must come from the store's own account.
 
+> **[RULED — R7] CSS is always obtainable, and exactly one CSS is *loaded* per editing session.**
+> Because the connection is authenticated *as* the store (path **C**), pdpd can always read the
+> theme CSS; **direct upload (path B) is the fallback**, and no crawl of the live site is needed
+> for styling. For a single PDP session, **one CSS is loaded**. The complication is bulk: a catalog
+> routinely runs **multiple CSS templates**, so pdpd must **detect the template variants across the
+> catalog**, know **which CSS elements are relevant to the PDP**, and on a bulk action **verify each
+> target's CSS is consistent with the loaded CSS — bucketing the mismatches** rather than applying
+> one template's styling to a page built on another. `[Q7, Q9 — resolved R7]`
+> → [§4.10](#410-bulk-actions--gated-on-published-evidence)
+
 ### 4.2 Site-map / catalog learning
 
 A second agent (*"another agent. Or skill set"*) reads the site's **sitemap** to learn how to
@@ -201,6 +214,17 @@ navigate it — chiefly to learn *"where PDP files live in what subfolder of the
 that's where the work is going to occur."* **[EXPLORING]** — the intent is clear, the mechanism
 is not (a platform-API connection already knows where products are; see
 [Q8](#site--style-ingestion)). `[03:43]`
+
+> **[RULED — R7] The sitemap agent is retired; a *catalog-dimensions agent* takes its place.** The
+> plan evolved: with a platform-API connection, pdpd already knows where products live, so the
+> sitemap agent has no job. What the catalog actually needs read is its **dimensions**, and the
+> catalog-dimensions agent enumerates: the **template / CSS variants** (Q9); the **taxonomy** —
+> **tags, collections, product types**, and **brand / vendor**; and then, **while it learns the
+> user's store, it *guesses possible bulk-action buckets*** based on **URL, tags, and brand.**
+> `[Q8 — resolved R7]` So it is not just a reader — it is the agent that **proposes the buckets a
+> bulk run offers**, which the user then only **orders** (the user picks the run order, never the
+> bucket definitions — [§4.10](#410-bulk-actions--gated-on-published-evidence), R6). Its output is
+> the raw material for both CSS-consistency bucketing (Q9) and the staged-rollout tranches.
 
 ### 4.3 Single-PDP editing in the sandbox — **the core loop**
 
@@ -222,6 +246,18 @@ The kinds of improvement the loop is for, in Ry's words: break a wall of text in
 tables; add product images where there's only one; build an explanatory graphic showing where
 the product fits in a workflow; add tabs for things like specifications. `[04:45]`
 
+> **[RULED — R7] Iterating *overwrites*; forking is a deliberate "save as draft"; the before/after
+> defaults to a carousel.** Each NL turn **overwrites the current option, with an easy undo** — the
+> default is not a proliferation of options. To keep a promising direction, the user **explicitly
+> saves it as a draft**, which forks it. `[Q10 — resolved R7]` The before/after view **defaults to a
+> carousel, with side-by-side as an option.** `[Q23 — resolved R7]`
+>
+> **Draft economics.** A user may hold **up to 10 option drafts**; asking for an 11th prompts them to
+> **discard one — the oldest is the one-click default** — and a discarded draft is not recoverable
+> except (maybe) through undo. **A saved draft lives 30 days; an abandoned (unsaved) option lives 3
+> days.** `[Q11 — resolved R7]` These lifetimes also govern how long the draft's media is kept
+> ([§4.4](#44-asset-upload--placement)).
+
 ### 4.4 Asset upload & placement
 
 *"Anything at all can be uploaded"* — another product view, a close-up, an infographic. Assets
@@ -233,6 +269,17 @@ store it for later?"* The user answers in natural language — *"put it in the m
 
 Note the implication: there is a **persistent asset library** per account, not just per edit.
 **[LEANING]** — implied by *"store it for later,"* never stated outright. → [Q12](#the-editing-loop)
+
+> **[RULED — R7] The asset library is store-specific and split by provenance; no video uploads.**
+> `[Q12 — resolved R7]`
+> - **Draft media** — assets used to build option drafts — is **kept as long as the draft is** (the
+>   Q11 lifetimes: 30 days saved, 3 days abandoned). Media from an abandoned session is **dropped.**
+> - **Published media** — anything pdpd actually put on the store — lives in a **"Published Assets
+>   Library" that is store-specific, not account-wide, and contains *only* pdpd-published assets.**
+>   (It never includes the merchant's own pre-existing media, per the additive-only rule in §4.4a.)
+> - **Media type:** pdpd **does not accept video-file uploads**, but **does accept YouTube links** —
+>   usable in the image carousel and/or the description body — and **YouTube video is encouraged**,
+>   since it lifts conversion (this is part of the retention story, [§10.10](#1010-the-burst-and-the-annuity--how-a-big-catalog-actually-pays)).
 
 ### 4.4a Media safety — the fourth hard constraint
 
@@ -366,6 +413,19 @@ this agent. → [Q17](#publishing--safety)
 > ([Q17](#publishing--safety) → [`research/`](../../research/)); **R4 fixes the judge's *economics
 > and shape*, not its contents.**
 
+> **[RULED — R7] The judge compares text, hyperlinks, and media links — not rendered pixels — so it
+> needs no canary, and pdpd creates no page to run it.** `[Q17, Canary — resolved R7]` The
+> [preservation-judge technique research](../../research/preservation-judge-technique.md) raised
+> whether a **hidden "canary" product** was needed to render a candidate before publishing. Ry ruled
+> it out: the judge's remit is **inconsistency in text, hyperlinks, and media links, not a
+> pixel-perfect rendered comparison**, so no rendered canary is required — and the **never-create-a-page
+> constraint holds absolutely.** Instead, **onboarding *recommends*** (through a per-platform help
+> doc) that a merchant whose PDP carries **invisible custom code — pixels, trackers, app blocks —
+> manually duplicate that product as a hidden test page** and try pdpd on it first, while assuring
+> them pdpd's **layered AI checks are built not to break those invisible things.** The duplication is
+> the *merchant's* optional-but-recommended act; pdpd never performs it. **The judge runs on the free
+> tier** (already ruled in R2, above).
+
 ### 4.6 Publishing — the hard constraints
 
 Stated with more force than anything else in the recording. **[DECIDED]**, all of it.
@@ -377,6 +437,17 @@ Stated with more force than anything else in the recording. **[DECIDED]**, all o
 - **Write to individual fields only.** The push is *"API calls to individual properties or
   variables on the platform"* — in Shopify, the description field or a **metafield the user
   points us at** — *"and not touch anything else."* `[10:01]`
+
+  > **[RULED — R7] The user maps every write target explicitly; pdpd never assumes a default field.**
+  > `[Q15 — resolved R7; Q14 — research now]` There is a **field-mapping interface** where the user
+  > binds each pdpd field to a store field — e.g. pdpd `description` → Shopify
+  > `metafield product:pdp_description`, pdpd `SEO description` → Shopify `seo_description`. **pdpd
+  > detects and offers the store's fields, but reads/writes only the ones the user designates, and
+  > never guesses a default.** This is the same no-defaults principle that governs metafield *reading*
+  > (summary 02, R7 refinement) and it makes [Q14](#publishing--safety) — "what is Woo/BigCommerce's
+  > equivalent of the Shopify description field?" — mostly moot: the user points at the field, and the
+  > platform-capability detail is in the [field-access research](../../research/external-source-group-rules-and-field-access.md).
+  > The write-target capability research is to be done **now** (Ry), not deferred to the storefront build.
 - **Read the whole page before and after the push.** The merchant grants this in the terms of
   use at the moment they ask to publish. Purpose: hold a **source of truth** before any change,
   because the PDP may carry custom code wired into third-party apps and advertising, and
@@ -500,6 +571,25 @@ WooCommerce would be different, but it's probably very similar."* `[10:01]` → 
 >   and fuzzy, and the threshold needs tuning against real stores → a first-class job for the
 >   [test storefronts](../../test-sites/00-overview.md).
 
+> **[RULED — R7] In the free tier this verification is *user-triggered*, not a background poll.**
+> `[Q31 refined; Q35, Q36 — resolved R7]` The earlier plan had pdpd **poll the public page** after a
+> free user copied, watching for the paste to land ([Q36](#the-free-read-only-tier--closed-in-r2)).
+> That is dropped. Instead, on copy pdpd **greys out the copied option's preview pane** with the
+> message *"Description copied to clipboard, ready to paste into your admin. Upgrade to a paid
+> subscription to enable publishing from pdpd,"* and two buttons:
+>
+> | Button | What it does |
+> |---|---|
+> | **"Keep working on this option"** | Un-greys and returns to the editing loop. |
+> | **"I pasted and launched, now check"** | Runs the containment check against the public page — the *only* way a free user's version reaches version history and ROI metrics. |
+>
+> A free user is told **why** to run the check (it's what loads their history and metrics), and an
+> option that is **never checked, or whose check fails** ([Q35](#the-free-read-only-tier--closed-in-r2)'s
+> mismatch case), **simply stays a draft** under the Q11 draft rules — **no tracking, no ROI, no
+> guessing.** The mismatch behavior beyond that is **deferred to testing** — *"impossible to guess"*
+> up front. This removes an unbounded background-polling cost and puts the confirmation where the
+> value is: the user who wants their metrics is the user who clicks the button.
+
 ### 4.7 Version control
 
 *"GitHub-like version control on every piece of PDP that the customer uses the tool to edit."*
@@ -524,6 +614,21 @@ WooCommerce would be different, but it's probably very similar."* `[10:01]` → 
   tracking per account… that would be great because I know GitHub and love it. Uhm, but if
   there's some other version control front end that's better, I will adopt that instead."*
   **[LEANING]** `[24:30]` (transcript reads "GIMP" — see [§16](#16-transcription-notes))
+
+> **[RULED — R7] GitHub-like semantics over Postgres — not a literal repo per store; per-PDP
+> history; NL iterations discarded; bulk fully revertable for free.** `[Q19, Q20, Q22 — resolved R7]`
+> - **Storage (Q20):** the *"other version control front end that's better"* is the one the
+>   [options doc](../../research/version-control-architecture-options.md) recommends — **GitHub-like
+>   semantics (history, diff, revert, tag) implemented on Postgres**, **not** a Git repo per store.
+>   This is the one call here expensive to reverse, so it **graduates to an ADR.**
+> - **Granularity (Q22):** history is **per-PDP.** A **bulk run must be revertable in full**, and a
+>   **revert costs no credits** — reverting is a safety act, never a billable one.
+> - **What's kept (Q19):** **only the pristine original PDP and the published changes.** NL
+>   iterations are **discarded** — the draft mechanism ([§4.3](#43-single-pdp-editing-in-the-sandbox--the-core-loop))
+>   is how a user deliberately keeps an unpublished direction; everything else is ephemeral.
+> - **Revert mechanics (Q18):** a revert **re-pushes the chosen stored prior version**; pdpd
+>   **reads the public page first to capture the diff**, but does **not** need to analyze that diff
+>   before the user re-pushes.
 
 ### 4.8 A/B testing — versions yes, test engine probably no
 
@@ -765,7 +870,7 @@ scope from the beginning because it sets this apart from other tools out there."
 > |---|---|---|
 > | **KPIs** | Revenue, unit sales, traffic | + **conversion** (where the platform provides it), + the remaining top-5 platform KPIs |
 > | **Windows** | Trailing **30** only | + trailing **90** and **365** |
-> | **SKU coverage** | SKUs **sold in the last 30 days**, plus **every SKU the user has edited** | **Full-catalog tracking** |
+> | **SKU coverage** | SKUs **sold in the last 30 days**, plus **every SKU published through pdpd** | ~~Full-catalog tracking~~ SKUs **sold in the last 2 years**, plus **every SKU published through pdpd** **[AMENDED — R8]** |
 > | **% change vs. pre-edit baseline** | **Yes** — on edited SKUs. This is the point. | Yes, everywhere |
 >
 > The free tier is not a teaser that withholds the punchline: the **pre-edit baseline vs. now
@@ -779,6 +884,30 @@ scope from the beginning because it sets this apart from other tools out there."
 >
 > **Unchanged by tiering:** baselines must start collecting **at first edit**, on every tier,
 > or they are gone forever. A free user's baseline is exactly as irreplaceable as a paid one.
+
+> **[RULED — R8] "Full catalog" has a floor: a sale in the trailing two years.** The tracked-SKU
+> population is now explicit on both tiers:
+>
+> - **Free:** every SKU with **at least one sale in the trailing 30 days**.
+> - **Paid (all tiers):** every SKU with **at least one sale in the trailing 2 years**. A SKU
+>   with no sale in two years is **not brought into metrics tracking at all** — the paid tier
+>   tracks the *living* catalog, not the graveyard.
+> - **The exception, on every tier: any SKU published through pdpd is always tracked**, sold or
+>   not. Editing a never-sold SKU will be *common* — Ry expects a user to pick one obscure SKU as
+>   their **standing test SKU** and iterate on it over and over rather than risk a top seller.
+>   Those pages are exactly the ones whose metrics and pre-edit baselines must exist.
+>
+> This amends R2's "full-catalog tracking" above. It also sharpens the free-tier clause from
+> "every SKU the user has *edited*" to "every SKU **published through pdpd**" — consistent with
+> Q36 (R7): on free, a copied option that never passes the *"I pasted and launched, now check"*
+> verification stays a draft and **earns no tracking or ROI**, so publish-verification is already
+> the free tier's tracking gate.
+
+> **[RULED — R7] Metrics/ROI is an admin surface by default.** `[Q25 — resolved R7]` The metrics and
+> ROI reporting is **on for admins and off by default for regular (front-line) users**; an **admin
+> can enable it per-user.** So the information architecture has two audiences: the manager/founder
+> who sees the money by default, and the editor who sees it only when an admin turns it on for them.
+> This keeps ROI a deliberate, permissioned view rather than something every seat sees automatically.
 
 ### 4.12 SEO description generation
 
@@ -1110,7 +1239,7 @@ never had to trust us with write access.
 | **Hand-off** | **Clipboard, one page at a time.** No bulk. No CSV. No file export. |
 | **Preservation judge** | **Yes** — every edit, every tier |
 | **Version history** | **Yes**, verified by re-reading the public page |
-| **Metrics** | Revenue / units / traffic · trailing 30 · recently-sold + edited SKUs · **% change vs. pre-edit baseline** |
+| **Metrics** | Revenue / units / traffic · trailing 30 · SKUs sold in the last 30 days + every pdpd-published SKU `[R8]` · **% change vs. pre-edit baseline** |
 
 Free is **five seats, not one** — deliberately mirroring tier 1's seat count, so that the free and
 paid products differ by **exactly one thing: the ability to touch your store.** That is the
@@ -1388,8 +1517,9 @@ So when a queued run would breach a daily or monthly cap, pdpd computes the **de
   ([§10.3](#103-paid--three-tiers-month-to-month)). The real numbers are the pricing doc's.
 - **The exact paid KPI list** — a **post-build-1 question**, by Ry's explicit call: *"I won't know
   until I experiment."* The *shape* is fixed (see [§4.11](#411-metrics--roi--in-scope-from-day-one)):
-  three KPIs free, conversion + the full top-5 paid, plus the longer windows and full-catalog
-  tracking. The metrics **event model must not make that list expensive to change.**
+  three KPIs free, conversion + the full top-5 paid, plus the longer windows and catalog-wide
+  tracking (bounded by R8's two-year sale window). The metrics **event model must not make that
+  list expensive to change.**
 - ~~**A floor for the skipped-page exposure.**~~ **[RULED — R4]** There isn't one. We absorb it,
   and the answer is an efficient judge — see [§10.4](#104-the-meter--one-pdp-successfully-published).
 - **The rebate rates**, and whether the **75% tier** survives contact with our own cost per page —
@@ -1524,6 +1654,18 @@ revisions — call it 20,000 pages — which is **$100 of meter against a $3,000
 > That is not a reason to fear the burst. **The burst is the best acquisition event this product
 > has** — nothing else gets a merchant to feel a million pages get better in a week. It is a reason to
 > make sure something is waiting on the other side of it.
+>
+> **[RULED — R7] What is waiting on the other side of the burst: the scheduled external-source
+> auto-update, and never-ending human-operated media enrichment.** `[Q47 — resolved R7]` The
+> annuity is not a vaguer version of the burst — it is **two concrete, recurring jobs.** First, the
+> **scheduled external-source watch** (summary 02's flagship: sources re-checked on a cadence,
+> part-number supersessions and spec changes detected and re-published) is **inherently recurring
+> work** — a catalog that stays correct because pdpd keeps re-checking its sources is a subscription
+> a merchant keeps paying for. Second, pdpd **encourages ongoing media enrichment** — adding and
+> updating photos and video (incl. YouTube, [§4.4](#44-asset-upload--placement)) — which **raises
+> conversion and never finishes**, and is **human-operated** by design, so it is a reason to stay in
+> the tool month after month. The burst cleans the catalog once; **these keep it alive**, which is
+> exactly the churn answer Q47 asked for.
 
 **And the hats are real. [R6]** *"Obviously they'll get some free pdpd.ai hats for all that spend!"*
 A spend-triggered swag gesture is a genuinely good instinct at exactly this moment — the moment a
@@ -1605,7 +1747,7 @@ the rest can be answered as we go.
 | **new** | **Downgrade keeps everything** — versions, originals, paper trails, metrics. They lose the abilities, not the record. |
 | **Q4** | **No anonymous mode. A verified store connection is mandatory on every tier** — *"I don't see how we could prevent or high-friction site plagiarism without requiring a login to the store."* **Overrides the transcript at `[15:03]`.** |
 | **Q31** | **Free-tier history is verified, not claimed** — pdpd **re-reads the public product page** and confirms its own text landed. |
-| **Q32** | **Metrics are free, deliberately partial** — revenue/units/traffic, trailing 30, recently-sold + edited SKUs, **with the % change vs. pre-edit baseline**. Paid adds trailing **90/365**, **conversion**, and **full-catalog** tracking. |
+| **Q32** | **Metrics are free, deliberately partial** — revenue/units/traffic, trailing 30, recently-sold + edited SKUs, **with the % change vs. pre-edit baseline**. Paid adds trailing **90/365**, **conversion**, and ~~full-catalog~~ tracking. **[AMENDED — R8: paid tracks SKUs sold in the trailing 2 years, plus every pdpd-published SKU on any tier — a SKU with no sale in two years and no pdpd publish is not tracked.]** |
 | **Q33** | **The clipboard carries what the connected platform's editor accepts**, detected automatically, with matching paste instructions. **And free gets no bulk hand-off of any kind** — no CSV, no file export. |
 | **Q34** | **The preservation judge runs on every tier, free included.** A free user breaks their store just as thoroughly, and blames us just as publicly. |
 | **deferred** | **The exact paid KPI list** is a **post-build-1** question — *"I won't know until I experiment."* Shape fixed, list open. |
@@ -1666,6 +1808,56 @@ the rest can be answered as we go.
 | **Q43 (extended)** | **Staged-rollout tranches follow the catalog's natural breaks** — tags, collections, URL structure, product type, metafields, **template**. **pdpd defines the buckets; the user only chooses the order they run in** — *"not how a bucket is defined, because that will get messy."* A user-defined bucket is an arbitrary query, and overlapping or empty buckets would make the safety guarantees undefinable. Default order is **rising uncertainty** (the exemplar's own bucket first, the heterogeneous remainder last). **A bucket is also the stratification key for the confidence sample, and it *is* a selection rule** — the same object the bulk draft already stores. **→ v2: user-definable buckets.** → [§4.10](#410-bulk-actions--gated-on-published-evidence) |
 | **new** | **Hats.** *"Obviously they'll get some free pdpd.ai hats for all that spend!"* A spend-triggered swag gesture, landing at the exact moment a merchant has written their biggest cheque and is waiting to see if anyone noticed. Go-to-market, not product. |
 
+### Round 7 — 2026-07-15 — the editing loop, the free-tier hand-off, explicit field-mapping, version control, and the retention answer
+
+Ry's inline answers on the [Open-Questions Backlog](https://app.notion.com/p/39ec70e5c7b48110a326eb2c5122021c) Notion task cleared the whole remaining agenda below.
+
+| Q | Ruling |
+|---|---|
+| **Q7** | **CSS is always obtainable, because the connection is authenticated *as* the store.** A site-authorized account can always read the theme CSS; the **fallback is a direct upload.** No crawl is needed for CSS. → [§4.1](#41-site--style-ingestion--three-paths) |
+| **Q8** | **The sitemap agent is retired; a *catalog-dimensions agent* replaces it.** It enumerates the CSS-template variants (Q9) and the taxonomy (**tags, collections, product types, brand/vendor**), and **guesses possible bulk-action buckets** from **URL, tags, and brand** while learning the store — i.e. it *proposes* the buckets a bulk run offers, which the user then only orders. → [§4.2](#42-site-map--catalog-learning) |
+| **Q9** | **One CSS is LOADED per PDP-editing session.** Bulk actions must **verify the target's CSS is consistent with the loaded CSS and bucket the mismatches**; pdpd must **detect multiple CSS templates across a catalog** and which CSS elements are relevant to the PDP. → [§4.1](#41-site--style-ingestion--three-paths), [§4.10](#410-bulk-actions--gated-on-published-evidence) |
+| **Q10** | **Iterate = overwrite, with an easy undo.** Forking is an explicit user act: **"save this version as a draft."** → [§4.3](#43-single-pdp-editing-in-the-sandbox--the-core-loop) |
+| **Q11** | **Up to 10 option drafts.** An 11th prompts the user to discard one (**oldest is the one-click default**); a discarded draft is unrecoverable except (maybe) through undo. **Draft lifetime 30 days; abandoned (unsaved) options 3 days.** → [§4.3](#43-single-pdp-editing-in-the-sandbox--the-core-loop) |
+| **Q12** | **Draft media persists as long as its draft (Q11 lifetimes).** Media pdpd **published** to the store lives in a **"Published Assets Library" — store-specific, not account-wide, holding only pdpd-published assets.** Abandoned-session media is dropped. **No video-file uploads; YouTube links are accepted (carousel and/or body) and encouraged.** → [§4.4](#44-asset-upload--placement) |
+| **Q35** | **Deferred to testing** — the export-mismatch behavior is *"impossible to guess"* up front, and Q36 replaces the whole free-tier mechanic anyway. |
+| **Q36** | **The free tier no longer polls.** On copy, pdpd **greys out the copied option's preview pane** with *"Description copied to clipboard, ready to paste into your admin. Upgrade to a paid subscription to enable publishing from pdpd,"* plus buttons **"Keep working on this option"** and **"I pasted and launched, now check."** The check is what loads version history + ROI metrics; an **un-checked or failed** option **stays a draft** under Q11 logic and **earns no tracking or ROI.** → [§4.9](#49-preview--sandbox-site-publishing), [§10.2](#102-free--forever) |
+| **Q14** | **Research the Woo/BigCommerce write-target now** (not at the storefront build). Largely dissolved by Q15 — the user maps the field explicitly, so this is a capability question the [Q3 research doc](../../research/external-source-group-rules-and-field-access.md) already answers. |
+| **Q15** | **Never assume a default field.** The user maps each pdpd field to a store field in a **mapping interface** — e.g. pdpd `description` → Shopify `metafield product:pdp_description`, pdpd `SEO description` → Shopify `seo_description`. **No defaults, ever.** → [§4.6](#46-publishing--the-hard-constraints) |
+| **Q17 / Canary** | **No canary, no page creation — period.** The judge checks **text, hyperlinks, and media links for inconsistency, not pixel-perfect rendering**, so it needs no rendered canary product. During onboarding pdpd **recommends** (via per-platform help docs) that a user with invisible custom code (e.g. pixels) **duplicate a PDP as a hidden test product** to try pdpd on first — while assuring them pdpd's layered AI checks won't break those invisible things. **The judge runs on the free tier** (already R2). → [§4.5](#45-the-preservation-judge-pre-publish-integrity-check) |
+| **Q18** | **Revert re-pushes the chosen stored prior version.** Before the re-push pdpd **reads the public page to capture the diff**, but **does not need to analyze that diff before** the user re-pushes. → [§4.7](#47-version-control) |
+| **Q19** | **Discard NL iterations.** Keep only the **pristine original PDP** and **published changes.** → [§4.7](#47-version-control) |
+| **Q20** | **GitHub-like semantics over Postgres — *not* a repo per store.** Ratifies the [options doc](../../research/version-control-architecture-options.md)'s recommendation. → **ADR.** |
+| **Q22** | **Per-PDP history.** **Bulk runs must be revertable in full**, and **a revert costs no credits.** → [§4.7](#47-version-control) |
+| **Q23** | **Carousel is the default** before/after view; side-by-side is an option. → [§4.3](#43-single-pdp-editing-in-the-sandbox--the-core-loop) |
+| **Q24** | **Deferred** — reference apps to be discussed in an upcoming transcript, with screenshots. |
+| **Q25** | **Metrics/ROI: on for admins, off by default for regular users; an admin can enable it per-user.** → [§4.11](#411-metrics--roi--in-scope-from-day-one) |
+| **Q29** | **Deprioritized** — *"not important now."* |
+| **Q30** | **Cloud: Azure — DECIDED.** Ry confirmed **Azure** (AWS ruled out; Google carried red tape). Claude runs on **Azure AI Foundry**, with the **Anthropic API from Azure-hosted compute** as the fallback where a model version lags Foundry. → ADR + technical-architecture spec. |
+| **Q46** | **Deferred** — measure the 3× multiplier once a working prototype exists. |
+| **Q47** | **The retention answer.** The **scheduled external-source auto-update feature is the annuity**, plus pdpd **encouraging never-ending, human-operated media enrichment** — more and updated photos/videos, which raise conversion and never finish. → [§10.10](#1010-the-burst-and-the-annuity--how-a-big-catalog-actually-pays) |
+
+> **R7 (2026-07-15) resolved or deferred every remaining open question in the sub-sections below.**
+> Those bullets predate R7 and are kept for the audit trail; where one still reads as "open," its
+> ruling is in the Round 7 table above. Resolved or deferred in R7: **Q7, Q8, Q9, Q10, Q11, Q12,
+> Q14, Q15, Q17, Q18, Q19, Q20, Q22, Q23, Q24, Q25, Q29, Q30, Q35, Q36, Q46, Q47.** Two small
+> follow-ups R7 opened are now **also answered (Ry, 2026-07-15):**
+>
+> - **Q8-a — the catalog-dimensions agent's scope: resolved.** It enumerates the CSS-template
+>   variants (Q9) and the taxonomy (**tags, collections, product types, brand/vendor**), and
+>   **guesses possible bulk-action buckets** from **URL, tags, and brand** while learning the store
+>   — it *proposes* the bulk buckets the user then orders. → [§4.2](#42-site-map--catalog-learning)
+> - **Q30 — cloud: DECIDED — Azure.** Claude runs on **Azure AI Foundry** (and, where a model
+>   version lags there, via the **Anthropic API** from Azure-hosted compute). Ry confirmed Azure;
+>   AWS is out and Google carried red tape. This graduates into an ADR alongside the
+>   technical-architecture spec. → [`spec/02-technical-architecture.md`](../../spec/02-technical-architecture.md)
+
+### Round 8 — 2026-07-16 — the tracked-SKU population
+
+| Q | Ruling |
+|---|---|
+| **new** | **Which SKUs metrics tracking ingests, exactly — R2's "full catalog" gets a floor.** Free: every SKU with **≥1 sale in the trailing 30 days**. Paid (all tiers): every SKU with **≥1 sale in the trailing 2 years** — a SKU with no sale in two years is **not brought in at all**. **Exception, every tier: any SKU published through pdpd is always tracked**, sold or not — Ry expects a user to iterate on one never-sold **standing test SKU** repeatedly rather than risk a top seller, and those pages are exactly the ones whose baselines must exist. Sharpen the free clause from "edited" to **"published through pdpd"**, consistent with Q36's no-check-no-tracking rule. → [§4.11](#411-metrics--roi--in-scope-from-day-one) |
+
 ### Scope & sequencing
 
 - ~~**Q1.** Does the primary/secondary split hold?~~ **[RESOLVED — R1]** Yes, as a dependency
@@ -1719,6 +1911,9 @@ the rest can be answered as we go.
 - ~~**Q32.** Does the free tier get metrics?~~ **[RESOLVED — R2]** **Yes, deliberately partial.**
   Revenue / units / traffic, trailing 30, recently-sold + edited SKUs, **including the % change
   vs. pre-edit baseline**. Paid adds trailing 90/365, conversion, and full-catalog tracking.
+  **[AMENDED — R8: the tracked population is now explicit — free tracks SKUs sold in the trailing
+  30 days, paid tracks SKUs sold in the trailing 2 years, and every pdpd-published SKU is tracked
+  on every tier regardless of sales.]**
 - ~~**Q33.** HTML or rich text on the clipboard?~~ **[RESOLVED — R2]** **Whatever the connected
   platform's editor accepts** — detected, not asked. Rich text alone would have been
   disqualifying: it cannot carry a script, app block, or liquid tag, and would silently undo the

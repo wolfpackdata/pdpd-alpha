@@ -1,0 +1,61 @@
+"""Shared fixtures.
+
+The product's own isolation seam *is* the test fixture (spec 07 §6): every test that needs
+a live instance brings one up on a throwaway data directory with free ports — exactly what
+the launcher does. No test ever touches the real platform-default directory.
+"""
+
+from __future__ import annotations
+
+import socket
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from pdpd.config import InstanceConfig, resolve_config
+
+
+def free_port() -> int:
+    """Grab a currently-free localhost TCP port (races are vanishingly unlikely in tests)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def make_config(data_dir: Path) -> InstanceConfig:
+    """Resolve a config pinned to ``data_dir`` with fresh free ports (flag layer only)."""
+    app_port = free_port()
+    db_port = free_port()
+    return resolve_config(data_dir=data_dir, port=app_port, db_port=db_port)
+
+
+@pytest.fixture
+def config_factory():
+    """Return the :func:`make_config` helper for tests that need several configs."""
+    return make_config
+
+
+@pytest.fixture
+def temp_config(tmp_path: Path) -> InstanceConfig:
+    """A config on a throwaway data directory — never the real default."""
+    return make_config(tmp_path / "instance")
+
+
+@pytest.fixture
+def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Strip any ``PDPD_*`` vars so resolution tests see a known environment."""
+    for var in ("PDPD_DATA_DIR", "PDPD_PORT", "PDPD_DB_PORT", "PDPD_HOST", "PDPD_PG_BIN"):
+        monkeypatch.delenv(var, raising=False)
+
+
+@pytest.fixture
+def live_instance(temp_config: InstanceConfig) -> Iterator:
+    """Bring up a real instance (cluster + engine) and tear it down after the test."""
+    from pdpd.runtime import bring_up, tear_down
+
+    runtime = bring_up(temp_config)
+    try:
+        yield runtime
+    finally:
+        tear_down(runtime)

@@ -93,5 +93,5 @@ subset rather than a rewrite.
 
 ## Open questions
 
-- [ ] `[ASSUMPTION]` markers: session lifetime, SSE vs. polling split, mobile-scope
-  mechanism — defaults to ratify at build.
+- [x] ~~`[ASSUMPTION]` markers: session lifetime, SSE vs. polling split, mobile-scope
+  mechanism~~ — **defaults accepted by Ry 2026-07-17**; build-time detail, no longer open.

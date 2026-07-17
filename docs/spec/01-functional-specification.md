@@ -368,7 +368,8 @@ surface) and **store-user-level** (any user, their own, inside their session; in
 their chat/editing sessions only; persists per user + store). Single free-text field each,
 **2,000-character cap** enforced at save. **Admin wins on conflict** — the user layer can
 never override it. The session **reminds the user when a non-blank store-user-level context
-exists** (surface: an indicator at editing-session start **[PROPOSED]**).
+exists** via a **dismissible hover at editing-session start** (ruled 2026-07-17; copy in
+[`design/04 §F3`](../design/04-key-flows.md)).
 
 ## 18. The mobile view
 
@@ -413,9 +414,9 @@ file or admin interface** ([`spec/06 §6`](06-api-surface.md)).
 
 ## Open questions
 
-- [ ] The `[ASSUMPTION]`/`[PROPOSED]` markers above (refresh cadences, multi-store omnibox
-  hint, publish atomicity detail, evidence re-verify, metrics sweep cadence, reminder
-  placement, revert/load-version edge cases) — defaults per the delegations; ratify or
-  adjust in UI testing.
+- [x] ~~The `[ASSUMPTION]`/`[PROPOSED]` markers above (refresh cadences, multi-store omnibox
+  hint, publish atomicity detail, evidence re-verify, metrics sweep cadence, revert/load-version
+  edge cases)~~ — **defaults accepted by Ry 2026-07-17** (Pre-Development Questions); they stay as
+  build-time detail, no longer open. (Reminder placement is now ruled — §17.)
 - [ ] Free-tier export-mismatch behavior beyond "stays a draft PDP" — deferred to testing by
   Ry's ruling (R7 Q35).

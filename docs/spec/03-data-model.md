@@ -126,7 +126,7 @@ offered). Mechanics in [spec 08 §5](08-security-and-compliance.md).
 
 ## Open questions
 
-- [ ] Stripe object topology (customer per account, subscription per store) — marked
-  assumption in §1; verify against Stripe's model at build.
-- [ ] Blob-vs-inline threshold (ADR 0002 calls it "a Tuesday") — default ~256 KB, tune at
+- [x] ~~Stripe object topology (customer per account, subscription per store)~~ — **default
+  accepted by Ry 2026-07-17**; verify against Stripe's model at build.
+- [x] ~~Blob-vs-inline threshold (ADR 0002 calls it "a Tuesday")~~ — **accepted 2026-07-17**; default ~256 KB, tune at
   build.

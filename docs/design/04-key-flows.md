@@ -53,8 +53,8 @@ re-entry point.
 ## B — Ask, review, publish (the core loop)
 
 1. **Load:** URL paste → straight-to-load. Preview = the live page, exactly-as-live. If a
-   non-blank store-user context exists, the **reminder indicator** shows at session start
-   **[PROPOSED placement — summary 04]**.
+   non-blank store-user context exists, the **dismissible reminder hover** shows at session
+   start (ruled 2026-07-17 — see §F3 for the exact copy).
 2. **Prompt (Petey):** the user asks; the WIP PDP replaces the preview; the carousel offers
    WIP ↔ live published. Each turn overwrites (undo available); *save as draft PDP* forks.
 3. **Compare:** carousel default; side-by-side toggle (fixed aspect, linked scroll). A
@@ -172,10 +172,11 @@ option (ruled).
    every AI surface; copy says exactly that.
 2. **A user sets their own:** in the chat drawer's *store instructions* slot → their own
    field (same cap), applying to their sessions only; copy states admin instructions win.
-3. **The reminder:** at editing-session start with a non-blank user context — an indicator
-   chip on the drawer (*"Your store instructions are on"*, tap to view/edit)
-   **[PROPOSED placement]**. Dismissable per session, returns next session (the ruling's
-   point: a weeks-old instruction never silently shapes today's output).
+3. **The reminder — ruled (Ry, 2026-07-17):** at editing-session start with a non-blank
+   user context, a **dismissible hover** appears with the exact copy *"Review your general
+   instructions before beginning. Make sure they apply to this session and edit as needed."*
+   and a dismiss button. It returns next session (the ruling's point: a weeks-old instruction
+   never silently shapes today's output).
 
 ## G — External sources (summary 02's three flows, as screens)
 
@@ -200,5 +201,5 @@ option (ruled).
 - [ ] The §C bulk-queue proposal and §D's two delegated edge-case picks — for Ry's ruling
   or UI-test ratification (summary 05 §4/§7: *"we will need to test this with the built
   UI"*).
-- [ ] The context-reminder placement (§F3) — [PROPOSED], post-build-1 kill/keep per
+- [x] ~~The context-reminder placement (§F3)~~ — **ruled 2026-07-17** (dismissible hover, copy in §F3). Post-build-1 kill/keep per
   summary 05 §10.

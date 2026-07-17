@@ -42,7 +42,7 @@ code.
 All model access goes through the **model gateway** (one interface: Azure AI Foundry
 primary, Anthropic API from Azure compute on version lag — ADR 0006).
 
-**[ASSUMPTION — tier mapping, C2 delegation]:**
+**Ruled** (Ry ratified 2026-07-17, Pre-Development Questions A2):
 
 | Tier | Used for | Rationale |
 |---|---|---|
@@ -64,7 +64,7 @@ prompt change re-runs the evaluation suite (§7).
 - **Context memory** (summary 04): admin store-level context into **every** AI surface;
   the user's store-user-level context into that user's chat/editing sessions only; **the
   admin layer is appended last with an instruction that it wins on conflict**
-  **[ASSUMPTION — mechanism]**; both capped at 2,000 chars so prompt overhead is bounded.
+  (ruled 2026-07-17); both capped at 2,000 chars so prompt overhead is bounded.
 - **External sources** (when bound): the parsed source data for the designated fields —
   only user-designated metafields, default none (ADR 0003).
 - **Catalog data:** identifiers and taxonomy as needed by the operation — never the whole
@@ -143,6 +143,6 @@ engineered, not aspired to:
 
 ## Open questions
 
-- [ ] Ratify the model-tier mapping (§2) and the admin-wins prompt mechanism (§3).
+- [x] ~~Ratify the model-tier mapping (§2) and the admin-wins prompt mechanism (§3).~~ **Ruled 2026-07-17.**
 - [ ] Judge-efficiency NFR numbers (D2) — proposed in planning 01 §5; measure, then ratify.
 - [ ] Source-usability thresholds — calibrate post-prototype, start minimal (ADR 0004).

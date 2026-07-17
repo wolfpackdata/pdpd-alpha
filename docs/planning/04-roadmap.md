@@ -20,7 +20,7 @@ metrics, and the add-on all consume artifacts only the spine produces.
 
 ## 1. v1.0.0 milestones, in order
 
-**[ASSUMPTION — milestone boundaries proposed by Claude; the dependency order is ruled.]**
+**Ruled 2026-07-17** (Ry confirmed the packaging, Pre-Development Questions A3; the dependency order was already ruled).
 
 | # | Milestone | Contents | The riskiest assumption it tests |
 |---|---|---|---|
@@ -71,5 +71,5 @@ The roadmap-relevant ones:
 
 ## Open questions
 
-- [ ] Ratify the M-boundaries (they are packaging, not policy — the dependency order is the
+- [x] ~~Ratify the M-boundaries~~ — **confirmed by Ry 2026-07-17.** (they are packaging, not policy — the dependency order is the
   ruled part).

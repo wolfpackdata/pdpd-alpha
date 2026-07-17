@@ -35,7 +35,7 @@ is *not* a build-1 UI deliverable.
 
 ## 2. The single metric that says v1.0.0 is working — proposal
 
-**[PROPOSED — Claude, under the D4 delegation]: metric 2 — total # of published PDPs**
+**Ruled (Ry confirmed 2026-07-17): metric 2 — total # of published PDPs**
 (watched as a weekly rate, not just a cumulative count).
 
 Why this one:
@@ -95,6 +95,6 @@ sketch; listed here because they double as our value evidence:
 
 ## Open questions
 
-- [ ] Ratify the single-metric proposal (§2) and its guard pairing.
+- [x] ~~Ratify the single-metric proposal (§2) and its guard pairing.~~ **Confirmed 2026-07-17.**
 - [ ] The exact paid KPI list — post-build-1 by Ry's explicit call (*"I won't know until I
   experiment"*).

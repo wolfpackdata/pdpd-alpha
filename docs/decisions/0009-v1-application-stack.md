@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | **accepted** — Python is Ry's ruling; the remaining picks are Claude's under Ry's explicit C2 delegation (defaults, overridable by a Ry ruling) |
+| **Status** | **accepted** — Python is Ry's ruling; the delegated picks were **ratified by Ry 2026-07-17** (Pre-Development Questions, A1) |
 | **Date** | 2026-07-16 |
 | **Deciders** | Ry (backend language) · Claude under delegation (the rest) |
 | **Source** | [summary 06, C2/C3](../pre-planning/summaries/06-build1-gating-rulings.md) · [`spec/02-technical-architecture.md`](../spec/02-technical-architecture.md) |

@@ -146,7 +146,7 @@ desktop; no signup or store-connect flows exist on the route.
 
 ## Open questions
 
-- [ ] The `[ASSUMPTION]` markers (server-side undo depth, blob threshold, mobile route
-  shape) — defaults to ratify during build.
+- [x] ~~The `[ASSUMPTION]` markers (server-side undo depth, blob threshold, mobile route
+  shape)~~ — **defaults accepted by Ry 2026-07-17**; build-time detail, no longer open.
 - [ ] html5lib performance at bulk scale — benchmark; parse5 sidecar is the named fallback
   (ADR 0009).

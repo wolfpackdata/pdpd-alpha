@@ -25,7 +25,7 @@
     bundle_discount_curve: null,
     rebate_table: [
       { credits: 10000, pct: 0.10 }, { credits: 100000, pct: 0.15 },
-      { credits: 500000, pct: 0.25 }, { credits: 1000000, pct: 0.75 }
+      { credits: 500000, pct: 0.25 }
     ],
     breakage_rate: 0,
     bulk_runs: { t1: 2, t2: 3, t3: 4 }, avg_pdps_per_run: { t1: 200, t2: 800, t3: 3000 },

@@ -14,6 +14,12 @@
   "downgrade_share": 0.60,
   "t3_allotment": 500000,
   "prebuy_share": 1.0,
+  "rebate_table": [
+    { "credits": 10000, "pct": 0.10 },
+    { "credits": 100000, "pct": 0.15 },
+    { "credits": 500000, "pct": 0.25 },
+    { "credits": 1000000, "pct": 0.75 }
+  ],
   "bundle_discount_curve": [
     { "volume": 0, "discount": 0.25 },
     { "volume": 100000, "discount": 0.50 }

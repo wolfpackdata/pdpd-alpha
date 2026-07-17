@@ -1,10 +1,12 @@
 # Pricing & Packaging
 
-> **Status:** **written** — v1.0.0 planning batch, 2026-07-16, per the D1 ruling: *write it
-> now, carrying the ruled structure, with the placeholder numbers explicitly flagged.*
-> ⚠️ **Every dollar figure in this document is a placeholder pending the
-> [financial simulator](../../tools/financial-simulator/PLAN.md)** — the structure is ruled;
-> the numbers are not a pricing decision and nothing may cite them as one.
+> **Status:** **written** 2026-07-16; **pricing ruled 2026-07-17.** The
+> [financial simulator](../../tools/financial-simulator/PLAN.md) has run (§10) and Ry ruled the
+> launch numbers: **subscriptions $10/$25/$150 and the meter kept as-is; the usage-rebate ladder
+> capped at 25%.** These are **ruled launch values — explicitly adjustable after the v1 build**
+> as real assumptions (AI cost/edit, tier mix, conversion) firm up; the input-grounding research
+> is deferred post-v1 (Ry, 2026-07-17). No dollar figure below is a placeholder-pending-simulator
+> any longer.
 > **Built from:** [summary 01 §10](../pre-planning/summaries/01-vision-and-core-concept.md#10-business-model) ·
 > [summary 02 §10](../pre-planning/summaries/02-external-source-context.md#10-business-model) ·
 > [summary 06 B/D](../pre-planning/summaries/06-build1-gating-rulings.md) ·
@@ -61,17 +63,16 @@ quota (summary 06 E2).
 All three unlock write access (behind a second, explicit authorization), post-to-site, and
 bulk. **No annual option.**
 
-| | Subscription ⚠️ | Seats (per store) | Meter ⚠️ | Credits |
+| | Subscription | Seats (per store) | Meter | Credits |
 |---|---|---|---|---|
 | **Tier 1** | $10 /store/mo | up to 5 | $0.01 /PDP published | pre-buy at 25% off |
 | **Tier 2** | $25 /store/mo | up to 20 | $0.01 /PDP published | pre-buy at 25% off |
 | **Tier 3** | $150 /store/mo | unlimited | $0.005 /PDP published | monthly allotment included + pre-buy 25% off |
 
-⚠️ Placeholders (R3, set to be modeled). What is **ruled** is the structure: flat per store,
-seat-banded, meter on bulk, tier 3 as a step-change (unlimited seats, cheaper meter,
-included allotment, add-on bundled). **The simulator's first run (§10, 2026-07-17) validates
-this structure as viable at these figures** — but the numbers stay ⚠️ pending Ry's pricing
-ruling and the input-grounding research the simulator's own defaults still need.
+**Ruled launch values (Ry, 2026-07-17)** — the simulator's first run (§10) validated the
+structure as viable at these figures and Ry kept them. Adjustable after v1 as assumptions firm
+up. The ruled **structure** is unchanged: flat per store, seat-banded, meter on bulk, tier 3 as
+a step-change (unlimited seats, cheaper meter, included allotment, add-on bundled).
 
 **Store-scoped everything** (summary 06 B1): seats, admin roles, tiers, and settings are all
 per-store; the account is a thin identity layer for switching; stores under one account can
@@ -79,8 +80,8 @@ sit on different tiers.
 
 ### The add-on
 
-**External source context: $10 ⚠️ per store per month, bundled into tier 3** (summary 02
-§10). Paid-only. Detection (scheduled watches, "look for changes now") is included in the
+**External source context: $10 per store per month, bundled into tier 3** (ruled, summary 02
+§10; adjustable post-v1). Paid-only. Detection (scheduled watches, "look for changes now") is included in the
 add-on subscription — never metered per check; an approved publish meters normally. The two
 never stack on one event.
 
@@ -89,13 +90,11 @@ never stack on one event.
 Large catalogs must not be punished for being large (summary 01 R4):
 
 1. **Credits sell in larger increments at deeper discounts** — 25% off is the floor; bundle
-   sizes and rates are the simulator's job. ⚠️
-2. **A monthly usage rebate, paid in credits:** 10k credits/mo → 10% back · 100k → 15% ·
-   500k → 25% · 1M+ → **75%**. ⚠️ All placeholders; the 75% step is a **named adversarial
-   scenario** (it plausibly prices the biggest catalogs below cost) and stays in the
-   simulator as a stress test, not a proposal (summary 01 R5). **The simulator now confirms
-   the 75% step is a loss-maker** (§10): recommend capping the realistic ladder at the 25%
-   (500k) step and keeping 75% only as the stress scenario.
+   sizes for deeper discounts are set post-v1.
+2. **A monthly usage rebate, paid in credits — ruled ladder (Ry, 2026-07-17):** 10k credits/mo
+   → 10% back · 100k → 15% · 500k+ → **25% (the cap)**. The originally-floated **1M → 75% step
+   is retired** — the simulator proved it gross-margin negative (§10), so it survives only as a
+   named adversarial scenario in the tool (`whale-75-rebate`, `all-of-it`), never as a price.
 
 **Credits never expire** (ruled, not placeholder). The balance is a permanent liability;
 `breakage_rate = 0` by policy; *"your credits never expire"* belongs on the pricing page.
@@ -113,7 +112,8 @@ Large catalogs must not be punished for being large (summary 01 R4):
 
 ## 6. Spend controls (a product surface, not a billing afterthought)
 
-User-set daily/monthly caps (defaults ⚠️: $50 T1/T2, $100 T3 — never zero, never unset);
+User-set daily/monthly caps (defaults: $50 T1/T2, $100 T3 — ruled R3, adjustable post-v1;
+never zero, never unset);
 today's spend always on-screen; a Usage section in settings; and the pre-run breach
 **forecast** with three doors — pre-buy at 25% off (the CTA), run-as-far-as-allowed (the
 remainder returns as a saved bulk action), or save-and-go-get-approval. **Caps are the
@@ -126,9 +126,9 @@ not model caps at all, deliberately (summary 01 §10.7).
   $38,700/mo of PDP wages; ~$22,700/mo released at 3× throughput. pdpd's price is ~13% of
   the value released (summary 01 §10.9). The 3× multiplier is an estimate until our own
   telemetry replaces it (Q46).
-- **An outcome previously unavailable at any price.** The million-SKU burst: ~$8,000 ⚠️
-  once for a clean catalog whose manual alternative (~250,000 hours) nobody would ever
-  authorize (summary 01 §10.10).
+- **An outcome previously unavailable at any price.** The million-SKU burst: ~$8,000 once
+  (illustrative, summary 01 §10.10) for a clean catalog whose manual alternative (~250,000
+  hours) nobody would ever authorize.
 - **Market anchors** (research §8/§10): dev tickets at $200–$400/hr; content-only tools at
   $28–$230/mo; Agentforce's $125/user/mo "unlimited assistant" seat; agency redesigns at
   $3K–$10K+.
@@ -168,7 +168,7 @@ is a version-controlled JSON — so this doc's pricing is reproducible, not asse
 [PLAN §9](../../tools/financial-simulator/PLAN.md) reproducibility ruling). **These are
 directional numbers, not a financial statement.**
 
-**1 — The structure survives at the placeholder figures.** Across the realistic scenarios the
+**1 — The structure survives at these figures.** Across the realistic scenarios the
 $10/$25/$150 + $0.01/$0.005 model reaches EBITDA breakeven and holds high gross margin:
 
 | Scenario | Exit ARR (mo 60) | Breakeven | GM (mo 60) |
@@ -208,20 +208,23 @@ un-grounded guesses. So the simulator validates the **structure and survivabilit
 **exact prices**. Grounding those three inputs (measurable once the edit loop exists) is the
 follow-on before prices are final.
 
-**What still needs Ry** (the pricing ruling is his by rule across the repo):
-- **(a)** Confirm or adjust the launch prices $10/$25/$150 (viable as-is; headroom to raise).
-- **(b)** Rule the rebate-ladder correction (cap the realistic top step; keep 75% as a stress
-  scenario only).
-- **(c)** Authorize the input-grounding research pass (tier mix, conversion, AI cost/edit)
-  before the numbers are declared final and the ⚠️ flags come off.
+**Ry's rulings (2026-07-17):**
+- **(a) Launch prices kept** — $10/$25/$150 and the meter stand as the launch values.
+- **(b) Rebate ladder capped at 25%** — the 1M→75% step retired; adversarial-scenario-only in
+  the tool.
+- **(c) Input-grounding research deferred post-v1** — *"some assumptions could change and all
+  these numbers are variables that can be adjusted."* So the launch numbers are ruled but
+  explicitly provisional; they get re-run against measured AI cost, real tier mix, and observed
+  conversion once the v1 edit loop exists.
 
 ## Open questions
 
-- [ ] **The real numbers — awaiting Ry's ruling.** The simulator is built and run
-  (§10, commit `fbcdd31`); the structure is validated and the rebate correction is identified.
-  Ry rules (a) prices, (b) rebate cap; then (c) the input-grounding research removes the last
-  ⚠️ flags.
+- [x] ~~The real numbers.~~ **Ruled 2026-07-17** (§10): prices kept, rebate capped at 25%.
+  The numbers are launch values, adjustable post-v1.
 - [x] ~~Whether the 75% rebate step survives contact with our own cost per page.~~
-  **Answered (§10): it does not — recommend capping the realistic ladder at 25%.**
+  **Answered (§10): it does not — the realistic ladder is capped at 25%; 75% is adversarial-only.**
+- [ ] **Post-v1 pricing re-run** (deferred by Ry, ruling c): re-run the simulator against
+  *measured* AI cost/edit, real tier mix, and observed free→paid conversion once the v1 edit
+  loop exists; adjust the launch numbers if the grounded inputs move them.
 - [ ] BYO-API-key as a cost-control option for agency-ish users — precedented in market
   (research §10.7); **not** in the ruled structure, so parked unless Ry pulls it in.

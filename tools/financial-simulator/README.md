@@ -108,8 +108,11 @@ credit_balance[m]   = (credit_balance[m−1] − credits_redeemed[m] + credits_e
 
 Returned credits are **future volume that bills at $0** — so a rebated PDP costs COGS twice (produce
 the earner, produce the redemption) and bills once. `breakage_rate` defaults **0** and should stay
-there — credits never expire (RULED). The rebate is a **step function** (a cliff at each threshold:
-1M credits → 75%), modeled as a step because that's what was ruled.
+there — credits never expire (RULED). The rebate is a **step function** (a cliff at each threshold),
+modeled as a step because that's what was ruled. **The realistic ladder tops out at 25% (500k/mo)**
+— Ry capped it there on 2026-07-17 after the first run proved the 1M→75% step is gross-margin
+negative. The retired 75% step lives on **only** in `scenarios/whale-75-rebate.json` and
+`scenarios/all-of-it.json`, which override `rebate_table` to keep it as an adversarial test.
 
 **Gross revenue** = subscription + metered.
 

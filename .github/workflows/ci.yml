@@ -1,0 +1,51 @@
+name: CI
+
+# The full local suite gates every PR into develop (root CLAUDE.md; spec 09 §6):
+# ruff + the backend suite (unit + component + acceptance). Component/acceptance tests
+# each stand up a real Postgres 16 cluster in a throwaway data directory — the product's
+# own isolation seam is the fixture.
+
+on:
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Discovered anyway, but pin it so a runner image change can't move it out from under us.
+      PDPD_PG_BIN: /usr/lib/postgresql/16/bin
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install PostgreSQL 16 binaries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-16
+          # We never use the system service; each pdpd instance runs its own cluster.
+          sudo systemctl stop postgresql || true
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync dependencies (Python 3.12)
+        run: uv sync --frozen || uv sync
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format check
+        run: uv run ruff format --check .
+
+      - name: Test suite (unit + component + acceptance)
+        run: uv run pytest -ra

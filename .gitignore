@@ -3,6 +3,16 @@ node_modules/
 .pnp/
 .pnp.js
 
+# Python / uv (backend/)
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+# uv.lock IS committed — do not ignore it.
+
 # Build output
 dist/
 build/

@@ -12,8 +12,20 @@ repo). Nothing here overrides it — see those
 for branching, commits, PRs, labels, versioning, and releases.
 
 ### Repo specifics
-- **Version strings:** none yet (no manifest/package file). When one exists, list every file
-  carrying a version here so a bump PR can't miss one.
+- **Build/test surface:** the backend is a [`uv`](https://docs.astral.sh/uv/)-managed Python
+  3.12+ project under [`backend/`](backend/). From `backend/`:
+  - `uv sync` — create the venv and install deps.
+  - `uv run ruff check . && uv run ruff format --check .` — lint + format gate.
+  - `uv run pytest` — the full suite (unit + component + acceptance). Component/acceptance
+    tests stand up **real** Postgres 16 clusters in throwaway data dirs; they need Postgres
+    16 binaries discoverable (`PDPD_PG_BIN` or a standard install location) and run in a few
+    minutes. `uv run pytest -m unit` is the fast, Postgres-free subset.
+  - CI: [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs ruff + the suite on every
+    PR into `develop`. PRs state the local `pytest` result as their verification.
+- **Version strings:** the project is pre-release at `0.0.0`; a bump PR must update all three:
+  [`backend/pyproject.toml`](backend/pyproject.toml) (`project.version`),
+  [`backend/src/pdpd/__init__.py`](backend/src/pdpd/__init__.py) (`__version__`), and the
+  FastAPI `version=` in [`backend/src/pdpd/app/factory.py`](backend/src/pdpd/app/factory.py).
 - **Changelog:** root [`CHANGELOG.md`](CHANGELOG.md).
 - **Round reports:** [`build-notes/reports/vX.Y.Z-report.md`](build-notes/reports/) —
   [`TEMPLATE.md`](build-notes/reports/TEMPLATE.md) is there.
@@ -49,9 +61,11 @@ up to millions of **Product Description Pages**: fixing, generating, beautifying
 experimenting with, optimizing, categorizing, A/B testing, measuring, and version
 controlling them.
 
-Alpha-stage: **no build/test surface yet.** Once one exists, record the build/test commands
-here and stand up the PR CI workflow the SOP expects. Until then, PRs state
-`Local verification: N/A — docs only`.
+Alpha-stage. The **application scaffold has landed** ([`backend/`](backend/)): the
+data-directory + port seam (spec 07), a per-instance Postgres cluster, the cloud-ready
+seams (blobs / model / secrets), a health endpoint, and the `pdpd` / `pdpd-test` launchers
+in [`bin/`](bin/). Build/test commands and CI are recorded under **Repo specifics** above.
+Schema, auth, and the frontend come in later units.
 
 ## The documentation workflow
 The repo is currently in **pre-planning**. Documents flow in one direction and nothing skips

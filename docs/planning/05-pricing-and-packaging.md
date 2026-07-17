@@ -69,7 +69,9 @@ bulk. **No annual option.**
 
 ⚠️ Placeholders (R3, set to be modeled). What is **ruled** is the structure: flat per store,
 seat-banded, meter on bulk, tier 3 as a step-change (unlimited seats, cheaper meter,
-included allotment, add-on bundled).
+included allotment, add-on bundled). **The simulator's first run (§10, 2026-07-17) validates
+this structure as viable at these figures** — but the numbers stay ⚠️ pending Ry's pricing
+ruling and the input-grounding research the simulator's own defaults still need.
 
 **Store-scoped everything** (summary 06 B1): seats, admin roles, tiers, and settings are all
 per-store; the account is a thin identity layer for switching; stores under one account can
@@ -91,7 +93,9 @@ Large catalogs must not be punished for being large (summary 01 R4):
 2. **A monthly usage rebate, paid in credits:** 10k credits/mo → 10% back · 100k → 15% ·
    500k → 25% · 1M+ → **75%**. ⚠️ All placeholders; the 75% step is a **named adversarial
    scenario** (it plausibly prices the biggest catalogs below cost) and stays in the
-   simulator as a stress test, not a proposal (summary 01 R5).
+   simulator as a stress test, not a proposal (summary 01 R5). **The simulator now confirms
+   the 75% step is a loss-maker** (§10): recommend capping the realistic ladder at the 25%
+   (500k) step and keeping 75% only as the stress scenario.
 
 **Credits never expire** (ruled, not placeholder). The balance is a permanent liability;
 `breakage_rate = 0` by policy; *"your credits never expire"* belongs on the pricing page.
@@ -156,11 +160,68 @@ multi-store customers ask.
 | Expiring credits | Punishing people for going slowly (summary 01 R5) |
 | Annual contracts | Month-to-month everywhere, ruled with the tier structure (R2) |
 
+## 10. What the simulator says — first run (2026-07-17)
+
+Built and run: [`tools/financial-simulator/`](../../tools/financial-simulator/) (commit
+`fbcdd31`); every number below is reproducible via `node run-scenarios.js`, and each scenario
+is a version-controlled JSON — so this doc's pricing is reproducible, not asserted (the
+[PLAN §9](../../tools/financial-simulator/PLAN.md) reproducibility ruling). **These are
+directional numbers, not a financial statement.**
+
+**1 — The structure survives at the placeholder figures.** Across the realistic scenarios the
+$10/$25/$150 + $0.01/$0.005 model reaches EBITDA breakeven and holds high gross margin:
+
+| Scenario | Exit ARR (mo 60) | Breakeven | GM (mo 60) |
+|---|---|---|---|
+| base | $11.7M | m11 | 90.8% |
+| conservative | $1.67M | m31 | 89.5% |
+| aggressive | $92.7M | m6 | 91.4% |
+| content-team (labor-displacement pole) | $9.3M | m15 | 98.6% |
+| million-SKU-catalog (scale pole) | $27.4M | m2 | 68.2% |
+
+Both ends of the ICP print. The prices are **viable** — the open question is whether to raise
+them (the §7 payroll-line comparison says there is headroom), which is a positioning call, not
+a survival one.
+
+**2 — The 75% rebate top step is a proven loss-maker → cap the ladder.** `whale-75-rebate`
+(one 1M-credit store at 75%) runs **−143.7% gross margin**, effective price-per-PDP below cost
+for 59 of 60 months — the model flags it red, as designed. The mechanic itself is fine (the
+million-SKU pole, on a survivable rebate, holds 68%); only the top step is fatal.
+**Recommendation: the realistic rebate ladder tops out at ~25% (the 500k step); 75% stays a
+named adversarial scenario, never a price.**
+
+**3 — Judge efficiency is now an economic requirement, quantified.** The skipped-page cost
+(Q37) scales with `escalation_rate`. At the base 0.2 it is ~1.4% of revenue (GM 90.8%); at 1.0
+(`judge-escalates-always`) it jumps to ~$2.1M/yr and GM falls to **71%**; in `all-of-it` the
+skipped-page line alone ($35.6M/yr) drives GM **negative**. So the D2 NFR (tier-1 resolves
+≥95%, escalation ≤5% — [planning 01 §5](01-product-requirements.md)) is worth **~20 points of
+gross margin**, not just tokens.
+
+**4 — The free tier is a bounded cost.** At healthy conversion the free-tier AI line is <0.1%
+of revenue; only when conversion collapses (`free-tier-runaway`) does it dominate ($3.6M/yr).
+The free tier's economics rest on conversion + the anti-abuse guardrails, not on price.
+
+**5 — The load-bearing caveat.** The ~90% margins are **contingent on the AI-cost placeholder**
+(`cost_per_bulk_pdp` = $0.001, an invented default). If the real, *measured* cost is 5–10×
+that, margins compress materially — and the tier mix and free→paid conversion rate are likewise
+un-grounded guesses. So the simulator validates the **structure and survivability**, not the
+**exact prices**. Grounding those three inputs (measurable once the edit loop exists) is the
+follow-on before prices are final.
+
+**What still needs Ry** (the pricing ruling is his by rule across the repo):
+- **(a)** Confirm or adjust the launch prices $10/$25/$150 (viable as-is; headroom to raise).
+- **(b)** Rule the rebate-ladder correction (cap the realistic top step; keep 75% as a stress
+  scenario only).
+- **(c)** Authorize the input-grounding research pass (tier mix, conversion, AI cost/edit)
+  before the numbers are declared final and the ⚠️ flags come off.
+
 ## Open questions
 
-- [ ] The real numbers — subscription prices, meter prices, bundle sizes, rebate rates, cap
-  defaults, add-on price. **Owner: the financial simulator**, then a Ry ruling.
-- [ ] Whether the 75% rebate step survives contact with our own cost per page (named
-  adversarial scenario).
+- [ ] **The real numbers — awaiting Ry's ruling.** The simulator is built and run
+  (§10, commit `fbcdd31`); the structure is validated and the rebate correction is identified.
+  Ry rules (a) prices, (b) rebate cap; then (c) the input-grounding research removes the last
+  ⚠️ flags.
+- [x] ~~Whether the 75% rebate step survives contact with our own cost per page.~~
+  **Answered (§10): it does not — recommend capping the realistic ladder at 25%.**
 - [ ] BYO-API-key as a cost-control option for agency-ish users — precedented in market
   (research §10.7); **not** in the ruled structure, so parked unless Ry pulls it in.

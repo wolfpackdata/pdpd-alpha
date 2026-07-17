@@ -5,12 +5,15 @@
 | **Source transcripts** | [`../transcripts/01-vision-and-core-concept.md`](../transcripts/01-vision-and-core-concept.md) |
 | **Recorded** | 2026-07-13 |
 | **Summarized** | 2026-07-13 |
-| **Status** | draft → **under review** → settled |
+| **Status** | draft → under review → **settled** (2026-07-16) |
 | **Editing rounds** | **Round 1 — 2026-07-13** (7 rulings) · **Round 2 — 2026-07-13** (the business model, end to end) · **Round 3 — 2026-07-13** (media safety, draft versions, store-email auth, spend controls) · **Round 4 — 2026-07-14** (the ICP, the editable field list, scale, volume rebates, the judge's economics) · **Round 5 — 2026-07-14** (page-builder detection, the ROI case, spot-check honesty, credits never expire) · **Round 6 — 2026-07-14** (the burst vs. the annuity, natural-break rollout; see [§13](#13-open-questions--contradictions)) |
 
-> **Not settled.** Nothing in [`planning/`](../../planning/), [`spec/`](../../spec/), or
-> [`design/`](../../design/) may be written from this document until its status reads
-> `settled`. [§13](#13-open-questions--contradictions) is the agenda for getting it there.
+> ✅ **Settled (2026-07-16).** Every [§13](#13-open-questions--contradictions) question is ruled
+> or explicitly deferred (rounds 1–8), and Ry ruled the flip on the
+> [Build1 imminent questions before spec docs](https://app.notion.com/p/3a0c70e5c7b4817799cae9badb5ac12e)
+> Notion task (A1, 2026-07-16). [`planning/`](../../planning/), [`spec/`](../../spec/), and
+> [`design/`](../../design/) **may now be written from this document.** Re-open by adding a dated
+> round below if new transcript material lands.
 >
 > **Round 1 rulings are folded in below** and marked **[RULED — R1]**. Six of the seven
 > blocking questions were answered; the seventh (Q17, the preservation judge) was handed back

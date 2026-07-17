@@ -1,0 +1,67 @@
+"""Bring an instance up and tear it down — the sequence both the CLI and the tests use.
+
+There is no special "test mode": automated tests bring an instance up exactly the way the
+launcher does (spec 07 §6). This module *is* that shared sequence.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from sqlalchemy import Engine, create_engine
+
+from pdpd.config import InstanceConfig
+from pdpd.db.cluster import PgCluster
+from pdpd.layout import first_init
+from pdpd.lockfile import InstanceLock
+from pdpd.seams import Seams, build_seams
+
+
+def make_engine(config: InstanceConfig, seams: Seams) -> Engine:
+    """Build a SQLAlchemy engine for this instance's running cluster."""
+    password = seams.secrets.get_or_create("pg_superuser_password")
+    return create_engine(config.database_url(password), pool_pre_ping=True)
+
+
+@dataclass
+class Runtime:
+    """A brought-up instance: its config, seams, cluster, lock, and DB engine."""
+
+    config: InstanceConfig
+    seams: Seams
+    cluster: PgCluster
+    lock: InstanceLock
+    engine: Engine
+
+
+def bring_up(config: InstanceConfig) -> Runtime:
+    """Acquire the lock, init the data dir, start the cluster, and open an engine.
+
+    Raises :class:`pdpd.lockfile.InstanceAlreadyRunning` if another live process already
+    owns this data directory.
+    """
+    lock = InstanceLock(config.lock_path)
+    # ensure the dir exists so the lockfile has a home, then guard, then finish init.
+    config.data_dir.mkdir(parents=True, exist_ok=True)
+    lock.acquire()
+    try:
+        first_init(config)
+        seams = build_seams(config)
+        cluster = PgCluster(config, seams.secrets)
+        cluster.start()
+        engine = make_engine(config, seams)
+        return Runtime(config=config, seams=seams, cluster=cluster, lock=lock, engine=engine)
+    except Exception:
+        lock.release()
+        raise
+
+
+def tear_down(runtime: Runtime) -> None:
+    """Dispose the engine, stop the cluster, and release the lock. Best-effort, ordered."""
+    try:
+        runtime.engine.dispose()
+    finally:
+        try:
+            runtime.cluster.stop()
+        finally:
+            runtime.lock.release()

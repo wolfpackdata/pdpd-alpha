@@ -1,0 +1,95 @@
+"""Component: the M0 migration applies cleanly on a fresh per-instance cluster.
+
+Brings up a real instance on a throwaway data directory (the launcher's own sequence),
+runs ``alembic upgrade head``, and asserts the schema landed: the ORM metadata matches the
+tables in the database, no M1+ table leaked in, and the append-only triggers are installed.
+"""
+
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import inspect, text
+
+import pdpd.db.models  # noqa: F401 — registers every model on Base.metadata
+from pdpd.db.base import Base
+
+pytestmark = pytest.mark.component
+
+# The M0 core, and nothing else (spec 03; the issue's table list).
+EXPECTED_TABLES = {
+    "account",
+    "user",
+    "store",
+    "store_user",
+    "store_connection",
+    "pdp",
+    "field_mapping",
+    "pdp_version",
+    "job",
+    "audit_log",
+}
+
+# M1+ tables that later migrations own — none may appear at M0.
+FORBIDDEN_TABLES = {
+    "catalog_dimensions",
+    "css_template",
+    "wip_state",
+    "media_item",
+    "judge_report",
+    "saved_bulk_action",
+    "bulk_run",
+    "bulk_bucket",
+    "bulk_page_outcome",
+    "credit_ledger",
+    "spend_cap",
+    "usage_event",
+    "tracked_sku",
+    "metrics_baseline",
+    "metrics_observation",
+    "external_source",
+    "source_binding",
+    "source_group_rule",
+    "relevance_verdict",
+    "watch",
+    "watch_run",
+    "store_context",
+    "store_user_context",
+    "notification",
+}
+
+
+def test_migration_applies_and_schema_matches_metadata(migrated_instance):
+    inspector = inspect(migrated_instance.engine)
+    tables = set(inspector.get_table_names())
+
+    # alembic bookkeeping is expected; everything else must be exactly the M0 core.
+    user_tables = tables - {"alembic_version"}
+    assert user_tables == EXPECTED_TABLES
+    assert not (tables & FORBIDDEN_TABLES), "an M1+ table leaked into the M0 migration"
+
+    # The migration and the ORM metadata agree on the table set — the drift guard.
+    assert set(Base.metadata.tables.keys()) == EXPECTED_TABLES
+
+    # The version is stamped at head.
+    with migrated_instance.engine.connect() as conn:
+        version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+    assert version == "0001_m0_core"
+
+
+def test_append_only_triggers_installed(migrated_instance):
+    with migrated_instance.engine.connect() as conn:
+        triggers = set(
+            conn.execute(
+                text(
+                    "SELECT tgname FROM pg_trigger "
+                    "WHERE NOT tgisinternal AND tgrelid IN ("
+                    "  'pdp_version'::regclass, 'audit_log'::regclass)"
+                )
+            ).scalars()
+        )
+    assert {
+        "trg_pdp_version_no_mutate",
+        "trg_pdp_version_no_delete",
+        "trg_audit_log_no_update",
+        "trg_audit_log_no_delete",
+    } <= triggers

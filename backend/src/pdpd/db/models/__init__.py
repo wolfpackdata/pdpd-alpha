@@ -1,0 +1,35 @@
+"""The M0 core ORM models (spec 03).
+
+Importing this package registers every model on ``Base.metadata`` — which is why
+``migrations/env.py`` imports it, so Alembic autogenerate has the full target metadata. Only
+the M0 core tables live here; M1+ tables (catalog_dimensions, css_template, wip_state,
+media_item, judge_report, bulk_*, metrics_*, credit_ledger, sources, contexts, notification)
+are added by later migrations and later model modules.
+"""
+
+from __future__ import annotations
+
+from pdpd.db.models.audit import AuditLog
+from pdpd.db.models.catalog import FieldMapping, Pdp
+from pdpd.db.models.identity import (
+    Account,
+    Store,
+    StoreConnection,
+    StoreUser,
+    User,
+)
+from pdpd.db.models.jobs import Job
+from pdpd.db.models.versions import PdpVersion
+
+__all__ = [
+    "Account",
+    "User",
+    "Store",
+    "StoreUser",
+    "StoreConnection",
+    "Pdp",
+    "FieldMapping",
+    "PdpVersion",
+    "Job",
+    "AuditLog",
+]

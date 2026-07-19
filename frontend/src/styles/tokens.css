@@ -1,0 +1,115 @@
+/*
+ * pdpd design tokens — design/03-design-system.md, transcribed faithfully.
+ *
+ * Dark (navy-dark) is the default and the only theme shipped in v1.0.0. The light theme is
+ * a parked later build; per design 03 §2 its values ship as the second value set of the
+ * SAME custom properties from day one, so the later build "flips a class, not a codebase".
+ * That is why the light values live here now, behind [data-theme="light"], unused.
+ *
+ * These tokens are pdpd's OWN visual language. Per design principle 1, no pdpd token may
+ * leak into the preview pane's content area — the preview is the merchant's CSS, full stop.
+ */
+
+:root,
+:root[data-theme="dark"] {
+  /* --- Color: navy-dark, ruled (design 03 §1) --------------------------------------- */
+  --navy: #000b29; /* the chrome itself — dominant */
+  --coral: #f95954; /* THE accent — rationed */
+  --white: #ffffff; /* primary text on navy */
+  --light-grey: #bfc2ca; /* secondary copy, rules, input borders */
+  --grey: #808594; /* de-emphasized copy (5.3:1 on navy — AA) */
+  --surface: #0a1435; /* input/panel backgrounds — a lift */
+  --surface-hi: #101b3f; /* surface hover */
+  --hairline: #222e52; /* borders at rest */
+  --placeholder: #5a6076; /* placeholder text */
+  --foot: #4a5170; /* faintest text */
+
+  /* Semantic extensions (design 03 §1 — [PROPOSED] hexes) */
+  --success: #2fbf71; /* positive Δ / success on navy (AA) */
+  --caution: var(--coral); /* negative Δ / caution — theme coral, never red */
+  --focus-ring: var(--coral); /* focus ring is coral */
+
+  /* Role aliases — the page paints from these so a theme flip is one block */
+  --page-bg: var(--navy);
+  --text-primary: var(--white);
+  --text-secondary: var(--light-grey);
+  --text-muted: var(--grey);
+  --text-faint: var(--foot);
+  --panel-bg: var(--surface);
+  --panel-bg-hover: var(--surface-hi);
+  --border: var(--hairline);
+  --accent: var(--coral);
+  --accent-text: var(--navy); /* text on coral is navy, never white (design 03 §1) */
+}
+
+/* Light theme — derived now, shipped later (design 03 §2, [PROPOSED derivation]). Parked. */
+:root[data-theme="light"] {
+  --navy: #000b29; /* becomes ink, not chrome bg */
+  --coral: #f95954; /* unchanged; same discipline */
+  --white: #ffffff;
+  --light-grey: #bfc2ca;
+  --grey: #808594;
+  --surface: #f4f5f8; /* panels a lift off white */
+  --surface-hi: #ebedf2; /* hover */
+  --hairline: #d8dbe3; /* borders at rest */
+  --placeholder: #5a6076;
+  --foot: #4a5170;
+
+  --success: #2fbf71;
+  --caution: var(--coral);
+  --focus-ring: var(--coral);
+
+  --page-bg: #ffffff; /* page is white; navy becomes text */
+  --text-primary: var(--navy);
+  --text-secondary: #5a6076; /* reuse of placeholder as light-mode secondary */
+  --text-muted: #808594; /* passes on white (4.6:1) */
+  --text-faint: #808594;
+  --panel-bg: var(--surface);
+  --panel-bg-hover: var(--surface-hi);
+  --border: var(--hairline);
+  --accent: var(--coral);
+  --accent-text: var(--navy);
+}
+
+:root {
+  /* --- Radius (design 03 §1) -------------------------------------------------------- */
+  --radius: 4px;
+
+  /* --- Type (design 03 §3) ---------------------------------------------------------- */
+  /* Montserrat body/UI (400/500/600); Roboto 700 headings & buttons. Self-hosted woff2
+     is a later task — the stacks fall back to system UI fonts until the faces are bundled. */
+  --font-body: "Montserrat", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-head: "Roboto", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+
+  /* Base 16px (never smaller — stops iOS zoom-on-focus), line-height 1.6. */
+  --font-size-base: 16px;
+  --line-height-base: 1.6;
+
+  /* Scale [PROPOSED]: 13 · 14 · 16 · 20 · 24 · 32 */
+  --fs-meta: 13px; /* section titles / meta */
+  --fs-dense: 14px; /* dense table cells */
+  --fs-body: 16px;
+  --fs-h3: 20px;
+  --fs-h2: 24px;
+  --fs-h1: 32px;
+
+  /* Section titles: 13px uppercase, 0.16em tracking, hairline underline (design 03 §3) */
+  --section-title-tracking: 0.16em;
+
+  /* --- Spacing, grid, density (design 03 §4 — [PROPOSED]) --------------------------- */
+  --space-1: 4px; /* base unit */
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px; /* page gutters */
+  --row-height-dense: 32px;
+
+  /* Focus ring: coral, 2px, offset 2 (design 03 §5) */
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+}

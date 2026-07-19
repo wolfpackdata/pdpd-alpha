@@ -21,19 +21,29 @@ describe("LoginPage", () => {
     expect(screen.getByRole("button", { name: /^sign in$/i })).toBeInTheDocument();
   });
 
-  it("navigates to the OIDC redirect route when Google is clicked", async () => {
+  it("fetches the OIDC start endpoint and navigates to its authorization_url", async () => {
     const assign = vi.fn();
     // window.location.assign is not implemented in jsdom — replace it.
     Object.defineProperty(window, "location", {
       value: { ...window.location, assign },
       writable: true,
     });
+    const authorizationUrl = "https://accounts.google.com/o/oauth2/v2/auth?state=abc";
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ authorization_url: authorizationUrl, state: "abc" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
 
     const user = userEvent.setup();
     render(<LoginPage />);
     await user.click(screen.getByRole("button", { name: /sign in with google/i }));
 
-    expect(assign).toHaveBeenCalledWith(GOOGLE_LOGIN_PATH);
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(GOOGLE_LOGIN_PATH, expect.any(Object)),
+    );
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(authorizationUrl));
   });
 
   it("posts credentials to the password login endpoint on submit", async () => {

@@ -14,7 +14,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/health": proxyTarget,
-      "/api": proxyTarget,
+      "/auth": proxyTarget,
     },
   },
   build: {

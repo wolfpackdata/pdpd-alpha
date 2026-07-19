@@ -59,8 +59,10 @@ the scannable one.
   0009) — the delivery surface later milestones' UI lands on. Design-system tokens (design 03)
   as CSS custom properties, dark theme default with the light theme parked as a second value
   set behind `[data-theme="light"]`; bespoke minimal components (no heavy UI kit). App shell
-  with topbar; login page (email + password + "Sign in with Google" wired to the OIDC seam's
-  redirect route); authenticated placeholder shell with a store-switcher stub. Spec 07 §3
+  with topbar; login page against the landed unit-3 auth API (`POST /auth/login`; "Sign in
+  with Google" fetches `GET /auth/oidc/google/start` for its `{authorization_url, state}` and
+  navigates the browser to the authorize URL); authenticated placeholder shell with a
+  store-switcher stub. Spec 07 §3
   instance-identity surface: every page shows the instance address (host:port) and the test
   instance carries a visible coral-outline badge, driven by `/health`
   (`is_production_default`). Served by FastAPI via `app/spa.py` (mounts `frontend/dist` when

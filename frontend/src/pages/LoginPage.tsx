@@ -36,6 +36,15 @@ export function LoginPage({ onSignedIn }: Props) {
     }
   }
 
+  async function handleGoogle() {
+    setError(null);
+    try {
+      await startGoogleLogin();
+    } catch {
+      setError("Could not start Google sign-in. Try again.");
+    }
+  }
+
   return (
     <div className="login-page">
       <section className="login-card panel" aria-labelledby="login-heading">
@@ -92,7 +101,7 @@ export function LoginPage({ onSignedIn }: Props) {
         <button
           type="button"
           className="btn btn-secondary login-google"
-          onClick={() => startGoogleLogin()}
+          onClick={handleGoogle}
         >
           Sign in with Google
         </button>

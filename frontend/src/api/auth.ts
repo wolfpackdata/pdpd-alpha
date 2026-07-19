@@ -1,6 +1,6 @@
-// Auth calls against the unit-3 API. This scaffold wires the surfaces; the endpoints land
-// with unit 3. Password login POSTs credentials for a server-side session (ADR 0009); Google
-// sign-in is a full-page navigation to the OIDC redirect route (the browser follows the 302).
+// Auth calls against the unit-3 API (landed under `/auth/*`). Password login POSTs credentials
+// for a server-side session (ADR 0009); Google sign-in fetches the OIDC start endpoint for its
+// authorize URL, then navigates the browser there to begin the hand-off.
 
 import { GOOGLE_LOGIN_PATH, PASSWORD_LOGIN_PATH } from "./routes";
 
@@ -28,7 +28,22 @@ export async function loginWithPassword(email: string, password: string): Promis
   return { ok: false, detail };
 }
 
-/** Start the Google OIDC hand-off. A navigation, not a fetch — the backend 302s to Google. */
-export function startGoogleLogin(): void {
-  window.location.assign(GOOGLE_LOGIN_PATH);
+export interface OidcStart {
+  authorization_url: string;
+  state: string;
+}
+
+/**
+ * Start the Google OIDC hand-off. The backend's start endpoint is a JSON route that mints
+ * anti-forgery `state` (setting its cookie) and returns the Google authorize URL; fetch it,
+ * then navigate the browser to `authorization_url`. Throws if the start endpoint is unreachable
+ * or errors, so the caller can surface a sign-in error.
+ */
+export async function startGoogleLogin(): Promise<void> {
+  const res = await fetch(GOOGLE_LOGIN_PATH, { headers: { Accept: "application/json" } });
+  if (!res.ok) {
+    throw new Error(`could not start Google sign-in (${res.status})`);
+  }
+  const body = (await res.json()) as OidcStart;
+  window.location.assign(body.authorization_url);
 }

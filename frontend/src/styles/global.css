@@ -1,0 +1,158 @@
+/* Global base — pdpd chrome. The design system's system-level conventions (design 03 §5):
+   coral focus ring on every interactive element, surface panels, Roboto section titles. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
+  font-weight: var(--fw-regular);
+  color: var(--text-primary);
+  background: var(--page-bg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-head);
+  font-weight: var(--fw-bold);
+  margin: 0 0 var(--space-3);
+  color: var(--text-primary);
+}
+
+h1 {
+  font-size: var(--fs-h1);
+}
+h2 {
+  font-size: var(--fs-h2);
+}
+h3 {
+  font-size: var(--fs-h3);
+}
+
+/* Section title grammar (design 03 §3): Roboto 700, 13px uppercase, tracked, hairline rule. */
+.section-title {
+  font-family: var(--font-head);
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-meta);
+  text-transform: uppercase;
+  letter-spacing: var(--section-title-tracking);
+  color: var(--text-secondary);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border);
+  margin: 0 0 var(--space-4);
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+/* One visible keyboard path everywhere: the coral focus ring (design 03 §5 · principle,
+   component inventory §10 — the coral focus ring is the visible path). */
+:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+  border-radius: var(--radius);
+}
+
+/* Inputs: surface bg, hairline border, light-grey on hover, coral focus, 16px (design 03 §5) */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.field > label {
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
+}
+
+.input {
+  font-family: var(--font-body);
+  font-size: var(--fs-body); /* 16px — never smaller (iOS zoom) */
+  color: var(--text-primary);
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-3);
+  width: 100%;
+}
+.input::placeholder {
+  color: var(--placeholder);
+}
+.input:hover {
+  border-color: var(--light-grey);
+}
+.input:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+  border-color: var(--accent);
+}
+
+/* Buttons (design 03 §5). Primary: coral bg, navy text, Roboto 700 — one per view. */
+.btn {
+  font-family: var(--font-head);
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-body);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid transparent;
+  cursor: pointer;
+  min-height: 44px; /* touch target floor (design 03 §8) */
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: var(--accent-text); /* navy on coral */
+  border-color: var(--accent);
+}
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+/* Secondary: surface bg, hairline border, white text. */
+.btn-secondary {
+  background: var(--panel-bg);
+  color: var(--text-primary);
+  border-color: var(--border);
+}
+.btn-secondary:hover:not(:disabled) {
+  background: var(--panel-bg-hover);
+}
+
+/* Cards / panels (design 03 §5): surface bg, 4px radius. */
+.panel {
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -55,6 +55,20 @@ the scannable one.
   counting, exercised by an admin-only team surface. Minimal auth lockout/rate-limit reads a
   Ry-editable `config/auth.json` under the instance data dir (defaults in code) — **M7 hardens
   it**. (#15)
+- **Frontend scaffold (M0 unit 4):** React + TypeScript + Vite SPA under `frontend/` (ADR
+  0009) — the delivery surface later milestones' UI lands on. Design-system tokens (design 03)
+  as CSS custom properties, dark theme default with the light theme parked as a second value
+  set behind `[data-theme="light"]`; bespoke minimal components (no heavy UI kit). App shell
+  with topbar; login page against the landed unit-3 auth API (`POST /auth/login`; "Sign in
+  with Google" fetches `GET /auth/oidc/google/start` for its `{authorization_url, state}` and
+  navigates the browser to the authorize URL); authenticated placeholder shell with a
+  store-switcher stub. Spec 07 §3
+  instance-identity surface: every page shows the instance address (host:port) and the test
+  instance carries a visible coral-outline badge, driven by `/health`
+  (`is_production_default`). Served by FastAPI via `app/spa.py` (mounts `frontend/dist` when
+  built, no-ops gracefully when absent so the backend suite runs without a Node build); Vite
+  dev proxy for local hot reload. CI gains a frontend job (npm ci, typecheck, vitest, build);
+  vitest smoke tests cover the login form and the badge logic at both instance types. (#16)
 
 ### Changed
 

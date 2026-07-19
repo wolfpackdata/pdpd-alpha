@@ -22,6 +22,7 @@ from .health import router as health_router
 from .routers.account import router as account_router
 from .routers.auth import router as auth_router
 from .routers.stores import router as stores_router
+from .spa import mount_spa
 
 
 def create_app(
@@ -57,4 +58,5 @@ def create_app(
     app.include_router(auth_router)
     app.include_router(account_router)
     app.include_router(stores_router)
+    mount_spa(app)  # serves frontend/dist when built; no-op when absent (see app/spa.py)
     return app

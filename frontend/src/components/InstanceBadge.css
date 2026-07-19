@@ -1,0 +1,32 @@
+.instance-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Test-instance badge: coral OUTLINE chip (design 03 §1). Outline, not fill — coral fill is
+   reserved for the primary action; the badge is an ever-present marker, not a call to act. */
+.test-badge {
+  font-family: var(--font-head);
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-meta);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--coral);
+  background: transparent;
+  border: 1px solid var(--coral);
+  border-radius: var(--radius);
+  padding: 2px var(--space-2);
+  white-space: nowrap;
+}
+
+.instance-address {
+  font-family: var(--font-body);
+  font-size: var(--fs-meta);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.instance-identity[data-loading="true"] .instance-address {
+  color: var(--text-faint);
+}

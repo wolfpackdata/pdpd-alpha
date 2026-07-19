@@ -19,6 +19,7 @@ from pdpd.db.models.identity import (
     User,
 )
 from pdpd.db.models.jobs import Job
+from pdpd.db.models.session import Session
 from pdpd.db.models.versions import PdpVersion
 
 __all__ = [
@@ -32,4 +33,5 @@ __all__ = [
     "PdpVersion",
     "Job",
     "AuditLog",
+    "Session",
 ]

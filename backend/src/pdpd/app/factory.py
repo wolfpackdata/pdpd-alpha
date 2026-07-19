@@ -1,8 +1,9 @@
 """The FastAPI application factory, wired to a resolved instance config.
 
-No auth, no schema, no UI yet — this unit is the scaffold. The factory takes an already
-brought-up instance's config/engine/seams and exposes the health surface. The frontend
-lands in a later unit.
+The factory takes an already brought-up instance's config/engine/seams and mounts the
+surfaces that exist so far: the health probe (spec 07 §3) and the M0 auth/account/store-team
+routes (spec 06 §1). The catalog, editor, and the rest land in later units. The frontend is
+served by a separate unit.
 """
 
 from __future__ import annotations
@@ -10,10 +11,17 @@ from __future__ import annotations
 from fastapi import FastAPI
 from sqlalchemy import Engine
 
+from pdpd.auth.config import load_auth_config
+from pdpd.auth.lockout import LockoutTracker
+from pdpd.auth.oidc import build_oidc_provider
 from pdpd.config import InstanceConfig
+from pdpd.db.session import build_sessionmaker
 from pdpd.seams import Seams, build_seams
 
 from .health import router as health_router
+from .routers.account import router as account_router
+from .routers.auth import router as auth_router
+from .routers.stores import router as stores_router
 
 
 def create_app(
@@ -25,16 +33,28 @@ def create_app(
     """Build the FastAPI app for one instance.
 
     ``engine`` is optional so the app can be constructed for inspection without a running
-    cluster; ``/health`` reports the database as disconnected in that case.
+    cluster; ``/health`` reports the database as disconnected in that case and the auth routes
+    return 503 (no session store to read).
     """
     app = FastAPI(
         title="pdpd",
         version="0.0.0",
         summary="pdpd backend — application scaffold (data-dir + port seam)",
     )
+    resolved_seams = seams if seams is not None else build_seams(config)
     app.state.config = config
     app.state.engine = engine
-    app.state.seams = seams if seams is not None else build_seams(config)
+    app.state.seams = resolved_seams
+
+    # Auth wiring — the Ry-editable guardrail config, the in-memory lockout, the OIDC provider
+    # seam (stub until real Google creds land), and the ORM session factory for this engine.
+    app.state.auth_config = load_auth_config(config)
+    app.state.lockout = LockoutTracker(app.state.auth_config)
+    app.state.oidc = build_oidc_provider(config, resolved_seams.secrets)
+    app.state.sessionmaker = build_sessionmaker(engine) if engine is not None else None
 
     app.include_router(health_router)
+    app.include_router(auth_router)
+    app.include_router(account_router)
+    app.include_router(stores_router)
     return app

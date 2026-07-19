@@ -100,3 +100,37 @@ def migrated_instance(temp_config: InstanceConfig) -> Iterator:
         yield runtime
     finally:
         tear_down(runtime)
+
+
+@pytest.fixture
+def wired_app(migrated_instance):
+    """The full FastAPI app wired to a migrated instance (engine + seams + auth)."""
+    from pdpd.app.factory import create_app
+
+    return create_app(
+        migrated_instance.config,
+        engine=migrated_instance.engine,
+        seams=migrated_instance.seams,
+    )
+
+
+@pytest.fixture
+def app_client(wired_app) -> Iterator:
+    """A ``TestClient`` over the wired app — cookies persist across calls like a browser."""
+    from fastapi.testclient import TestClient
+
+    with TestClient(wired_app) as client:
+        yield client
+
+
+@pytest.fixture
+def db_session(migrated_instance) -> Iterator:
+    """A short-lived ORM session against the migrated instance, for seeding test data."""
+    from pdpd.db.session import build_sessionmaker
+
+    maker = build_sessionmaker(migrated_instance.engine)
+    session = maker()
+    try:
+        yield session
+    finally:
+        session.close()

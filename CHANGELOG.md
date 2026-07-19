@@ -41,6 +41,20 @@ the scannable one.
   `baseline`/`published` versions never DELETE while `draft` versions do; `audit_log` refuses
   UPDATE and DELETE. Migration + invariant tests apply on a fresh per-instance cluster (spec
   07 seam) and assert every refusal at the DB layer. (#14)
+- **Auth, sessions, and store-scoped seats (M0 unit 3):** app authentication and the
+  store-scoped authorization model (spec 06 §1, spec 08 §1/§6, ADR 0009). Server-side sessions
+  in Postgres — a new `0002_auth_session` migration + `session` table whose row stores only the
+  SHA-256 hash of the opaque cookie token (never the token itself), with a **30-day rolling**
+  lifetime slid forward on each authenticated use. Secure, http-only session cookie plus a
+  readable CSRF cookie; **CSRF enforced on mutating routes**. Endpoints: signup (desktop-only,
+  server-enforced), login, logout, current-session, and the `/account/stores` switcher.
+  Passwords are **argon2** (argon2-cffi) and never logged. Google OIDC via **authlib** behind a
+  provider seam with a **deterministic offline stub** selected until real Google credentials are
+  configured (a go-live item) — mirroring the model-gateway stub pattern. Store-scoped
+  authorization dependencies (membership + role), an admin-only guard, and per-store seat
+  counting, exercised by an admin-only team surface. Minimal auth lockout/rate-limit reads a
+  Ry-editable `config/auth.json` under the instance data dir (defaults in code) — **M7 hardens
+  it**. (#15)
 
 ### Changed
 

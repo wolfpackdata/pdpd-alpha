@@ -8,10 +8,13 @@ dependencies = [
     "fastapi>=0.115",
     "pydantic>=2.7",
     "pydantic-settings>=2.3",
+    "email-validator>=2.1",
     "sqlalchemy>=2.0.30",
     "alembic>=1.13",
     "psycopg[binary]>=3.1",
     "uvicorn[standard]>=0.30",
+    "argon2-cffi>=23.1",
+    "authlib>=1.3",
 ]
 
 [project.scripts]
@@ -39,6 +42,9 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "W"]
+# B008: FastAPI's dependency-injection idiom is `param = Depends(...)` in the signature —
+# the call in the default is intentional and required, not the bug B008 targets.
+ignore = ["B008"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

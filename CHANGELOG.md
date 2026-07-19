@@ -73,3 +73,12 @@ the scannable one.
 ### Changed
 
 ### Fixed
+
+- **Launchers boot a migrated instance.** `bin/pdpd` / `bin/pdpd-test` (and every
+  programmatic bring-up) now apply `alembic upgrade head` during `runtime.bring_up` — after
+  the per-instance cluster starts and before the app serves — through a single shared upgrade
+  path (`pdpd.db.migrate.upgrade_to_head`). Previously the launch path started a factory-fresh
+  instance against an initialized-but-unmigrated cluster, so every schema-backed request
+  (e.g. signup) failed on missing tables; only the test fixtures applied migrations. The
+  upgrade is idempotent (a no-op once at head) and a failure aborts boot with a clear message
+  rather than serving a half-migrated cluster. (#20)

@@ -15,32 +15,17 @@ import pytest
 
 from pdpd.config import InstanceConfig, resolve_config
 
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
-
 
 def apply_migrations(config: InstanceConfig, password: str) -> None:
     """Run ``alembic upgrade head`` against ``config``'s running cluster.
 
-    Migrations are applied exactly the way the launcher will apply them — through
-    ``migrations/env.py``, pointed at this instance via the ``PDPD_DB_URL`` override — so a
-    fresh per-instance cluster (the spec 07 seam) is what the schema is proven against.
+    Delegates to the product's own single upgrade path (:func:`pdpd.db.migrate.upgrade_to_head`)
+    — the very code the launcher runs on bring-up (issue #20) — so a fresh per-instance
+    cluster (the spec 07 seam) is proven against exactly the migration path production uses.
     """
-    import os
+    from pdpd.db.migrate import upgrade_to_head
 
-    from alembic import command
-    from alembic.config import Config
-
-    cfg = Config(str(BACKEND_ROOT / "alembic.ini"))
-    cfg.set_main_option("script_location", str(BACKEND_ROOT / "src" / "pdpd" / "migrations"))
-    previous = os.environ.get("PDPD_DB_URL")
-    os.environ["PDPD_DB_URL"] = config.database_url(password)
-    try:
-        command.upgrade(cfg, "head")
-    finally:
-        if previous is None:
-            os.environ.pop("PDPD_DB_URL", None)
-        else:
-            os.environ["PDPD_DB_URL"] = previous
+    upgrade_to_head(config, password)
 
 
 def free_port() -> int:

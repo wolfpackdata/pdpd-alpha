@@ -29,6 +29,18 @@ the scannable one.
   endpoint reporting instance identity; Alembic configured with zero migrations. CI runs ruff
   + the test suite (including the two-simultaneous-instances acceptance test) on PRs into
   `develop`. (#12)
+- **Core Postgres schema + append-only version store (M0 unit 2):** SQLAlchemy 2 models and
+  the first Alembic migration (`0001_m0_core`) for the M0 core (spec 03) — identity/tenancy
+  (`account`, `user`, `store`, `store_user`, `store_connection` with a unique `(store_id,
+  scope)` and a `token_ref` pointer into the secrets seam), catalog/PDP identity (`pdp` with
+  store-scoped omnibox indexes, `field_mapping`), the append-only `pdp_version` (content-hash,
+  JSONB field payloads, `~256 KB` body spill to the blob seam, `kind`/`provenance`,
+  `live_from`/`live_until`, first-class `bulk_run_id`), plus `job` (SKIP LOCKED queue shape)
+  and `audit_log`. ADR 0002's four fixed invariants are enforced at the **database** layer by
+  triggers: a `pdp_version` row never UPDATEs except closing a NULL `live_until` exactly once;
+  `baseline`/`published` versions never DELETE while `draft` versions do; `audit_log` refuses
+  UPDATE and DELETE. Migration + invariant tests apply on a fresh per-instance cluster (spec
+  07 seam) and assert every refusal at the DB layer. (#14)
 
 ### Changed
 

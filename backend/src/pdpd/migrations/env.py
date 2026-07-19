@@ -12,11 +12,13 @@ import os
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+# Importing the models package registers every table on Base.metadata — the autogenerate
+# target. (Imported for its side effect; the names themselves are not used here.)
+import pdpd.db.models  # noqa: E402,F401
 from pdpd.config import resolve_config
 from pdpd.db.base import Base
 from pdpd.seams import build_seams
 
-# Zero models import into Base yet; this is the autogenerate target for the next unit.
 target_metadata = Base.metadata
 
 

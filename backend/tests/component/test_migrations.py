@@ -37,11 +37,12 @@ EXPECTED_TABLES = {
     # M2 unit 1 (context memory): the two context-memory layers (spec 03 §8).
     "store_context",
     "store_user_context",
+    # M2 unit 2 (editor session): the ephemeral WIP PDP (spec 03 §3).
+    "wip_state",
 }
 
-# M1+ tables that later migrations own — none may appear yet.
+# M2+ tables that later migrations own — none may appear yet.
 FORBIDDEN_TABLES = {
-    "wip_state",
     "media_item",
     "judge_report",
     "saved_bulk_action",
@@ -79,7 +80,7 @@ def test_migration_applies_and_schema_matches_metadata(migrated_instance):
     # The version is stamped at head.
     with migrated_instance.engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0006_context_memory"
+    assert version == "0007_wip_state"
 
 
 def test_append_only_triggers_installed(migrated_instance):

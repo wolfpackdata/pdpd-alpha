@@ -1,0 +1,265 @@
+"""Editor endpoints — load a PDP, run NL turns (SSE), undo, save-as-draft (spec 01 §4, spec 06).
+
+The core editing loop as an API, store-scoped (``require_membership``) and **sandboxed at every
+point** — no route here can reach a store (no adapter is imported anywhere on the editor path;
+the sandbox-guarantee test asserts it). Mutating routes are CSRF-protected.
+
+* ``GET  /stores/{store_id}/editor/pdps/{pdp_id}/load`` — load the pristine/live version, the
+  session's one stylesheet (``PreviewBlocked`` → 409 without one), both context layers, and the
+  greyed-media placeholder state; creates or resumes the WIP.
+* ``POST /stores/{store_id}/editor/pdps/{pdp_id}/turn`` — one NL turn over the model-gateway
+  **stub**, streamed as **Server-Sent Events** (accepted assumption, spec 02 §3). A turn that
+  fails safely (model error, lost mask token, emission violation) streams an ``error`` event and
+  leaves the WIP unchanged.
+* ``POST /stores/{store_id}/editor/pdps/{pdp_id}/undo`` — undo the last turn (empty stack says so).
+* ``POST /stores/{store_id}/editor/pdps/{pdp_id}/draft`` — save-as-draft fork into a
+  ``pdp_version`` (``kind=draft``).
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from collections.abc import Iterator
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from sqlalchemy.orm import Session as DbSession
+
+from pdpd.auth.dependencies import (
+    AuthContext,
+    current_session,
+    get_db,
+    require_csrf,
+    require_membership,
+)
+from pdpd.catalog.css import PreviewBlockedError
+from pdpd.db.models.identity import StoreUser
+from pdpd.seams import Seams
+from pdpd.stores import editing as editing_service
+
+router = APIRouter(prefix="/stores", tags=["editor"])
+
+# How the streamed body is chunked into SSE ``delta`` events (deterministic; the stub is not a
+# real streaming model — spec 02 §3's accepted assumption is only about the transport shape).
+_SSE_CHUNK = 160
+
+
+# --- seam access -----------------------------------------------------------------------------
+def get_seams(request: Request) -> Seams:
+    return request.app.state.seams
+
+
+# --- schemas ---------------------------------------------------------------------------------
+class CssOut(BaseModel):
+    template_id: str
+    source: str
+    variant_signature: str
+    content: str
+    defined_classes: list[str]
+
+
+class LoadOut(BaseModel):
+    pdp_id: str
+    wip_id: str
+    loaded_version_id: str
+    version_kind: str
+    body: str
+    fields: dict
+    css: CssOut
+    admin_context: str | None
+    user_context: str | None
+    user_context_reminder: bool
+    turn_count: int
+    undo_available: bool
+    expires_at: str
+    greyed_media: list
+
+
+class TurnRequest(BaseModel):
+    prompt: str
+
+
+class UndoOut(BaseModel):
+    undone: bool
+    body: str
+    turn_count: int
+    undo_available: bool
+    message: str | None
+
+
+class DraftOut(BaseModel):
+    version_id: str
+    kind: str
+    content_hash: str
+    turn_count: int
+
+
+# --- helpers ---------------------------------------------------------------------------------
+def _sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+def _chunks(text: str) -> Iterator[str]:
+    if not text:
+        return
+    for i in range(0, len(text), _SSE_CHUNK):
+        yield text[i : i + _SSE_CHUNK]
+
+
+# --- endpoints -------------------------------------------------------------------------------
+@router.get("/{store_id}/editor/pdps/{pdp_id}/load", response_model=LoadOut)
+def load_pdp(
+    store_id: uuid.UUID,
+    pdp_id: uuid.UUID,
+    ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    db: DbSession = Depends(get_db),
+    seams: Seams = Depends(get_seams),
+) -> LoadOut:
+    """Load a PDP into an editing session (spec 01 §4). 409 if the store has no stylesheet."""
+    try:
+        session = editing_service.load_pdp(
+            db, store_id=store_id, pdp_id=pdp_id, user_id=ctx.user.id, blobs=seams.blobs
+        )
+    except PreviewBlockedError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except editing_service.NoLoadableVersionError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+    return LoadOut(
+        pdp_id=str(session.pdp_id),
+        wip_id=str(session.wip_id),
+        loaded_version_id=str(session.loaded_version_id),
+        version_kind=session.version_kind,
+        body=session.body,
+        fields=session.fields,
+        css=CssOut(
+            template_id=str(session.css.template_id),
+            source=session.css.source,
+            variant_signature=session.css.variant_signature,
+            content=session.css.content,
+            defined_classes=list(session.css.defined_classes),
+        ),
+        admin_context=session.admin_context,
+        user_context=session.user_context,
+        user_context_reminder=session.user_context_reminder,
+        turn_count=session.turn_count,
+        undo_available=session.undo_available,
+        expires_at=session.expires_at.isoformat(),
+        greyed_media=list(session.greyed_media),
+    )
+
+
+@router.post("/{store_id}/editor/pdps/{pdp_id}/turn")
+def run_turn(
+    store_id: uuid.UUID,
+    pdp_id: uuid.UUID,
+    payload: TurnRequest,
+    ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    _csrf: AuthContext = Depends(require_csrf),
+    db: DbSession = Depends(get_db),
+    seams: Seams = Depends(get_seams),
+) -> StreamingResponse:
+    """Run one NL turn, streamed as SSE. The turn runs the sandboxed pipeline over the stub gateway.
+
+    The turn is applied to the DB before streaming (so persistence is atomic under ``get_db``);
+    the stream then reports the outcome. On a safe failure the WIP is unchanged and an ``error``
+    event is streamed with the reason.
+    """
+    try:
+        applied = editing_service.apply_turn(
+            db,
+            store_id=store_id,
+            pdp_id=pdp_id,
+            user_id=ctx.user.id,
+            prompt=payload.prompt,
+            gateway=seams.model,
+            blobs=seams.blobs,
+        )
+    except PreviewBlockedError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except editing_service.NoLoadableVersionError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+    result = applied.result
+
+    def stream() -> Iterator[str]:
+        yield _sse("accepted", {"prompt": payload.prompt})
+        if result.applied:
+            for chunk in _chunks(applied.body):
+                yield _sse("delta", {"text": chunk})
+            yield _sse(
+                "complete",
+                {
+                    "status": result.status,
+                    "body": applied.body,
+                    "turn_count": applied.turn_count,
+                    "undo_available": applied.undo_available,
+                    "model": result.model_result.model if result.model_result else None,
+                },
+            )
+        else:
+            # A safe failure — the WIP is unchanged; report it plainly (spec 01 §4).
+            yield _sse(
+                "error",
+                {
+                    "status": result.status,
+                    "reason": result.reason,
+                    "turn_count": applied.turn_count,
+                    "undo_available": applied.undo_available,
+                },
+            )
+
+    return StreamingResponse(stream(), media_type="text/event-stream")
+
+
+@router.post("/{store_id}/editor/pdps/{pdp_id}/undo", response_model=UndoOut)
+def undo_turn(
+    store_id: uuid.UUID,
+    pdp_id: uuid.UUID,
+    ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    _csrf: AuthContext = Depends(require_csrf),
+    db: DbSession = Depends(get_db),
+) -> UndoOut:
+    """Undo the last turn; an empty undo stack says so rather than erroring (spec 01 §4)."""
+    try:
+        outcome = editing_service.undo(db, store_id=store_id, pdp_id=pdp_id, user_id=ctx.user.id)
+    except editing_service.NoLoadableVersionError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return UndoOut(
+        undone=outcome.undone,
+        body=outcome.body,
+        turn_count=outcome.turn_count,
+        undo_available=outcome.undo_available,
+        message=outcome.message,
+    )
+
+
+@router.post("/{store_id}/editor/pdps/{pdp_id}/draft", response_model=DraftOut)
+def save_draft(
+    store_id: uuid.UUID,
+    pdp_id: uuid.UUID,
+    ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    _csrf: AuthContext = Depends(require_csrf),
+    db: DbSession = Depends(get_db),
+    seams: Seams = Depends(get_seams),
+) -> DraftOut:
+    """Save the current WIP as a draft PDP — a ``pdp_version`` fork, ``kind=draft`` (spec 01 §4)."""
+    try:
+        saved = editing_service.save_as_draft(
+            db, store_id=store_id, pdp_id=pdp_id, user_id=ctx.user.id, blobs=seams.blobs
+        )
+    except editing_service.NoLoadableVersionError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+    return DraftOut(
+        version_id=str(saved.version.id),
+        kind=saved.version.kind,
+        content_hash=saved.version.content_hash,
+        turn_count=saved.turn_count,
+    )

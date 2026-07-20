@@ -54,6 +54,16 @@ the scannable one.
 
 ### Fixed
 
+- **The test suite reclaims each instance's data directory the moment its test ends:** every
+  component/acceptance test stands up a real Postgres cluster under its own `tmp_path` (spec 07
+  §6), but pytest keeps a session's `tmp_path` trees on disk until later sessions prune them — so
+  a full run piled up hundreds of ~40 MB clusters and **exhausted the CI runner's disk mid-suite**
+  (`initdb`/the diag writer failing with "No space left on device", never a real assertion). An
+  autouse fixture now `rmtree`s each test's `tmp_path` on teardown — set up first, so finalized
+  last, after every cluster has already stopped — capping peak disk at the one or two clusters live
+  at once instead of the whole session. No test behavior changes; the suite just stops accumulating.
+  Refs #64.
+
 - **The preservation judge now keys entities in prose-bearing wrappers (M4 unit 1):**
   `fence_and_mask` masks a hooked element only when it carries **no visible prose** — a wrapper
   holding both a JS hook and visible copy is prose, and its contents are the rewriter's to edit.

@@ -463,6 +463,76 @@ def test_an_edit_no_page_read_can_see_is_cannot_verify_not_verified(migrated_ins
     assert _kinds(migrated_instance.engine, fx.pdp_id) == ["baseline"]
 
 
+# --- regression: text on the page somewhere is not the paste landing (round-2 F3) ---------------
+# The narrower survivor of the round-1 defect. `added_found` scores the edit's new shingles by set
+# membership, so appending text the theme *already renders somewhere else* — the shipping line in
+# the announcement bar, the returns window in a tab, the warranty note in the footer — finds every
+# added shingle on a page the merchant never touched. Only the two windows spanning the join are
+# genuinely new, so the ratio tends to (n-2)/n and clears any fixed threshold once the append is
+# long enough. The trigger is ordinary merchant behaviour, not adversarial input: the copy
+# merchants most often append to a description is exactly their theme's boilerplate.
+#
+# This is checked through the wired free path against the mock storefront, whose theme chrome
+# carries that boilerplate. A mock that renders `<main>` plus the description alone cannot host
+# the duplicate text at all, so the defect would be invisible here — the page shape is part of
+# what is under test.
+_THEME_ECHO = (
+    "Free shipping on every order over fifty dollars, and free returns for thirty days, "
+    "no questions asked."
+)
+APPENDED_CANDIDATE = REALISTIC_BASELINE.replace("</p>", f" {_THEME_ECHO}</p>")
+
+
+def test_appending_the_themes_own_boilerplate_does_not_verify_an_untouched_page(migrated_instance):
+    """The round-2 blocking defect, end to end: nothing pasted, so nothing recorded.
+
+    Without the positional check this committed a ``kind=published`` /
+    ``provenance=verified_paste`` row, closed the predecessor, filed a diff, billed a publish
+    meter event, and told the merchant their live page was showing the new description — minting
+    an "edited" SKU that was never edited on the live store.
+    """
+    fx = _seed(migrated_instance.engine, baseline=REALISTIC_BASELINE, candidate=APPENDED_CANDIDATE)
+    adapter = MockShopifyAdapter()
+    _paste(adapter, REALISTIC_BASELINE)  # the live page still shows the OLD copy
+    _prepare(migrated_instance, fx)
+
+    result = _check(migrated_instance, fx, adapter)
+
+    assert result.status == free.NOT_FOUND_ON_PAGE, (
+        f"an unpasted append of theme boilerplate reported {result.status!r}"
+    )
+    assert result.verified is False and result.version is None
+    assert _kinds(migrated_instance.engine, fx.pdp_id) == ["baseline"]
+
+
+def test_no_meter_event_is_billed_for_the_unpasted_append(migrated_instance):
+    """The consequence half: an unverified check must not bill a publish."""
+    fx = _seed(migrated_instance.engine, baseline=REALISTIC_BASELINE, candidate=APPENDED_CANDIDATE)
+    adapter = MockShopifyAdapter()
+    _paste(adapter, REALISTIC_BASELINE)
+    _prepare(migrated_instance, fx)
+
+    _check(migrated_instance, fx, adapter)
+
+    with build_sessionmaker(migrated_instance.engine)() as db:
+        assert db.scalars(select(UsageEvent)).all() == []
+
+
+def test_the_same_append_verifies_once_the_merchant_actually_pastes_it(migrated_instance):
+    """The true-positive arm — and the theme's own copy of that boilerplate is still on the page,
+    which is precisely what makes the two cases hard to tell apart."""
+    fx = _seed(migrated_instance.engine, baseline=REALISTIC_BASELINE, candidate=APPENDED_CANDIDATE)
+    adapter = MockShopifyAdapter()
+    _paste(adapter, REALISTIC_BASELINE)
+    _prepare(migrated_instance, fx)
+    _paste(adapter, APPENDED_CANDIDATE)  # now it really is in the description
+
+    result = _check(migrated_instance, fx, adapter)
+
+    assert result.status == free.VERIFIED, result.message
+    assert _kinds(migrated_instance.engine, fx.pdp_id) == ["baseline", "published"]
+
+
 # --- regression: a repeat check is not a repeat publish (round-1 F2) ----------------------------
 def test_repeat_checks_never_pile_up_duplicate_published_versions(migrated_instance):
     """Every successful check used to append another published row, close the previous one, and

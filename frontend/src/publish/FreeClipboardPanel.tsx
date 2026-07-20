@@ -144,13 +144,17 @@ export function FreeClipboardPanel({
           role={check.settled ? undefined : "alert"}
         >
           <p className="publish-body">{check.message}</p>
-          {/* Retry only where retrying could change the answer. A settled check — the paste
-              landed, or it had already landed and been recorded — is done, not an alert. */}
-          {!check.settled && (
-            <div className="free-actions">
-              <button type="button" className="btn btn-secondary" onClick={keepWorking}>
-                {handoff.keep_working_label}
-              </button>
+          <div className="free-actions">
+            {/* Always the way back to editing. It is not a retry — it is the only control that
+                un-greys the preview, so removing it on a settled check strands the merchant:
+                an unchanged version reads "change something first, then copy it across" while
+                the control that lets them go and change something is gone. */}
+            <button type="button" className="btn btn-secondary" onClick={keepWorking}>
+              {handoff.keep_working_label}
+            </button>
+            {/* Retry only where retrying could change the answer. A settled check — the paste
+                landed, or it had already landed and been recorded — is done, not an alert. */}
+            {!check.settled && (
               <button
                 type="button"
                 className="btn btn-primary"
@@ -159,8 +163,8 @@ export function FreeClipboardPanel({
               >
                 {handoff.check_label}
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       )}
 

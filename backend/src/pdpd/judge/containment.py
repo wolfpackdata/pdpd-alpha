@@ -28,6 +28,7 @@ Pure module — HTML in, verdict out, no DB / model / network — so the matrix 
 
 from __future__ import annotations
 
+import difflib
 import re
 from dataclasses import dataclass
 from enum import StrEnum
@@ -56,6 +57,23 @@ __all__ = [
 _DROP_TAGS = ("script", "style", "noscript", "template", "head")
 _WHITESPACE_RE = re.compile(r"\s+")
 _PUNCT_RE = re.compile(r"[^\w\s]", re.UNICODE)
+
+#: Elements that start a new line for a reader. Flattening a page into one string pretends
+#: ``</div><div>`` is a word space and so manufactures adjacencies that no visitor ever sees —
+#: which is exactly the hole :func:`delta_containment`'s junction check has to close.
+_BLOCK_TAGS = frozenset(
+    {
+        "address", "article", "aside", "blockquote", "br", "dd", "details", "div", "dl", "dt",
+        "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6",
+        "header", "hr", "li", "main", "nav", "ol", "p", "pre", "section", "summary", "table",
+        "tbody", "td", "tfoot", "th", "thead", "tr", "ul",
+    }
+)  # fmt: skip
+
+#: Segment separator inserted at block boundaries before normalization, and carried through
+#: tokenization as a token of its own. It is not a ``\w`` character, so it can never collide with
+#: a word of normalized prose.
+_BLOCK_MARK = "\x1e"
 
 #: SPA root-mount ids: an empty element with one of these ids is the tell of a client-rendered
 #: storefront (React ``root``/``__next``, Nuxt ``__nuxt``, Gatsby ``___gatsby``, Vue ``q-app``).
@@ -145,6 +163,42 @@ def _normalized_tokens(raw: str, config: ContainmentConfig) -> list[str]:
     """HTML-strip, normalize, and tokenize a value into comparison words."""
     normalized = normalize_text(visible_text(raw), strip_punctuation=config.strip_punctuation)
     return normalized.split()
+
+
+def _visible_segments(html: str) -> list[str]:
+    """The visible prose of a fragment, split where a reader would see a line start.
+
+    Same extraction as :func:`visible_text`, except that block-level elements bound a segment
+    instead of dissolving into the surrounding run of words.
+    """
+    soup = BeautifulSoup(html or "", "html.parser")
+    for tag in soup(list(_DROP_TAGS)):
+        tag.decompose()
+    for tag in soup.find_all(list(_BLOCK_TAGS)):
+        tag.insert_before(NavigableString(_BLOCK_MARK))
+        tag.insert_after(NavigableString(_BLOCK_MARK))
+    parts: list[str] = []
+    for node in soup.descendants:
+        if isinstance(node, NavigableString) and not isinstance(node, Comment):
+            parts.append(str(node))
+    return " ".join(parts).split(_BLOCK_MARK)
+
+
+def _block_tokens(raw: str, config: ContainmentConfig) -> list[str]:
+    """Comparison words with :data:`_BLOCK_MARK` standing in for each block boundary.
+
+    Empty segments are dropped rather than emitted, so the nested wrappers a real theme is built
+    from (``<main><div><div><p>``) collapse to a single boundary instead of a run of them.
+    """
+    tokens: list[str] = []
+    for segment in _visible_segments(raw or ""):
+        words = normalize_text(segment, strip_punctuation=config.strip_punctuation).split()
+        if not words:
+            continue
+        if tokens:
+            tokens.append(_BLOCK_MARK)
+        tokens.extend(words)
+    return tokens
 
 
 def _shingles(tokens: list[str], size: int) -> list[str]:
@@ -257,6 +311,10 @@ class DeltaResult:
 
     Both halves are load-bearing. ``added_found`` alone would miss a deletion-only edit (removing
     a paragraph adds no shingles); ``removed_present`` alone would miss a pure append.
+
+    Both halves are also **set-membership** measures — they ask whether the edit's shingles exist
+    *somewhere* on the page, never whether they exist *there*. That is not enough on its own, and
+    ``junctions_found`` is the third half that makes it enough; see :func:`delta_containment`.
     """
 
     landed: bool
@@ -264,8 +322,12 @@ class DeltaResult:
     added_found: float
     #: Fraction of the shingles this edit removed that are *still* on the page (0.0 if none).
     removed_present: float
+    #: Fraction of the edit's **junction** shingles found on the page — the positional half
+    #: (1.0 when the edit has no junction to check, e.g. a whole-body replacement).
+    junctions_found: float
     added_total: int
     removed_total: int
+    junction_total: int = 0
 
     @property
     def has_delta(self) -> bool:
@@ -278,6 +340,39 @@ class DeltaResult:
         return bool(self.added_total or self.removed_total)
 
 
+def _junction_shingles(
+    previous_tokens: list[str], candidate_tokens: list[str], size: int
+) -> list[str]:
+    """The candidate shingles that **straddle** an edit boundary.
+
+    Diff the two token streams; every non-``equal`` opcode contributes the two candidate-side
+    positions where new material meets surviving context. A junction shingle is a window that
+    spans one of those positions, so it contains words from *both* sides — and a window like that
+    can only exist on the page if the edit landed **in that spot**. Text merely present elsewhere
+    on the page can satisfy every other measure here; it cannot satisfy this one.
+
+    An edit with no surviving context on either side (a whole-body replacement, a change at the
+    very start or very end of the value) produces no junctions, and the caller treats that as
+    "nothing to assert" rather than as a failure.
+    """
+    matcher = difflib.SequenceMatcher(None, previous_tokens, candidate_tokens, autojunk=False)
+    boundaries: set[int] = set()
+    for tag, _i1, _i2, j1, j2 in matcher.get_opcodes():
+        if tag != "equal":
+            boundaries.add(j1)
+            boundaries.add(j2)
+
+    total = len(candidate_tokens)
+    seen: dict[str, None] = {}
+    for boundary in sorted(boundaries):
+        # Windows [start, start+size) with start < boundary < start+size — i.e. straddling.
+        first = max(0, boundary - size + 1)
+        last = min(boundary - 1, total - size)
+        for start in range(first, last + 1):
+            seen.setdefault(" ".join(candidate_tokens[start : start + size]), None)
+    return list(seen)
+
+
 def delta_containment(
     previous: str,
     candidate: str,
@@ -286,10 +381,30 @@ def delta_containment(
 ) -> DeltaResult:
     """Measure whether the change from ``previous`` to ``candidate`` is visible in ``haystack``.
 
-    All three sides are HTML-stripped and normalized on the same shingles
-    :func:`text_containment` uses, so the two checks share a currency and a threshold:
-    ``match_threshold`` of the added shingles must be found, and no more than
-    ``1 - match_threshold`` of the removed ones may remain.
+    Three conditions, all required:
+
+    * ``match_threshold`` of the **added** shingles must be found on the page;
+    * no more than ``1 - match_threshold`` of the **removed** ones may remain;
+    * ``match_threshold`` of the **junction** shingles must be found — the positional half.
+
+    The third is not a refinement of the first two, it is the load-bearing one. The first two are
+    set-membership questions, and set membership cannot distinguish *"these words are on the page"*
+    from *"these words are on the page **here**"*. That gap has a false-success failure mode with
+    an entirely ordinary trigger: append text the theme already renders somewhere else — shipping
+    terms, a returns window, a care note, the kind of boilerplate that lives in the announcement
+    bar or a "Shipping & returns" tab — and every added shingle is found on a page the merchant
+    never touched. Only the two windows spanning the join are genuinely new, so ``added_found``
+    tends to ``(n-2)/n`` and crosses **any** fixed threshold once the appended text is long enough
+    (at 0.85, from 14 words). Raising the threshold cannot close it; asking a positional question
+    can, and that is what the junctions are.
+
+    The junction check is measured on **block-aware** token streams (:func:`_block_tokens`), for
+    the same reason: flattening a page into one string makes the last word of the description and
+    the first word of the next section look adjacent, which would hand the check a junction the
+    reader never sees. It is measured a second time on the flat streams and the better of the two
+    is taken, so a platform that re-wraps the merchant's paragraphs on paste — merging blocks that
+    the candidate keeps apart — does not read as a failed paste. Both passes are scored against
+    the *block-aware* page, so neither can be satisfied by a phantom adjacency.
     """
     prev_shingles = set(_shingles(_normalized_tokens(previous or "", config), config.shingle_size))
     cand_shingles = set(_shingles(_normalized_tokens(candidate or "", config), config.shingle_size))
@@ -301,15 +416,40 @@ def delta_containment(
     added_found = len(added & page_shingles) / len(added) if added else 1.0
     removed_present = len(removed & page_shingles) / len(removed) if removed else 0.0
 
+    # The positional half. The page is always read block-aware; the edit is read both ways.
+    page_blocks = set(_shingles(_block_tokens(haystack or "", config), config.shingle_size))
+    junction_sets = (
+        _junction_shingles(
+            _block_tokens(previous or "", config),
+            _block_tokens(candidate or "", config),
+            config.shingle_size,
+        ),
+        _junction_shingles(
+            _normalized_tokens(previous or "", config),
+            _normalized_tokens(candidate or "", config),
+            config.shingle_size,
+        ),
+    )
+    scored = [
+        (sum(1 for shingle in junctions if shingle in page_blocks) / len(junctions), len(junctions))
+        for junctions in junction_sets
+        if junctions
+    ]
+    junctions_found, junction_total = max(scored, default=(1.0, 0))
+
     landed = (
-        added_found >= config.match_threshold and removed_present <= 1.0 - config.match_threshold
+        added_found >= config.match_threshold
+        and removed_present <= 1.0 - config.match_threshold
+        and junctions_found >= config.match_threshold
     )
     return DeltaResult(
         landed=landed,
         added_found=added_found,
         removed_present=removed_present,
+        junctions_found=junctions_found,
         added_total=len(added),
         removed_total=len(removed),
+        junction_total=junction_total,
     )
 
 

@@ -29,7 +29,10 @@ manifest", applied to the hand-off):
 
 * the candidate is contained in the page (:func:`text_containment` — unchanged);
 * the **text delta** landed (:func:`~pdpd.judge.containment.delta_containment`) — what the edit
-  added is present, what it removed is gone;
+  added is present, what it removed is gone, and the edit's **junctions** are on the page, so the
+  new wording is where the edit put it rather than merely somewhere on the page (without that
+  third, positional condition, appending boilerplate the theme already renders elsewhere — a
+  shipping line, a returns window — verifies against a page the merchant never touched);
 * the **tail** landed (:func:`~pdpd.judge.containment.tail_containment`) — a clipboard paste
   fails at the end, and whole-value containment shrugs off a missing final 15% that takes the
   review widget and the structured data with it;
@@ -501,6 +504,7 @@ def verify_paste(
                 prompt_text=(
                     f"ratio={result.ratio:.3f} added_found={delta.added_found:.3f} "
                     f"removed_present={delta.removed_present:.3f} "
+                    f"junctions_found={delta.junctions_found:.3f}/{delta.junction_total} "
                     f"tail={tail.ratio:.3f} missing_entities={len(missing_entities)}"
                 ),
             )

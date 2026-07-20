@@ -143,7 +143,48 @@ describe("FreeClipboardPanel — the free path (spec 01 §8b, design 04 §B5)", 
     expect(
       screen.queryByRole("button", { name: /i pasted and launched, now check/i }),
     ).not.toBeInTheDocument();
+    // ...but the way back to editing survives: settled removes the retry, never the exit.
+    expect(screen.getByRole("button", { name: /keep working on this option/i })).toBeInTheDocument();
     expect(verified).toEqual([]); // nothing new was recorded, so nothing to react to
+  });
+
+  it("an unchanged version tells the merchant to change something and leaves them able to", async () => {
+    // `already_published` against a live *baseline* — a version never published — says "change
+    // something first, then copy it across". Hiding every button on the settled branch removed
+    // the only control that un-greys the preview, so the panel gave an instruction and then took
+    // away the means to follow it: a dead end that needed a page reload to escape.
+    const user = userEvent.setup();
+    installPublishServer({
+      checkOutcomes: [
+        checkResult({
+          status: "already_published",
+          verified: false,
+          version_id: null,
+          diff_ref: null,
+          message:
+            "This is already the description pdpd has on file for your live page, so there's " +
+            "nothing new to record. Change something first, then copy it across.",
+        }),
+      ],
+    });
+    const greyed: boolean[] = [];
+    render(
+      <FreeClipboardPanel
+        storeId={STORE_ID}
+        pdpId={PDP_ID}
+        csrfToken="csrf-1"
+        onGreyedChange={(g) => greyed.push(g)}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /copy my description/i }));
+    await user.click(await screen.findByRole("button", { name: /i pasted and launched, now check/i }));
+    expect(await screen.findByText(/change something first/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /keep working on this option/i }));
+
+    expect(greyed.at(-1)).toBe(false); // the preview is editable again
+    expect(screen.getByRole("button", { name: /copy my description/i })).toBeInTheDocument();
   });
 
   it("a paste that didn't land fails honestly and offers another go", async () => {

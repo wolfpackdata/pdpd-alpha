@@ -12,6 +12,50 @@ the scannable one.
 
 ### Fixed
 
+- **The free path no longer verifies an append of text the theme already shows (M3 unit 5):** the
+  delta check closed the general false-success case but kept measuring the edit by **set
+  membership** — *are these shingles somewhere on the page* — never by position. A page read
+  flattens the **whole** rendered page into the haystack (announcement bar, nav, tabs, footer), and
+  the copy merchants most often append to a description is exactly the boilerplate their theme
+  already displays: shipping terms, a returns window, a warranty line. For a pure append of *n*
+  words only the two windows spanning the join are genuinely new, so `added_found` tends to
+  `(n-2)/n` and crossed the 0.85 threshold at **14 words** — *"Free shipping on every order over
+  fifty dollars, and free returns for thirty days, no questions asked"* is 17. An append removes
+  nothing and whole-value and tail containment are trivially satisfied, so all three conditions
+  passed against a page the merchant never touched: a `kind=published` / `provenance=verified_paste`
+  row committed, the predecessor closed, a diff filed, a publish meter event billed, and the
+  merchant told *"Found it — your live page is showing the new description."* Raising the threshold
+  cannot fix it, since `(n-2)/n` tends to 1.0 for a long enough append; the signal had to become
+  **positional**. `delta_containment` now also requires the edit's **junction** shingles — the
+  windows straddling each edit boundary, containing words from both the new material and the
+  surviving context — to be on the page. A junction can only exist there if the edit landed there,
+  and the check does not dilute with the length of the append. Junctions are measured on
+  **block-aware** token streams, so the last word of the description and the first word of the next
+  section are no longer treated as adjacent: flattening a page must not manufacture the very
+  adjacency the check looks for. The edit is measured both block-aware and flat and the better
+  score taken, so a platform that re-wraps the merchant's paragraphs on paste does not read as a
+  failed paste. An edit with no surviving context to anchor against (a first body, a whole-body
+  replacement) asserts no junction rather than failing. (#44)
+
+- **The mock storefront renders theme chrome, so page-read defects have somewhere to hide (M3 unit
+  5):** `_render_theme` emitted `<main>` plus the description alone. A real storefront page is
+  mostly *not* the description, and every check runs against the whole flattened page — so the mock
+  was testing the free path against a page shape that does not exist in production, and the append
+  defect above was invisible end-to-end. The mock now renders an announcement bar, nav, a
+  "Shipping & returns" tab, care instructions and a footer, deliberately carrying the boilerplate
+  merchants append to their own descriptions. Relatedly, the `mangle` knob now applies only to
+  products pdpd has actually **written** to, per its own contract ("mangles *written* content...so
+  *read-back* containment fails"): mangling the pre-publish read as well made a mangle fixture look
+  like a page whose body pdpd does not own, a different refusal entirely. (#44)
+
+- **A settled check no longer strands the merchant with no way back to editing (M3 unit 5):**
+  `FreeClipboardPanel` hid **both** buttons on the `settled` branch, including *"Keep working on
+  this option"* — the only control that un-greys the preview. Checking an unchanged version against
+  a live baseline answers *"there's nothing new to record. Change something first, then copy it
+  across"* while removing the means to go and change something; the preview stayed at
+  `opacity:.4; pointer-events:none` until a page reload. Settled now removes the **retry** button
+  only, never the exit. (#44)
+
 - **The free path no longer reports "verified" for a page the merchant never pasted into (M3 unit
   5):** free-tier paste verification measured plain **containment of the candidate** in the live
   page. That is the right question on the paid read-back — pdpd wrote the exact bytes and only

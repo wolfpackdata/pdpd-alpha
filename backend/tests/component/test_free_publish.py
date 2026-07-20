@@ -37,6 +37,8 @@ from pdpd.db.session import build_sessionmaker
 from pdpd.db.version_store import content_hash
 from pdpd.seams.model_gateway import StubModelGateway
 from pdpd.stores import free_publish as free
+from pdpd.stores import metrics_baseline as metrics_baseline_service
+from pdpd.stores import tracked_sku as tracked_sku_service
 
 pytestmark = pytest.mark.component
 
@@ -579,3 +581,59 @@ def test_checking_a_version_that_is_already_the_live_baseline_records_nothing(mi
     assert result.version is None  # a baseline is not a published version
     assert "Change something first" in result.message
     assert _kinds(migrated_instance.engine, fx.pdp_id) == ["baseline"]
+
+
+# --- the free-tier honesty rule (issue #64) ---------------------------------------------------
+def test_unverified_copy_creates_no_metrics_baseline_or_tracked_sku(migrated_instance):
+    """An unverified clipboard copy must never start a baseline or a tracked SKU (issue #64).
+
+    Even with an adapter available at copy time (which does capture the pristine *content*
+    baseline), the metrics baseline and the tracked-SKU membership stay uncreated: on free they
+    only ever come into being at a verified paste — the one publish pdpd can attribute.
+    """
+    fx = _seed(migrated_instance.engine, baseline=CLEAN_BASELINE, candidate=CLEAN_CANDIDATE)
+    adapter = MockShopifyAdapter()
+    with build_sessionmaker(migrated_instance.engine)() as db:
+        free.prepare_clipboard(
+            db,
+            store_id=fx.store_id,
+            pdp_id=fx.pdp_id,
+            user_id=fx.user_id,
+            blobs=migrated_instance.seams.blobs,
+            gateway=StubModelGateway(),
+            adapter=adapter,
+        )
+        db.commit()
+
+    with build_sessionmaker(migrated_instance.engine)() as db:
+        assert (
+            metrics_baseline_service.metrics_baseline_for(
+                db, store_id=fx.store_id, pdp_id=fx.pdp_id
+            )
+            is None
+        )
+        assert tracked_sku_service.is_tracked(db, store_id=fx.store_id, pdp_id=fx.pdp_id) is False
+
+
+def test_verified_paste_creates_the_metrics_baseline_and_tracks_the_sku(migrated_instance):
+    """A verified paste — and only it — starts the baseline and tracks the SKU (issue #64)."""
+    fx = _seed(migrated_instance.engine, baseline=CLEAN_BASELINE, candidate=CLEAN_CANDIDATE)
+    adapter = MockShopifyAdapter()
+    _prepare(migrated_instance, fx)
+    _paste(adapter, CLEAN_CANDIDATE)
+
+    result = _check(migrated_instance, fx, adapter)
+    assert result.status == free.VERIFIED, result.message
+
+    with build_sessionmaker(migrated_instance.engine)() as db:
+        assert (
+            metrics_baseline_service.metrics_baseline_for(
+                db, store_id=fx.store_id, pdp_id=fx.pdp_id
+            )
+            is not None
+        )
+        # Published through pdpd (via a verified paste) → tracked as pdpd_published, on free.
+        assert (
+            tracked_sku_service.tracked_reason(db, store_id=fx.store_id, pdp_id=fx.pdp_id)
+            == tracked_sku_service.PDPD_PUBLISHED
+        )

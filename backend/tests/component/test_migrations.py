@@ -51,11 +51,15 @@ EXPECTED_TABLES = {
     # is immutable and a tag is not (spec 01 §10).
     "version_tag",
     # M5 unit 1 (report ingestion): the append-only mirror of the platform's own reports
-    # (spec 03 §6). Population (tracked_sku) and baselines land in later units.
+    # (spec 03 §6).
     "metrics_observation",
+    # M5 unit 2 (tracked-SKU population + baseline): the R8 membership intervals and the pre-edit
+    # KPI t₀ snapshot (spec 03 §6).
+    "tracked_sku",
+    "metrics_baseline",
 }
 
-# M3+ tables that later migrations own — none may appear yet.
+# Later-milestone tables that later migrations own — none may appear yet.
 FORBIDDEN_TABLES = {
     "saved_bulk_action",
     "bulk_run",
@@ -63,8 +67,6 @@ FORBIDDEN_TABLES = {
     "bulk_page_outcome",
     "credit_ledger",
     "spend_cap",
-    "tracked_sku",
-    "metrics_baseline",
     "external_source",
     "source_binding",
     "source_group_rule",
@@ -90,7 +92,7 @@ def test_migration_applies_and_schema_matches_metadata(migrated_instance):
     # The version is stamped at head.
     with migrated_instance.engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0013_metrics_observation"
+    assert version == "0014_tracked_sku_baseline"
 
 
 def test_append_only_triggers_installed(migrated_instance):

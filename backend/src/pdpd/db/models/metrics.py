@@ -91,3 +91,119 @@ class MetricsObservation(Base):
         # index scan, never a per-store sweep (spec 02 §4 scale posture).
         sa.Index("ix_metrics_observation_mirror", "store_id", "pdp_id", "window", "observed_at"),
     )
+
+
+#: Why a SKU is in the tracked population (spec 03 §6, R8). ``sold_window`` = it had a sale in the
+#: tier's trailing sale window; ``pdpd_published`` = it was published through pdpd (the exception
+#: that tracks a SKU on *any* tier regardless of sales, and never leaves the population).
+TRACKED_SKU_REASON = sa.Enum("sold_window", "pdpd_published", name="tracked_sku_reason")
+
+
+class TrackedSku(Base):
+    """A membership interval of the tracked-SKU population (spec 03 §6, R8), store-scoped.
+
+    The population is the set of SKUs pdpd measures (FR-7). R8 fixes it on both tiers:
+
+    * **free** — every SKU with at least one sale in the trailing 30 days;
+    * **paid** — every SKU with at least one sale in the trailing 2 years (the *living* catalog,
+      not the graveyard);
+    * **every tier** — every SKU published through pdpd, sold or not (the standing-test-SKU case).
+
+    **Membership is temporal, not a flag.** A SKU entering the population opens a row
+    (``until`` NULL); a SKU leaving as its sale window rolls **closes** the row (``until`` set) —
+    it is never deleted and its ``reason``/``since`` are never rewritten, so entry and exit are
+    both a matter of record (the issue's "recorded, never silently rewritten"). A re-entry opens a
+    fresh interval; a reason change (a ``sold_window`` SKU that later gets published) closes the
+    old interval and opens a ``pdpd_published`` one. The current population is the open intervals.
+
+    A ``pdpd_published`` interval never closes on a window roll — that is the R8 exception, and it
+    is why the *reason* is load-bearing: it decides exit eligibility. The append-only/only-close
+    discipline is enforced at the database layer (a trigger), like ``pdp_version``.
+    """
+
+    __tablename__ = "tracked_sku"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    store_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("store.id"), nullable=False, index=True
+    )
+    pdp_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("pdp.id"), nullable=False, index=True)
+    reason: Mapped[str] = mapped_column(TRACKED_SKU_REASON, nullable=False)
+    # When this membership interval opened. Half-open like the version chain: [since, until).
+    since: Mapped[dt.datetime] = mapped_column(
+        sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+    )
+    # NULL while the SKU is in the population; set exactly once when it leaves (the only permitted
+    # mutation, enforced by trigger). A closed interval is history, never deleted.
+    until: Mapped[dt.datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    created_at: Mapped[dt.datetime] = created_at()
+
+    __table_args__ = (
+        # At most one open interval per PDP, ever — idempotent refreshes and racing publishes
+        # cannot both open a second membership. The current-population lookup rides this too.
+        sa.Index(
+            "uq_tracked_sku_one_open",
+            "store_id",
+            "pdp_id",
+            unique=True,
+            postgresql_where=sa.text("until IS NULL"),
+        ),
+        # Per-PDP membership history (every interval, oldest first) — the entry/exit record.
+        sa.Index("ix_tracked_sku_pdp_since", "store_id", "pdp_id", "since"),
+    )
+
+
+class MetricsBaseline(Base):
+    """The pre-edit KPI snapshot captured at first edit — the ROI ``t₀`` (spec 03 §6, FR-7).
+
+    **Irreplaceable and captured once, ever.** ``% change vs the pre-edit baseline`` (FR-7) is only
+    meaningful against a snapshot of the platform's KPIs from *before* the edit went live, and once
+    the edit publishes that pre-edit state is gone. So the baseline is captured before anything
+    publishes (paid: at the publish pre-read; free: at the verified paste — the only free event
+    pdpd can attribute, per the free-tier honesty rule), and it is **never recomputed** — a second
+    capture is a single indexed lookup that returns the existing row.
+
+    This is the metrics-side companion to M4's version-side baseline (the pristine *content*,
+    ``pdp_version kind=baseline``): that one preserves the original page, this one preserves the
+    original numbers. Both hang off the same first-edit moment.
+
+    ``snapshot`` is the KPIs the platform reported at ``t₀``, keyed by window (``30d``/``90d``/
+    ``365d``) then KPI — **only** the KPIs the platform declared *and* returned. A window or KPI the
+    platform did not supply is simply absent (absent means absent — never zero-filled); an empty
+    snapshot is a legitimate "not enough data at t₀" baseline. ``supplied_kpis`` records, per
+    window, which KPIs the platform said it could supply — the honesty record that keeps "the
+    platform doesn't report traffic" distinct from "traffic was zero at t₀".
+
+    Immutable at the database layer (a trigger blocks UPDATE and DELETE), so the irreplaceable
+    snapshot cannot be silently recomputed or dropped.
+    """
+
+    __tablename__ = "metrics_baseline"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    store_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("store.id"), nullable=False, index=True
+    )
+    # One baseline per PDP, ever (the unique constraint) — the irreplaceable ``t₀``.
+    pdp_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("pdp.id"), nullable=False)
+    # The SKU the snapshot was read for, recorded for provenance. NULL when the PDP carries no SKU
+    # (no reportable key) — the baseline is still captured, honestly empty.
+    sku: Mapped[str | None] = mapped_column(sa.String(255))
+    captured_at: Mapped[dt.datetime] = mapped_column(
+        sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+    )
+    # {window: {kpi: value}} — only declared-and-returned KPIs; absence is absence.
+    snapshot: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=sa.text("'{}'::jsonb")
+    )
+    # {window: [kpi, ...]} — which KPIs the platform declared it could supply, per window.
+    supplied_kpis: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=sa.text("'{}'::jsonb")
+    )
+    created_at: Mapped[dt.datetime] = created_at()
+
+    __table_args__ = (
+        # One baseline per PDP, ever — the irreplaceable-t₀ guarantee, enforced by the database so
+        # two racing first-edits cannot both capture a snapshot.
+        sa.UniqueConstraint("pdp_id", name="uq_metrics_baseline_one_per_pdp"),
+    )

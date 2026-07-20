@@ -35,6 +35,22 @@ interface Props {
   tier?: "free" | "paid";
   /** Open the field-mapping screen (the route out of the §8 precondition block). */
   onOpenMapping?: (mappingPath: string) => void;
+  /**
+   * A version handed over by the Version Manager's *edit this version* (spec 01 §10).
+   *
+   * It loads the page normally — so the live side of the carousel is still what is on the
+   * storefront right now — and then replaces the **WIP side** with the chosen version's content.
+   * That asymmetry is the point: the merchant is comparing an old version against today's live
+   * page, which is exactly the comparison that tells them whether to put it back.
+   */
+  versionHandoff?: {
+    pdpId: string;
+    versionId: string;
+    fields: Record<string, string>;
+    label: string;
+  } | null;
+  /** Reports whether the working copy differs from the live page — the hand-off warning's gate. */
+  onWipDirtyChange?: (dirty: boolean) => void;
 }
 
 // The loaded editing session as the page holds it: the merchant CSS, the live baseline (the
@@ -62,6 +78,8 @@ export function EditorPage({
   storeEmail = "",
   tier = "free",
   onOpenMapping,
+  versionHandoff = null,
+  onWipDirtyChange,
 }: Props) {
   const [csrfToken, setCsrfToken] = useState("");
   const [session, setSession] = useState<Session | null>(null);
@@ -146,6 +164,49 @@ export function EditorPage({
     },
     [storeId, csrfToken],
   );
+
+  // --- the Version Manager hand-off (spec 01 §10's "edit this version") ------------------------
+  // Load the page for real, then swap only the WIP side. Loading a version is NOT a revert and
+  // must not look like one: nothing is published, the live side still shows the storefront, and
+  // the merchant's next act is an ordinary publish if they want it.
+  useEffect(() => {
+    if (!versionHandoff) return;
+    let cancelled = false;
+    setLoading(true);
+    void (async () => {
+      try {
+        const loaded: LoadedSession = await loadPdp(storeId, versionHandoff.pdpId);
+        if (cancelled) return;
+        const body = versionHandoff.fields.description ?? loaded.body;
+        setSession({
+          pdpId: loaded.pdp_id,
+          pdpTitle: versionHandoff.label,
+          css: loaded.css.content,
+          liveBody: loaded.body,
+          wipBody: body,
+          turnCount: loaded.turn_count,
+          undoAvailable: loaded.undo_available,
+          userContext: loaded.user_context ?? "",
+        });
+        setPreview((p) => onLoadChange(p));
+      } catch {
+        if (!cancelled) {
+          setLoadError("pdpd couldn't open that version in the editor. Nothing was changed.");
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [versionHandoff, storeId]);
+
+  // "Unsaved work" is an honest comparison, not a keystroke flag: the working copy differs from
+  // what is live. A merchant who has only opened a page has nothing to lose and is not warned.
+  useEffect(() => {
+    onWipDirtyChange?.(session != null && session.wipBody !== session.liveBody);
+  }, [session, onWipDirtyChange]);
 
   const [drawerCollapsed, setDrawerCollapsed] = useState(false);
   // The free path greys the preview out while the clipboard hand-off is up (spec 01 §8b): the

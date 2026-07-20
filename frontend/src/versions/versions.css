@@ -1,0 +1,407 @@
+/* The Version Manager (spec 01 §10; design 04 §D, design 05 §3).
+ *
+ * Dense-table grammar, as the design rules: identity columns first, numbers right-aligned with
+ * tabular figures so change counts compare down the column at a glance, and the live-page link
+ * carried inline on the identity cell rather than as its own column.
+ *
+ * One thing here is meaning rather than decoration: the **live badge**. Exactly one version of a
+ * page is live at any instant (the temporal chain's invariant), so the badge is a fact about the
+ * store, and it is the only element in this surface that takes the accent colour — a merchant
+ * never has to decode which entry is the one their customers are seeing.
+ */
+
+.version-manager {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 24px;
+  max-width: 1100px;
+}
+
+.vm-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vm-title {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 600;
+}
+
+.vm-subtitle,
+.vm-muted {
+  margin: 0;
+  color: var(--color-text-muted, #5b6270);
+  line-height: 1.5;
+}
+
+.vm-note {
+  max-width: 60ch;
+}
+
+.vm-error {
+  margin: 0;
+  color: var(--color-alert, #b3261e);
+  line-height: 1.5;
+}
+
+.vm-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.vm-input,
+.vm-select {
+  padding: 8px 10px;
+  border: 1px solid var(--color-border, #d5d8dd);
+  border-radius: 6px;
+  font: inherit;
+  background: var(--color-surface, #fff);
+}
+
+.vm-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vm-search .vm-input {
+  min-width: 260px;
+}
+
+/* --- the table ------------------------------------------------------------------------------ */
+.vm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.vm-caption {
+  text-align: left;
+  padding-bottom: 8px;
+  color: var(--color-text-muted, #5b6270);
+  font-size: 0.875rem;
+}
+
+.vm-table th,
+.vm-table td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border, #e3e5e9);
+  vertical-align: top;
+}
+
+.vm-table th {
+  font-size: 0.8125rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted, #5b6270);
+}
+
+/* Tabular numerals: the change count is meant to be compared down the column, not read. */
+.vm-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.vm-sku {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vm-product-title {
+  display: block;
+  font-weight: 600;
+}
+
+.vm-livelink {
+  font-size: 0.8125rem;
+}
+
+.vm-row-open > td {
+  border-bottom-color: transparent;
+}
+
+.vm-history-row > td {
+  background: var(--color-surface-sunken, #f6f7f9);
+  padding: 16px;
+}
+
+.vm-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --- the empty state ------------------------------------------------------------------------ */
+.vm-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 32px;
+  border: 1px dashed var(--color-border, #d5d8dd);
+  border-radius: 8px;
+}
+
+.vm-empty-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.vm-empty-body {
+  margin: 0;
+  max-width: 60ch;
+  line-height: 1.5;
+  color: var(--color-text-muted, #5b6270);
+}
+
+/* --- one page's history --------------------------------------------------------------------- */
+.vm-history {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.vm-history-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vm-history-picker .vm-select {
+  min-width: 420px;
+  max-width: 100%;
+}
+
+.vm-version-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vm-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  margin: 0;
+}
+
+.vm-fact dt {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted, #5b6270);
+}
+
+.vm-fact dd {
+  margin: 2px 0 0;
+  font-weight: 500;
+}
+
+.vm-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--color-surface-sunken, #eceef2);
+  color: var(--color-text, #1d2129);
+}
+
+/* The one accent in the surface: which version your customers are seeing right now. */
+.vm-badge-live {
+  background: var(--color-accent-soft, #dff1e4);
+  color: var(--color-accent-strong, #14622f);
+}
+
+.vm-badge-tag {
+  margin-left: 6px;
+}
+
+.vm-bulk-tag,
+.vm-tags {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+
+/* --- actions --------------------------------------------------------------------------------- */
+.vm-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vm-linkbtn {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--color-link, #1a56c4);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.vm-linkbtn:disabled {
+  color: var(--color-text-muted, #8b919c);
+  cursor: default;
+  text-decoration: none;
+}
+
+.vm-menu {
+  position: relative;
+}
+
+.vm-menu-trigger {
+  min-width: 40px;
+}
+
+.vm-menu-items {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 260px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--color-border, #d5d8dd);
+  border-radius: 8px;
+  background: var(--color-surface, #fff);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+}
+
+.vm-menu-item {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vm-menu-item:hover:not(:disabled) {
+  background: var(--color-surface-sunken, #f1f3f6);
+}
+
+.vm-menu-item:disabled {
+  color: var(--color-text-muted, #8b919c);
+  cursor: default;
+}
+
+/* --- confirmations and outcomes --------------------------------------------------------------- */
+.vm-confirm,
+.vm-outcome,
+.vm-bulk-job {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--color-border, #d5d8dd);
+  border-radius: 8px;
+  background: var(--color-surface, #fff);
+}
+
+.vm-confirm-title,
+.vm-outcome-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.vm-confirm-body,
+.vm-outcome-body {
+  margin: 0;
+  max-width: 66ch;
+  line-height: 1.5;
+}
+
+.vm-confirm-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.vm-outcome-ok {
+  border-left: 4px solid var(--color-accent-strong, #14622f);
+}
+
+.vm-outcome-warn {
+  border-left: 4px solid var(--color-caution, #b06f00);
+}
+
+.vm-outcome-blocked {
+  border-left: 4px solid var(--color-alert, #b3261e);
+}
+
+.vm-progress {
+  width: 100%;
+  max-width: 420px;
+}
+
+.vm-bulk-items {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.6;
+}
+
+/* --- the diff, on request only ----------------------------------------------------------------- */
+.vm-diff-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vm-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.vm-diff-field-name {
+  margin: 0 0 4px;
+  font-size: 0.8125rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted, #5b6270);
+}
+
+.vm-diff-text {
+  margin: 0;
+  padding: 12px;
+  overflow-x: auto;
+  border: 1px solid var(--color-border, #e3e5e9);
+  border-radius: 6px;
+  background: var(--color-surface-sunken, #f6f7f9);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  white-space: pre;
+}
+
+.vm-diff-add {
+  background: var(--color-diff-add, #e3f6e8);
+}
+
+.vm-diff-del {
+  background: var(--color-diff-del, #fdeaea);
+}
+
+.vm-diff-meta {
+  color: var(--color-text-muted, #6b7280);
+}

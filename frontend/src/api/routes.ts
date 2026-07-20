@@ -112,3 +112,53 @@ export const freeClipboardPath = (storeId: string, pdpId: string): string =>
   `${store(storeId)}/free-publish/pdps/${encodeURIComponent(pdpId)}/clipboard`;
 export const freeCheckPath = (storeId: string, pdpId: string): string =>
   `${store(storeId)}/free-publish/pdps/${encodeURIComponent(pdpId)}/check`;
+
+// --- The Version Manager (M4) ------------------------------------------------------------------
+// The list is the surface's front door: **only products pdpd has changed** (spec 01 §10). It is
+// an aggregate over the version store, not a catalog listing — which is why membership can never
+// claim a change pdpd has no record of.
+export const changedProductsPath = (
+  storeId: string,
+  opts: { q?: string; limit?: number; offset?: number } = {},
+): string => {
+  const params = new URLSearchParams();
+  if (opts.q) params.set("q", opts.q);
+  if (opts.limit != null) params.set("limit", String(opts.limit));
+  if (opts.offset != null) params.set("offset", String(opts.offset));
+  const query = params.toString();
+  return `${store(storeId)}/changed-products${query ? `?${query}` : ""}`;
+};
+
+// Per-PDP history — the dropdown. The baseline always exists, so there is always a dropdown.
+export const pdpVersionsPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/pdps/${encodeURIComponent(pdpId)}/versions`;
+export const pdpVersionPath = (storeId: string, pdpId: string, versionId: string): string =>
+  `${pdpVersionsPath(storeId, pdpId)}/${encodeURIComponent(versionId)}`;
+export const pdpVersionDiffPath = (
+  storeId: string,
+  pdpId: string,
+  fromVersionId: string,
+  toVersionId: string,
+): string =>
+  `${pdpVersionsPath(storeId, pdpId)}/diff?from=${encodeURIComponent(fromVersionId)}` +
+  `&to=${encodeURIComponent(toVersionId)}`;
+/** The temporal question: *what was live on this page at T* (ADR 0002's validity chain). */
+export const pdpVersionLiveAtPath = (storeId: string, pdpId: string, at?: string): string =>
+  `${pdpVersionsPath(storeId, pdpId)}/live-at${at ? `?at=${encodeURIComponent(at)}` : ""}`;
+
+// Tags — a named pointer at an immutable version. Moving a tag moves the pointer, never history.
+export const pdpTagsPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/pdps/${encodeURIComponent(pdpId)}/tags`;
+export const pdpTagPath = (storeId: string, pdpId: string, name: string): string =>
+  `${pdpTagsPath(storeId, pdpId)}/${encodeURIComponent(name)}`;
+
+// Revert. A revert **appends** — it never rewinds history — and it bills nothing (FR-5).
+export const revertPdpPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/pdps/${encodeURIComponent(pdpId)}/revert`;
+
+// A bulk run is one revertable unit (the `bulk_run_id` grouping, ADR 0002). Its versions listing
+// and its revert share a path; the revert answers 202 + a job to poll (spec 06 §3).
+export const bulkRunVersionsPath = (storeId: string, bulkRunId: string): string =>
+  `${store(storeId)}/bulk-runs/${encodeURIComponent(bulkRunId)}/versions`;
+export const bulkRunRevertPath = (storeId: string, bulkRunId: string): string =>
+  `${store(storeId)}/bulk-runs/${encodeURIComponent(bulkRunId)}/revert`;

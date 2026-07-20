@@ -15,7 +15,7 @@ from pdpd.db.base import Base
 
 pytestmark = pytest.mark.component
 
-# The M0 core, and nothing else (spec 03; the issue's table list).
+# The full schema at migration head — the M0 core plus each landed M1 table (spec 03).
 EXPECTED_TABLES = {
     "account",
     "user",
@@ -28,6 +28,7 @@ EXPECTED_TABLES = {
     "job",
     "audit_log",
     "session",
+    "connect_session",
 }
 
 # M1+ tables that later migrations own — none may appear at M0.
@@ -74,7 +75,7 @@ def test_migration_applies_and_schema_matches_metadata(migrated_instance):
     # The version is stamped at head.
     with migrated_instance.engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0002_auth_session"
+    assert version == "0003_connect_session"
 
 
 def test_append_only_triggers_installed(migrated_instance):

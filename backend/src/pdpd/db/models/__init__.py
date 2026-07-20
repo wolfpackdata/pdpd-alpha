@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from pdpd.db.models.audit import AuditLog
 from pdpd.db.models.catalog import FieldMapping, Pdp
+from pdpd.db.models.connect import ConnectSession
 from pdpd.db.models.identity import (
     Account,
     Store,
@@ -28,6 +29,7 @@ __all__ = [
     "Store",
     "StoreUser",
     "StoreConnection",
+    "ConnectSession",
     "Pdp",
     "FieldMapping",
     "PdpVersion",

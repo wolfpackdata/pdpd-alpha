@@ -88,6 +88,26 @@ the scannable one.
   asserts the interface semantics against the mock and is the base M9's BigCommerce adapter
   reuses; a greppable **boundary test** proves nothing outside `pdpd/adapters/` touches a
   platform API. (#22)
+- **Store connect flow: identity check + connection proof (M1 unit 2):** the front door
+  (spec 01 §1, spec 08 §1) under `backend/src/pdpd/stores/` and `app/routers/connect.py`.
+  Connect endpoints drive the adapter's read-scope `connect_read` and enforce the
+  **store-email identity check** (the plagiarism gate): a grant whose authenticating identity
+  is not an email associated with the official store account — or which requests a theme-write
+  scope — is **refused and never stored** (the token never reaches the secrets seam and no
+  `store_connection` row is written). On success the store is created as a **tenant** (ADR
+  0002), the connecting user becomes its **admin** seat, the read token is stored **by
+  reference** in the secrets seam (`token_ref`, never inlined), the `store_connection` row is
+  written, an **ingestion job is enqueued** (a `pending` `job` row — M1 unit 3 consumes it;
+  enqueue only), and the grant is audited. The **connection proof** — *"here's a best seller
+  PDP to show you we're connected"* — reads 90-day revenue via `read_reports` and degrades
+  down the **F2 ladder** driven purely by `capabilities()` (revenue best seller → units best
+  seller → catalog signal); it is a trust moment, not a gate, so any failure degrades rather
+  than blocks the wizard. **Wizard-resumable connection state** (`0003_connect_session`
+  migration + `connect_session` table, one active wizard per user): OAuth denial and a refused
+  identity check leave a resumable, reasoned state a later request picks up. A platform →
+  adapter **registry** (`adapters/registry.py`) is the one place a platform name becomes a
+  concrete adapter; until go-live the mock adapter is the platform. Write authorization stays
+  deliberately deferred to first publish (spec 01 §4 / §8). (#23)
 
 ### Changed
 

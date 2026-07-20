@@ -41,9 +41,6 @@ from pdpd.adapters.shopify import mapping
 from pdpd.adapters.shopify.api_version import SHOPIFY_API_VERSION
 from pdpd.adapters.shopify.transport import MockShopifyTransport
 
-#: The report KPIs Shopify supplies natively (rich reports — the 90-day revenue proof source).
-_SHOPIFY_KPIS = frozenset({"revenue", "units", "traffic", "conversion_rate"})
-
 
 class MockShopifyWebhookChannel(WebhookChannel):
     """The mock's subscribe/verify/handle webhook surface (spec 04 §1)."""
@@ -158,12 +155,23 @@ class MockShopifyAdapter(PlatformAdapter):
     # --- reports / rules / webhooks --------------------------------------------------------
 
     def _read_reports(self, skus: tuple[str, ...], window: ReportWindow) -> ReportResult:
-        raw = self.transport.reports(window.value)
+        snapshot = self.transport.report_snapshot(window.value)
+        if snapshot is None:
+            # The platform serves no report for this window — absent, never zero-filled. No rows,
+            # no supplied KPIs, no source report to attribute (report ingestion records nothing).
+            return ReportResult(window=window, rows=(), supplied_kpis=frozenset(), report_id=None)
+        raw_rows = snapshot["rows"]
+        supplied = frozenset(snapshot["supplied_kpis"])
         rows: list[ReportRow] = []
         for sku in skus:
-            if sku in raw:
-                rows.append(mapping.report_row(sku, raw[sku], window))
-        return ReportResult(window=window, rows=tuple(rows), supplied_kpis=_SHOPIFY_KPIS)
+            if sku in raw_rows:
+                rows.append(mapping.report_row(sku, raw_rows[sku], window))
+        return ReportResult(
+            window=window,
+            rows=tuple(rows),
+            supplied_kpis=supplied,
+            report_id=snapshot["report_id"],
+        )
 
     def _resolve_rule(self, predicate: RulePredicate) -> RuleResolution:
         matched = self.transport.resolve(predicate.kind.value, predicate.value)
@@ -175,13 +183,18 @@ class MockShopifyAdapter(PlatformAdapter):
     # --- capabilities ----------------------------------------------------------------------
 
     def capabilities(self) -> Capabilities:
+        # The declared KPI set comes from the transport (the platform config), so a thinner
+        # report shape is declared honestly rather than overstated — a caller branches on this,
+        # never on the platform name (ADR 0001). The native revenue proof is available only when
+        # revenue is actually declared (the F2 ladder's honesty).
+        kpi_set = self.transport.report_kpis()
         return Capabilities(
             platform="shopify",
             api_version=SHOPIFY_API_VERSION,
-            kpi_set=_SHOPIFY_KPIS,
+            kpi_set=kpi_set,
             metafield_semantics="namespaced_metafields_with_definitions",
             rate_limit_model=RateLimitModel.LEAKY_BUCKET,
-            supports_proof_query=True,  # 90-day revenue-by-SKU is native (spec 04 §2)
+            supports_proof_query="revenue" in kpi_set,  # 90-day revenue-by-SKU (spec 04 §2)
             supports_theme_css_read=True,
             write_scopes=("write_products",),  # never a theme-write scope (hard constraint 3)
             media_append_only=True,

@@ -14,6 +14,7 @@ import pytest
 from pdpd.webhooks.receipt import _dedupe_key
 from pdpd.workers.ingest import _progress, run_ingest
 from pdpd.workers.lifetime import run_lifetime_sweep
+from pdpd.workers.metrics import run_metrics_ingest
 from pdpd.workers.runtime import DEFAULT_HANDLERS, DEFAULT_KINDS
 
 pytestmark = pytest.mark.unit
@@ -39,10 +40,12 @@ def test_dedupe_key_is_stable_and_distinguishes_payloads() -> None:
 
 
 def test_ingest_is_the_registered_handler_for_ingest_jobs() -> None:
-    assert DEFAULT_KINDS == ("ingest", "lifetime", "bulk")
+    assert DEFAULT_KINDS == ("ingest", "lifetime", "bulk", "metrics")
     assert DEFAULT_HANDLERS["ingest"] is run_ingest
     # The draft/WIP lifetime sweep is a registered queue-job handler (spec 01 §4.3/§13).
     assert DEFAULT_HANDLERS["lifetime"] is run_lifetime_sweep
+    # Platform-report ingestion (issue #63) is a plain adapter handler — no seams needed.
+    assert DEFAULT_HANDLERS["metrics"] is run_metrics_ingest
 
 
 def test_bulk_jobs_dispatch_through_the_seam_handler_map() -> None:

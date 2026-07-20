@@ -267,6 +267,9 @@ class AdapterConformanceSuite(ABC):
         assert result.supplied_kpis
         assert result.supplied_kpis <= adapter.capabilities().kpi_set
         assert any(row.sku == self.present_sku() for row in result.rows)
+        # A read that returned rows names its source report — the provenance every ingested
+        # observation records (spec 03 §6). Absent only when the platform served no report.
+        assert result.report_id is not None
 
     # --- rule resolution -------------------------------------------------------------------
 

@@ -50,6 +50,9 @@ EXPECTED_TABLES = {
     # M4 unit 2 (version store queries): tag semantics as a pointer table, because a version row
     # is immutable and a tag is not (spec 01 §10).
     "version_tag",
+    # M5 unit 1 (report ingestion): the append-only mirror of the platform's own reports
+    # (spec 03 §6). Population (tracked_sku) and baselines land in later units.
+    "metrics_observation",
 }
 
 # M3+ tables that later migrations own — none may appear yet.
@@ -62,7 +65,6 @@ FORBIDDEN_TABLES = {
     "spend_cap",
     "tracked_sku",
     "metrics_baseline",
-    "metrics_observation",
     "external_source",
     "source_binding",
     "source_group_rule",
@@ -88,7 +90,7 @@ def test_migration_applies_and_schema_matches_metadata(migrated_instance):
     # The version is stamped at head.
     with migrated_instance.engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0012_changed_products_index"
+    assert version == "0013_metrics_observation"
 
 
 def test_append_only_triggers_installed(migrated_instance):

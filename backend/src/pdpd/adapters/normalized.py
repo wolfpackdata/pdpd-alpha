@@ -269,6 +269,14 @@ class ReportWindow(StrEnum):
     DAYS_365 = "365d"
 
 
+#: The canonical KPI names the normalized report model carries (spec 03 §6, spec 04 §1). A
+#: platform's ``capabilities().kpi_set`` and a read's ``supplied_kpis`` are always drawn from
+#: this set — so "never a KPI the platform did not declare" is checkable against a fixed
+#: vocabulary, not free-form strings. Revenue and units are the connection-proof primitives;
+#: traffic and conversion are the richer KPIs a thin platform omits (the F2 shape).
+REPORT_KPIS: frozenset[str] = frozenset({"revenue", "units", "traffic", "conversion_rate"})
+
+
 @dataclass(frozen=True)
 class ReportRow:
     """A per-SKU report row (spec 04 §1 ``read_reports``).
@@ -287,11 +295,20 @@ class ReportRow:
 
 @dataclass(frozen=True)
 class ReportResult:
-    """Report rows plus the KPI set the platform actually supplied for this read."""
+    """Report rows plus the KPI set the platform actually supplied for this read.
+
+    ``report_id`` is the identity of the platform report this read came from — the **source
+    report** every ingested observation records for provenance (spec 03 §6). It is the key that
+    makes ingestion idempotent per (SKU, window, source report) and restatement-aware: a report
+    that changes between reads (a late platform restatement) carries a *new* ``report_id``, so the
+    mirror gains a fresh snapshot without any prior row being mutated. ``None`` means the platform
+    served no report for this window (absent — never zero-filled).
+    """
 
     window: ReportWindow
     rows: tuple[ReportRow, ...]
     supplied_kpis: frozenset[str]
+    report_id: str | None = None
 
 
 # --- rule resolution (ADR 0003) ------------------------------------------------------------
@@ -406,6 +423,7 @@ __all__ = [
     "MediaUpload",
     "MediaUploadResult",
     "ReportWindow",
+    "REPORT_KPIS",
     "ReportRow",
     "ReportResult",
     "PredicateKind",

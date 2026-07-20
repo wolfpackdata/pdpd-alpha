@@ -208,6 +208,38 @@ def ensure_ingest_job(
     return enqueue(db, store_id=store_id, kind="ingest", payload=body)
 
 
+def ensure_metrics_job(
+    db: DbSession,
+    *,
+    store_id: uuid.UUID,
+    payload: dict | None = None,
+) -> Job:
+    """Enqueue a metrics (report-ingestion) job for a store, **coalescing** onto an in-flight one.
+
+    The metrics read is scheduled (daily [ASSUMPTION], spec 01 §14) and idempotent, so a second
+    enqueue while one is already ``pending``/``running`` returns the existing job rather than
+    piling up a redundant full re-read — the same coalescing discipline as
+    :func:`ensure_ingest_job`.
+    """
+    existing = (
+        db.execute(
+            select(Job)
+            .where(
+                Job.store_id == store_id,
+                Job.kind == "metrics",
+                Job.state.in_(("pending", "running")),
+            )
+            .order_by(Job.created_at)
+            .limit(1)
+        )
+        .scalars()
+        .first()
+    )
+    if existing is not None:
+        return existing
+    return enqueue(db, store_id=store_id, kind="metrics", payload=payload or {})
+
+
 def latest_job(db: DbSession, *, store_id: uuid.UUID, kind: str) -> Job | None:
     """The most recent job of ``kind`` for a store — what the status endpoint reports."""
     return (
@@ -234,5 +266,6 @@ __all__ = [
     "reactivate_paused_jobs",
     "enqueue",
     "ensure_ingest_job",
+    "ensure_metrics_job",
     "latest_job",
 ]

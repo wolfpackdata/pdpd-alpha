@@ -34,23 +34,27 @@ from pdpd.workers import queue
 from pdpd.workers.bulk_revert import run_bulk_job
 from pdpd.workers.ingest import run_ingest
 from pdpd.workers.lifetime import run_lifetime_sweep
+from pdpd.workers.metrics import run_metrics_ingest
 
 #: Ingest modes after which the style + dimensions phase re-learns the store map. A webhook
 #: ``refresh`` (one product) does not re-scan the whole catalog; the connect-time ``full`` and
 #: the daily ``reconcile`` do.
 _DIMENSIONS_LEARN_MODES: frozenset[str] = frozenset({"full", "reconcile"})
 
-#: The job kinds this build's worker handles. Watch / metrics / digest land in later milestones
-#: and register their handlers here then. ``lifetime`` is the draft/WIP lifetime sweep (spec 01
+#: The job kinds this build's worker handles. Watch / digest land in later milestones and
+#: register their handlers here then. ``lifetime`` is the draft/WIP lifetime sweep (spec 01
 #: §4.3/§13) — a maintenance job that needs no adapter. ``bulk`` is the generic bulk-action kind;
 #: its payload's ``action`` selects the handler, and bulk-run revert (issue #56) is the first.
-DEFAULT_KINDS: tuple[str, ...] = ("ingest", "lifetime", "bulk")
+#: ``metrics`` is platform-report ingestion (issue #63) — reads the platform's reports into the
+#: append-only observation mirror; pdpd is never the system of record for metrics.
+DEFAULT_KINDS: tuple[str, ...] = ("ingest", "lifetime", "bulk", "metrics")
 
 #: Kind → handler. A handler is ``(db, job, adapter) -> object``; it owns its own commits.
 JobHandler = Callable[[DbSession, Job, PlatformAdapter], object]
 DEFAULT_HANDLERS: dict[str, JobHandler] = {
     "ingest": run_ingest,
     "lifetime": run_lifetime_sweep,
+    "metrics": run_metrics_ingest,
 }
 
 #: Kind → handler for jobs that also need the instance's seams (blobs + model gateway). Kept a

@@ -36,6 +36,19 @@ _NATIVE_ADDRESSES = frozenset(
     {"descriptionHtml", "description", "seo.title", "seo.description", "tags"}
 )
 
+# Normalized KPI name → the raw report-row field it maps from. The mock stores raw Shopify-ish
+# report shapes; the normalized KPI vocabulary (spec 03 §6) is fixed, so this is the one place
+# the two are bridged for the thin-reporting strip.
+_KPI_RAW_FIELD: dict[str, str] = {
+    "revenue": "revenue",
+    "units": "units",
+    "traffic": "sessions",
+    "conversion_rate": "conversionRate",
+}
+# The rich set Shopify supplies natively (the 90-day revenue proof source) — the default when no
+# thinner shape is configured.
+_DEFAULT_REPORT_KPIS: frozenset[str] = frozenset(_KPI_RAW_FIELD)
+
 # --- theme chrome (see `_render_theme`) ---------------------------------------------------
 # The parts of a rendered storefront page that are not the product description. A page read
 # flattens all of it into one haystack, so the chrome is what makes the mock's haystack shaped
@@ -73,6 +86,9 @@ class MockShopifyTransport:
         builder_gids: frozenset[str] | set[str] | tuple[str, ...] = (),
         headless_gids: frozenset[str] | set[str] | tuple[str, ...] = (),
         mangle: bool = False,
+        report_kpis: frozenset[str] | set[str] | tuple[str, ...] | None = None,
+        missing_report_windows: frozenset[str] | set[str] | tuple[str, ...] = (),
+        restate_windows: frozenset[str] | set[str] | tuple[str, ...] = (),
     ) -> None:
         source = store if store is not None else self._load_default()
         if source.get("api_version") != SHOPIFY_API_VERSION:
@@ -104,6 +120,24 @@ class MockShopifyTransport:
         #: pre-publish read too made a mangle fixture look like a page whose body pdpd does not
         #: own, which is a different refusal entirely.
         self._written_gids: set[str] = set()
+        # --- report-fidelity knobs (extend D-014 for M5 unit 1 report ingestion) -----------
+        #: The KPI set this "platform" declares and supplies in its reports. Default = the rich
+        #: Shopify set; narrowing it models a thinner-reporting platform (the BigCommerce/F2
+        #: shape) so ingestion's KPI-subset honesty is exercised — a KPI absent here is never in
+        #: a read's ``supplied_kpis`` and its raw field is stripped from every returned row.
+        self._report_kpis: frozenset[str] = (
+            frozenset(report_kpis) if report_kpis is not None else _DEFAULT_REPORT_KPIS
+        )
+        #: Windows the platform serves *no* report for — the report is absent, never zero
+        #: (``report_snapshot`` returns ``None`` so ingestion records nothing for the window).
+        self._missing_report_windows: frozenset[str] = frozenset(missing_report_windows)
+        #: Windows that carry a *restated* variant. ``restate(window)`` advances the window to
+        #: its next version — a late-arriving platform restatement — so the report id changes and
+        #: the numbers move, modelling a report that changes between reads.
+        self._restate_windows: frozenset[str] = frozenset(restate_windows)
+        #: Per-window restatement version. 0 is the original; each ``restate`` bumps it, changing
+        #: the derived ``report_id`` and the served numbers.
+        self._report_versions: dict[str, int] = {}
 
     @staticmethod
     def _load_default() -> dict:
@@ -313,7 +347,84 @@ class MockShopifyTransport:
     # --- reports ---------------------------------------------------------------------------
 
     def reports(self, window: str) -> dict[str, dict]:
+        """The raw base report rows for a window (the recorded fixture, pre-knobs)."""
         return self._store["reports"].get(window, {})
+
+    def report_kpis(self) -> frozenset[str]:
+        """The KPI set this platform declares it can supply (the thin-reporting knob)."""
+        return self._report_kpis
+
+    def restate(self, window: str) -> str:
+        """Advance ``window`` to its next restated version and return the new report id.
+
+        Models a late-arriving platform restatement: the same window's report *changes*. Only
+        windows configured in ``restate_windows`` may restate — restating any other window is a
+        test-wiring error, raised rather than silently no-op'd.
+        """
+        if window not in self._restate_windows:
+            raise ValueError(
+                f"window {window!r} is not configured to restate "
+                f"(restate_windows={sorted(self._restate_windows)})"
+            )
+        self._report_versions[window] = self._report_versions.get(window, 0) + 1
+        return self._report_id(window)
+
+    def _report_id(self, window: str) -> str:
+        """A deterministic per-(window, version) report id — the source-report provenance."""
+        return f"rpt-{window}-v{self._report_versions.get(window, 0)}"
+
+    def report_snapshot(self, window: str) -> dict | None:
+        """The current report for ``window`` as ``{report_id, rows, supplied_kpis}`` — or ``None``.
+
+        ``None`` when the platform serves no report for the window (a *missing window*): absent,
+        not zero. Otherwise the rows are stripped to the declared KPI set (thin reporting drops
+        the fields it does not supply) and carry the current restatement version's numbers, and
+        ``report_id`` identifies exactly which report this snapshot is.
+        """
+        if window in self._missing_report_windows:
+            return None
+        base = self._store["reports"].get(window)
+        if base is None:
+            return None
+        version = self._report_versions.get(window, 0)
+        rows = {sku: self._project_row(raw, version) for sku, raw in base.items()}
+        return {
+            "report_id": self._report_id(window),
+            "rows": rows,
+            "supplied_kpis": sorted(self._report_kpis),
+        }
+
+    def _project_row(self, raw: dict, version: int) -> dict:
+        """Project one raw row to the declared KPIs, applying the restatement for ``version``.
+
+        Fields the platform does not supply are dropped entirely (not nulled), so a thin platform
+        genuinely never returns a KPI it did not declare. A restatement (version > 0) nudges the
+        supplied numeric KPIs by a deterministic correction factor so the numbers demonstrably
+        move between reads while staying plausible platform figures.
+        """
+        out: dict = {}
+        for kpi, raw_field in _KPI_RAW_FIELD.items():
+            if kpi not in self._report_kpis or raw_field not in raw:
+                continue
+            out[raw_field] = self._restate_value(raw_field, raw[raw_field], version)
+        return out
+
+    @staticmethod
+    def _restate_value(raw_field: str, value: object, version: int) -> object:
+        """Apply a deterministic restatement correction to one KPI value (identity at v0)."""
+        if version == 0:
+            return value
+        factor = 1.0 + 0.1 * version  # a +10%-per-version correction — a plausible restatement
+        if raw_field == "revenue" and isinstance(value, dict):
+            amount = round(float(value["amount"]) * factor, 2)
+            return {"amount": f"{amount:.2f}", "currencyCode": value["currencyCode"]}
+        if raw_field == "units" and isinstance(value, int):
+            return int(round(value * factor))
+        if raw_field == "sessions" and isinstance(value, int):
+            return int(round(value * factor))
+        if raw_field == "conversionRate" and isinstance(value, (int, float)):
+            return round(float(value) * factor, 4)
+        return value
 
     # --- rule resolution (platform filter API stand-in) ------------------------------------
 

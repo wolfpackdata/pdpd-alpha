@@ -18,7 +18,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session as DbSession
 
 from pdpd.adapters.registry import UnsupportedPlatformError, build_adapter
@@ -82,8 +82,15 @@ class ConsentOut(BaseModel):
 
 
 class OverrideIn(BaseModel):
-    reason: str
-    typed_confirmation: str
+    """A "publish anyway" over a judge hard fail — defense in depth over the service's own check.
+
+    ``min_length`` rejects the empty form at the edge; :meth:`PublishOverride.validate` in the
+    service is the real gate (it also requires the exact typed phrase, and it protects callers
+    that never come through HTTP).
+    """
+
+    reason: str = Field(min_length=1)
+    typed_confirmation: str = Field(min_length=1)
 
 
 class PublishRequest(BaseModel):
@@ -190,6 +197,10 @@ def publish(
         ) from exc
     except publish_service.PdpNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except publish_service.InvalidOverrideError as exc:
+        # A malformed "publish anyway" is refused, never silently downgraded to no override —
+        # the hard fail stands and the user is told exactly what to type.
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except publish_service.NothingToPublishError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 

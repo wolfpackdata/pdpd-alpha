@@ -151,6 +151,71 @@ def test_field_originals_captures_native_values() -> None:
     assert originals["tags"] == "red, blue"
 
 
+def test_field_originals_is_the_only_gate_on_what_restore_writes_back() -> None:
+    """Capture and restore are the same list — the invariant behind the auto-revert promise.
+
+    Regression: a second hand-maintained allowlist once decided what ``_restore`` wrote back and
+    had drifted, so a captured ``tags`` original was silently skipped. Every captured address
+    must be restorable, and an address the read cannot expose (a metafield, D-016) must be
+    absent from the capture rather than restored to a fabricated empty value.
+    """
+    from pdpd.adapters.normalized import MappedFieldWrite
+
+    payloads = [
+        MappedFieldWrite(field=PdpField.DESCRIPTION, platform_address="descriptionHtml", value="x"),
+        MappedFieldWrite(field=PdpField.TAGS, platform_address="tags", value="z"),
+        MappedFieldWrite(
+            field=PdpField.BULLETS, platform_address="custom.bullets", value="metafield"
+        ),
+    ]
+    originals = publish._field_originals(_product(), payloads)
+    assert set(originals) == {"descriptionHtml", "tags"}
+
+    written: list[MappedFieldWrite] = []
+
+    class _Recorder:
+        def write_fields(self, _pid, payloads_):
+            written.extend(payloads_)
+
+    publish._restore(_Recorder(), "gid://shopify/Product/1", payloads, originals)
+    # Exactly the captured addresses, restored to their captured values, in reverse write order.
+    assert [(p.platform_address, p.value) for p in written] == [
+        ("tags", "red, blue"),
+        ("descriptionHtml", "<p>original body</p>"),
+    ]
+
+
+# --- the "publish anyway" override (spec 01 §6, research §7) -------------------------------
+def test_a_valid_override_passes_validation() -> None:
+    publish.PublishOverride(
+        reason="the widget was retired last week",
+        typed_confirmation=publish.OVERRIDE_CONFIRMATION,
+    ).validate()
+    # Surrounding whitespace is forgiven; the phrase itself is not.
+    publish.PublishOverride(
+        reason="  a reason  ", typed_confirmation=f"  {publish.OVERRIDE_CONFIRMATION}  "
+    ).validate()
+
+
+@pytest.mark.parametrize(
+    ("reason", "confirmation"),
+    [
+        ("", ""),
+        ("", "PUBLISH ANYWAY"),
+        ("   ", "PUBLISH ANYWAY"),
+        ("a reason", ""),
+        ("a reason", "   "),
+        ("a reason", "publish anyway"),
+        ("a reason", "Publish Anyway"),
+        ("a reason", "PUBLISH ANYWAY PLEASE"),
+        ("a reason", "yes"),
+    ],
+)
+def test_a_malformed_override_is_refused(reason: str, confirmation: str) -> None:
+    with pytest.raises(publish.InvalidOverrideError):
+        publish.PublishOverride(reason=reason, typed_confirmation=confirmation).validate()
+
+
 # --- media reconciliation ------------------------------------------------------------------
 def _media(state: str, blob_ref: str) -> MediaItem:
     return MediaItem(

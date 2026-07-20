@@ -114,6 +114,51 @@ def test_consent_gate_then_publish_over_http(wired_app, migrated_instance):
     assert body["version_id"] and body["snapshot_ref"]
 
 
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"reason": "", "typed_confirmation": ""},
+        {"reason": "a reason", "typed_confirmation": ""},
+        {"reason": "", "typed_confirmation": "PUBLISH ANYWAY"},
+        {"reason": "a reason", "typed_confirmation": "publish anyway"},
+    ],
+    ids=["both-empty", "no-phrase", "no-reason", "wrong-case"],
+)
+def test_a_malformed_override_is_rejected_over_http(wired_app, migrated_instance, override):
+    """The edge rejects an empty form (422) and the service rejects a wrong phrase (400).
+
+    Either way the request never reaches the hard-fail gate — a UI bug that posts a blank
+    override cannot publish over the deterministic veto.
+    """
+    c = TestClient(wired_app)
+    csrf = _signup(c, f"bad-override-{uuid.uuid4().hex[:8]}@app.example")
+    store_id = _connect(c, csrf)
+    live = MockShopifyAdapter().read_product(_GID).description_html or ""
+    pdp_id, _url = _seed_pdp(
+        migrated_instance.engine, store_id, baseline=live, candidate=live + "<p>edit</p>"
+    )
+    headers = {"X-CSRF-Token": csrf}
+    r = c.post(
+        f"/stores/{store_id}/publish/consent",
+        json={"consenting_email": STORE_ACCOUNT_EMAIL, "granted_scopes": ["write_products"]},
+        headers=headers,
+    )
+    assert r.status_code == 201, r.text
+
+    r = c.post(
+        f"/stores/{store_id}/publish/pdps/{pdp_id}", json={"override": override}, headers=headers
+    )
+    assert r.status_code in (400, 422), r.text
+    # Nothing published on a refused override.
+    with build_sessionmaker(migrated_instance.engine)() as db:
+        published = db.scalars(
+            select(PdpVersion).where(
+                PdpVersion.pdp_id == uuid.UUID(pdp_id), PdpVersion.kind == "published"
+            )
+        ).all()
+        assert published == []
+
+
 def test_theme_write_consent_is_refused_over_http(wired_app):
     c = TestClient(wired_app)
     csrf = _signup(c, "theme-refuse@app.example")

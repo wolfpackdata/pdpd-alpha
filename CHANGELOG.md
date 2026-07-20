@@ -10,6 +10,35 @@ the scannable one.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Auto-revert now restores every written field, not just the description (M3 unit 4):** the
+  rollback / auto-revert path decided what to write back from a **second, hand-maintained address
+  allowlist** that had drifted out of step with the pre-read capture — it omitted `tags`. A publish
+  with `tags` mapped that failed read-back therefore restored the description but **left pdpd's tags
+  on the live store** while telling the user *"Your live site is untouched"*; because no version row
+  commits on an auto-revert, the merchant's original tags were unrecoverable from pdpd. `_restore` is
+  now driven off `_field_originals` — the capture is the single source of truth for what can be
+  restored, so the two lists cannot disagree again. An address the normalized read cannot expose (a
+  metafield, D-016) is simply **absent** from the capture and is left alone rather than blanked, which
+  is the pre-existing safe behavior now stated honestly in code and docstring. Regression tests cover
+  a multi-field (`description` + `tags` + `seo.description`) auto-revert end to end and pin the
+  capture/restore invariant directly. (#43)
+
+- **A malformed "publish anyway" can no longer bypass the judge hard fail (M3 unit 4):** the typed
+  confirmation — the deliberately hostile friction spec 01 §6 / research §7 require, and the only
+  thing between a preservation hard fail and a live write — was **never validated**;
+  `PublishOverride(reason="", typed_confirmation="")` published over a tier-1 hard fail with an
+  unattributable audit trail, so a client or an empty-form UI bug could write over the veto.
+  `PublishOverride.validate()` now requires a non-blank `reason` and a `typed_confirmation` exactly
+  equal to `OVERRIDE_CONFIRMATION` (`"PUBLISH ANYWAY"`; surrounding whitespace is forgiven, the phrase
+  is not — a near-miss is a refusal), and `publish_pdp` enforces it **in the service, before any
+  adapter call**, so every caller gets the friction and not just the HTTP route. A malformed override
+  raises the new `InvalidOverrideError` (**400** at the endpoint) rather than being silently
+  downgraded to "no override" — the hard fail stands and the user is told exactly what to type;
+  `OverrideIn` carries `min_length=1` on both fields as defense in depth (**422** at the edge).
+  The deterministic veto itself is unchanged. (#43)
+
 ### Added
 
 - **Paid publish pipeline: write consent, read-back, and auto-revert (M3 unit 4):** the universal

@@ -13,8 +13,8 @@ job, spec 09 §1/§6).
 from __future__ import annotations
 
 import pytest
-from conformance.base import AdapterConformanceSuite
 
+from conformance.base import AdapterConformanceSuite
 from pdpd.adapters.interface import PlatformAdapter
 from pdpd.adapters.normalized import MappedFieldWrite, PdpField, PredicateKind, RulePredicate
 from pdpd.adapters.rate_budget import RateBudget

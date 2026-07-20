@@ -12,6 +12,82 @@ the scannable one.
 
 ### Fixed
 
+- **The free path no longer verifies an append of text the theme already shows (M3 unit 5):** the
+  delta check closed the general false-success case but kept measuring the edit by **set
+  membership** — *are these shingles somewhere on the page* — never by position. A page read
+  flattens the **whole** rendered page into the haystack (announcement bar, nav, tabs, footer), and
+  the copy merchants most often append to a description is exactly the boilerplate their theme
+  already displays: shipping terms, a returns window, a warranty line. For a pure append of *n*
+  words only the two windows spanning the join are genuinely new, so `added_found` tends to
+  `(n-2)/n` and crossed the 0.85 threshold at **14 words** — *"Free shipping on every order over
+  fifty dollars, and free returns for thirty days, no questions asked"* is 17. An append removes
+  nothing and whole-value and tail containment are trivially satisfied, so all three conditions
+  passed against a page the merchant never touched: a `kind=published` / `provenance=verified_paste`
+  row committed, the predecessor closed, a diff filed, a publish meter event billed, and the
+  merchant told *"Found it — your live page is showing the new description."* Raising the threshold
+  cannot fix it, since `(n-2)/n` tends to 1.0 for a long enough append; the signal had to become
+  **positional**. `delta_containment` now also requires the edit's **junction** shingles — the
+  windows straddling each edit boundary, containing words from both the new material and the
+  surviving context — to be on the page. A junction can only exist there if the edit landed there,
+  and the check does not dilute with the length of the append. Junctions are measured on
+  **block-aware** token streams, so the last word of the description and the first word of the next
+  section are no longer treated as adjacent: flattening a page must not manufacture the very
+  adjacency the check looks for. The edit is measured both block-aware and flat and the better
+  score taken, so a platform that re-wraps the merchant's paragraphs on paste does not read as a
+  failed paste. An edit with no surviving context to anchor against (a first body, a whole-body
+  replacement) asserts no junction rather than failing. (#44)
+
+- **The mock storefront renders theme chrome, so page-read defects have somewhere to hide (M3 unit
+  5):** `_render_theme` emitted `<main>` plus the description alone. A real storefront page is
+  mostly *not* the description, and every check runs against the whole flattened page — so the mock
+  was testing the free path against a page shape that does not exist in production, and the append
+  defect above was invisible end-to-end. The mock now renders an announcement bar, nav, a
+  "Shipping & returns" tab, care instructions and a footer, deliberately carrying the boilerplate
+  merchants append to their own descriptions. Relatedly, the `mangle` knob now applies only to
+  products pdpd has actually **written** to, per its own contract ("mangles *written* content...so
+  *read-back* containment fails"): mangling the pre-publish read as well made a mangle fixture look
+  like a page whose body pdpd does not own, a different refusal entirely. (#44)
+
+- **A settled check no longer strands the merchant with no way back to editing (M3 unit 5):**
+  `FreeClipboardPanel` hid **both** buttons on the `settled` branch, including *"Keep working on
+  this option"* — the only control that un-greys the preview. Checking an unchanged version against
+  a live baseline answers *"there's nothing new to record. Change something first, then copy it
+  across"* while removing the means to go and change something; the preview stayed at
+  `opacity:.4; pointer-events:none` until a page reload. Settled now removes the **retry** button
+  only, never the exit. (#44)
+
+- **The free path no longer reports "verified" for a page the merchant never pasted into (M3 unit
+  5):** free-tier paste verification measured plain **containment of the candidate** in the live
+  page. That is the right question on the paid read-back — pdpd wrote the exact bytes and only
+  needs to absorb the platform's normalization — but the wrong one here, and it failed **open**: a
+  normal edit is a small delta on a large body, so an **untouched** page already contains ~95% of
+  the candidate. A realistic 800-character description with a three-word edit and **nothing
+  pasted** scored 0.95, reported `verified`, committed a `kind=published` /
+  `provenance=verified_paste` row, closed its predecessor, and told the merchant *"your live page
+  is showing the new description."* That contradicts the module's own "never a false success"
+  contract and spec 01 §8b (a verified paste is the **only** way a free version reaches history and
+  metrics), and it minted "edited" SKUs that were never edited on the live store. Verification now
+  measures the merchant's **change**: two new primitives, `delta_containment` (what the edit added
+  must be present, what it removed must be gone — both halves load-bearing, since `added` alone
+  misses a deletion-only edit and `removed` alone misses a pure append) and `tail_containment` (a
+  clipboard paste fails at the *end*, and a paste missing its last 15% still scored 0.85 whole-value
+  while dropping the review widget, the size-chart shortcode and the JSON-LD that live there), plus
+  an **entity-delta** check that every load-bearing entity the edit introduced is on the page. An
+  edit that changes no visible text and no entity is now an honest `cannot_verify` rather than a
+  verify — unknown is never verified. Truncated pastes are rejected from 50% through 95%. (#44)
+
+- **A repeat "now check" no longer publishes a second time (M3 unit 5):** `_commit_verified_paste`
+  had no already-published guard, so every successful check appended another `kind=published` row,
+  closed the previous one, filed an empty diff of the body against itself, and billed another
+  publish meter event — four checks produced four published versions. The panel hid the button
+  after a verified result, but a refresh, a re-entry into the flow, or any non-UI caller
+  duplicated. A check whose candidate already matches the current live version's content hash now
+  answers with the new `already_published` status and records nothing, mirroring the paid path's
+  `NothingToPublishError` guard as an answer rather than an error — asking "did my paste land?"
+  twice is a fair question with a true answer. The API carries `settled` alongside `verified` so
+  the UI can present a settled repeat check as done rather than as an alert with a retry button.
+  (#44)
+
 - **Auto-revert now restores every written field, not just the description (M3 unit 4):** the
   rollback / auto-revert path decided what to write back from a **second, hand-maintained address
   allowlist** that had drifted out of step with the pre-read capture — it omitted `tags`. A publish
@@ -40,6 +116,51 @@ the scannable one.
   The deterministic veto itself is unchanged. (#43)
 
 ### Added
+
+- **Free clipboard path, publish surfaces, and the M3 acceptance flow (M3 unit 5):** the second
+  publish path, the UI for both, and the milestone's end-to-end proof (spec 01 §6/§7/§8b, design 01
+  §4, design 04 §B5, issue #44). **The free clipboard path** — on free **the user is the publish
+  mechanism**, so pdpd cannot refuse a publish it isn't performing: `pdpd/clipboard.py` builds the
+  hand-off in **the format the connected platform's editor accepts** — the description's HTML
+  source, written to the clipboard as `text/plain` and paired with instructions that put the
+  merchant's editor into its HTML view first, because a rich-text copy would carry the words and
+  silently drop the scripts, shortcodes, structured data and anchor targets the safety check just
+  promised to preserve. `package_losses()` proves that rather than asserting it, re-extracting the
+  manifest from the package and reporting anything the original carried that it does not (a
+  rich-text hand-off of the same body fails this; the HTML-source package does not).
+  `pdpd/stores/free_publish.py` wires the flow: the safety check runs and its findings are shown
+  **first, as a warning that never gates** (a hard fail still hands over the copy), then the ruled
+  greyed-preview copy with *Keep working on this option* / *"I pasted and launched, now check"*.
+  The check reads the merchant's live public page through containment job 2 and is the **only** way
+  a free version reaches history — a verified paste commits an immutable `kind=published`,
+  **`provenance=verified_paste`** row closing the predecessor's `live_until`, with the diff filed,
+  the safety-check report linked and the meter event in the same transaction; every other outcome
+  commits nothing and says so plainly, keeping *we couldn't find your description on the page*
+  distinct from the headless *we can't verify this page at all*. **The publish surfaces** —
+  `GET /stores/{id}/publish/preflight` surfaces the §8 mapping precondition (an unmapped write
+  target blocks with a route to the mapping screen, never a silent skip) and the D-013 consent
+  state; the paid publish response now carries the **Preservation Report** (`pdpd/app/schemas.py`,
+  shared by both paths) so a block and a success render the same findings from the same shape.
+  Frontend `src/publish/`: the mapping-precondition block, the write-authorization prompt as its
+  own moment, the Preservation Report card (business consequence first, grouped by cause), the
+  hard-fail block with a per-product override that must be typed out in full and reasoned (never
+  bulk), the soft-fail one-click acknowledgement, the your-page-changed re-present, the filed diff
+  behind the user's own click, and the free path's greyed preview and two buttons. All copy is
+  merchant-native (design 01 §4) and enforced as a test: no "judge", "agent", "commit" or "deploy"
+  reaches a merchant's screen. **The M3 acceptance test**
+  (`backend/tests/acceptance/test_m3_publish.py`) drives the real app over HTTP against one pinned
+  mock storefront: mapping precondition → write consent → clean publish with read-back, closed
+  predecessor and filed diff → a hazard edit **blocked** and then let through only by the typed
+  override → the mangle knob → auto-revert with nothing committed → the free clipboard hand-off,
+  a simulated paste onto the mock's public page, "now check" → a `verified_paste` version → a bad
+  paste failing honestly. Plus the judge-cost claim the economics rest on, asserted rather than
+  assumed: the acceptance batch's clean pages are decided by **tier 1 alone — zero model-gateway
+  calls** (a counting gateway wraps the stub, and the committed report's `tier_reached` is 1).
+  The API layer discriminates the publish endpoint's overloaded **409** on the outcome field
+  rather than the status code — a *refusal outcome* is a structured result the UI re-presents,
+  while a plain `{detail}` body (nothing-to-publish, and the malformed-override **400** added by
+  M3 unit 4) is raised with its detail intact, so the refusal that names the exact phrase the
+  user has to type still reaches the screen.
 
 - **Paid publish pipeline: write consent, read-back, and auto-revert (M3 unit 4):** the universal
   write-back sequence no adapter may shortcut, ending in an immutable version row (spec 01 §5/§8a,

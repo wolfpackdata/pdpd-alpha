@@ -21,7 +21,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session as DbSession
 
+from pdpd.adapters.normalized import WRITABLE_FIELDS
 from pdpd.adapters.registry import UnsupportedPlatformError, build_adapter
+from pdpd.app.schemas import ReportOut, report_out
 from pdpd.auth.dependencies import (
     AuthContext,
     current_session,
@@ -32,6 +34,7 @@ from pdpd.auth.dependencies import (
 )
 from pdpd.db.models.identity import Store, StoreUser
 from pdpd.seams import Seams
+from pdpd.stores import mapping as mapping_service
 from pdpd.stores import publish as publish_service
 from pdpd.stores import publish_consent as consent_service
 
@@ -107,9 +110,63 @@ class PublishOut(BaseModel):
     reverted: bool = False
     media_published: int = 0
     conflict_reason: str | None = None
+    #: The Preservation Report — present whenever the safety check produced a verdict, so the
+    #: block surface and the success surface render the same findings from the same shape.
+    report: ReportOut | None = None
+
+
+class PreflightOut(BaseModel):
+    """What the publish button must know *before* it is safe to offer (spec 01 §8 precondition).
+
+    The §8 precondition is explicit mapping of every write target: pdpd detects and offers the
+    store's fields but never assumes a default, so an unmapped target is a **block with a route
+    to the mapping screen**, not a silent skip. ``write_consent_granted`` is the D-013 gate; when
+    it is false the first publish attempt opens the write-authorization prompt rather than
+    failing.
+    """
+
+    can_publish: bool
+    #: pdpd fields mapped to a platform address (``pdp_field -> address``).
+    mapped: dict[str, str]
+    #: Writable pdpd fields with no mapping — every one of these is untouchable until mapped.
+    unmapped_writable: list[str]
+    description_mapped: bool
+    write_consent_granted: bool
+    #: Where the block sends the user to fix it.
+    mapping_path: str
+    blocked_reason: str | None = None
 
 
 # --- endpoints -------------------------------------------------------------------------------
+@router.get("/{store_id}/publish/preflight", response_model=PreflightOut)
+def preflight(
+    store_id: uuid.UUID,
+    _ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    db: DbSession = Depends(get_db),
+) -> PreflightOut:
+    """The mapping + write-consent precondition, surfaced before the publish button is offered."""
+    mapped = mapping_service.effective_mappings(db, store_id)
+    unmapped = sorted(f.value for f in WRITABLE_FIELDS if f.value not in mapped)
+    description_mapped = "description" in mapped
+    consent = consent_service.get_write_connection(db, store_id) is not None
+    reason = None
+    if not description_mapped:
+        reason = (
+            "Publishing needs to know which field on your store holds the product description. "
+            "Choose it on the field-mapping screen — pdpd never guesses."
+        )
+    return PreflightOut(
+        can_publish=description_mapped,
+        mapped=mapped,
+        unmapped_writable=unmapped,
+        description_mapped=description_mapped,
+        write_consent_granted=consent,
+        mapping_path=f"/stores/{store_id}/field-mappings",
+        blocked_reason=reason,
+    )
+
+
 @router.post(
     "/{store_id}/publish/consent",
     response_model=ConsentOut,
@@ -214,6 +271,7 @@ def publish(
         reverted=outcome.reverted,
         media_published=outcome.media_published,
         conflict_reason=outcome.conflict_reason,
+        report=report_out(outcome.report) if outcome.report is not None else None,
     )
     http_status = _OUTCOME_STATUS.get(outcome.status, status.HTTP_200_OK)
     if http_status != status.HTTP_200_OK:

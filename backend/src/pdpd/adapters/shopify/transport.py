@@ -36,6 +36,31 @@ _NATIVE_ADDRESSES = frozenset(
     {"descriptionHtml", "description", "seo.title", "seo.description", "tags"}
 )
 
+# --- theme chrome (see `_render_theme`) ---------------------------------------------------
+# The parts of a rendered storefront page that are not the product description. A page read
+# flattens all of it into one haystack, so the chrome is what makes the mock's haystack shaped
+# like production's. The shipping/returns prose is the boilerplate merchants append to their own
+# descriptions — the overlap is the point.
+_THEME_HEADER = (
+    '<div class="announcement-bar">Free shipping on every order over fifty dollars.</div>'
+    '<nav class="site-nav"><a href="/">Home</a><a href="/collections/all">Shop all</a>'
+    '<a href="/pages/about">Our story</a><a href="/pages/contact">Contact</a></nav>'
+)
+_THEME_TABS = (
+    '<div class="product__tabs">'
+    '<div class="tab" id="tab-shipping"><h3>Shipping &amp; returns</h3>'
+    "<p>Free shipping on every order over fifty dollars, and free returns for thirty days, "
+    "no questions asked. Orders placed before noon ship the same working day.</p></div>"
+    '<div class="tab" id="tab-care"><h3>Care instructions</h3>'
+    "<p>Wash cold, dry flat, and keep it out of direct sun. Every item we sell carries a two "
+    "year warranty against manufacturing defects.</p></div></div>"
+)
+_THEME_FOOTER = (
+    '<footer class="site-footer"><p>Customer care is open weekdays from nine until five. '
+    "Free shipping on every order over fifty dollars, and free returns for thirty days, no "
+    "questions asked.</p><p>Copyright 2026. All rights reserved.</p></footer>"
+)
+
 
 class MockShopifyTransport:
     """A synthetic Shopify GraphQL Admin endpoint over the recorded fixture store."""
@@ -73,6 +98,12 @@ class MockShopifyTransport:
         #: (strips structured elements, truncates prose) — so read-back containment fails even
         #: though ``write_product_field`` stored the value. Models a silent publish failure.
         self._mangle = mangle
+        #: Products pdpd has actually written to. The mangle is applied to *written* content
+        #: only, per the knob's contract above: a platform cannot corrupt a write that has not
+        #: happened yet, so a page pdpd has never written must render clean. Mangling the
+        #: pre-publish read too made a mangle fixture look like a page whose body pdpd does not
+        #: own, which is a different refusal entirely.
+        self._written_gids: set[str] = set()
 
     @staticmethod
     def _load_default() -> dict:
@@ -132,14 +163,26 @@ class MockShopifyTransport:
 
     def _render_theme(self, product: dict) -> str:
         """The theme-rendered page for a product's ``templateSuffix`` variant — the mapped
-        description prose is present (containment should pass), optionally platform-mangled."""
+        description prose is present (containment should pass), optionally platform-mangled.
+
+        The page carries **theme chrome** around the description: an announcement bar, nav, a
+        "Shipping & returns" tab and a footer. That is not decoration. A real storefront's page
+        is mostly not the description, and every page read flattens the *whole* rendered page into
+        the haystack a check runs against — so a mock that emits ``<main>`` plus the description
+        alone is a haystack no verification defect can hide in, and the free path's checks would
+        be tested against a page shape that does not exist in production. The chrome deliberately
+        includes the boilerplate merchants most often append to a description (shipping terms, a
+        returns window, a warranty line): text that is already on the page somewhere is exactly
+        what a set-membership check mistakes for a landed paste.
+        """
         description = product["descriptionHtml"]
-        if self._mangle:
+        if self._mangle and product["id"] in self._written_gids:
             description = self._mangle_html(description)
         body = (
             f'<h1 class="product__title">{product["title"]}</h1>'
             f'<div class="product__description">{description}</div>'
             f'<div class="pdp-gallery">{self._media_imgs(product)}</div>'
+            f"{_THEME_TABS}"
         )
         # A page-builder theme variant (e.g. "pagefly") wraps the same prose in its namespaced
         # containers: builder *signatures* are present, but the mapped text still renders — so
@@ -154,7 +197,8 @@ class MockShopifyTransport:
         return (
             f"<!doctype html><html><head><title>{product['seo']['title']}</title>"
             f'<meta name="description" content="{product["seo"]["description"]}">{head_extra}'
-            f'</head><body><main class="{main_class}">{body}</main></body></html>'
+            f"</head><body>{_THEME_HEADER}"
+            f'<main class="{main_class}">{body}</main>{_THEME_FOOTER}</body></html>'
         )
 
     def _render_builder(self, product: dict) -> str:
@@ -210,6 +254,7 @@ class MockShopifyTransport:
         product = self._by_gid.get(gid)
         if product is None:
             raise KeyError(gid)
+        self._written_gids.add(gid)
         if address in _NATIVE_ADDRESSES:
             return self._write_native(product, address, value)
         return self._write_metafield(product, address, value)

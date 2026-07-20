@@ -92,6 +92,9 @@ __all__ = [
     "PublishOutcome",
     "publish_pdp",
     "published_assets_library",
+    "mapped_write_payloads",
+    "mappable_keys",
+    "make_diff",
 ]
 
 # --- outcome statuses ----------------------------------------------------------------------
@@ -358,6 +361,17 @@ def _write_payloads(mapped: dict[str, str], candidate_fields: dict) -> list[Mapp
         )
     payloads.sort(key=lambda p: order.get(p.field.value, 99))
     return payloads
+
+
+def mapped_write_payloads(mapped: dict[str, str], candidate_fields: dict) -> list[MappedFieldWrite]:
+    """Public view of the field-scoped write set (:func:`_write_payloads`).
+
+    The free clipboard path (:mod:`pdpd.stores.free_publish`) shares the §8 mapping precondition
+    with the paid path: both resolve "which mapped, writable fields does this option actually
+    carry a value for". Sharing the resolver is what keeps the two paths from drifting into
+    different answers about what counts as mapped.
+    """
+    return _write_payloads(mapped, candidate_fields)
 
 
 def _native_original(product: NormalizedProduct, address: str) -> str | None:
@@ -810,9 +824,13 @@ def _commit_publish(
     )
 
 
-def _mappable_keys() -> frozenset[str]:
+def mappable_keys() -> frozenset[str]:
     """The pdpd field keys a version payload may carry (the writable set + the read body key)."""
     return frozenset({f.value for f in WRITABLE_FIELDS} | {_BODY_FIELD})
+
+
+#: Kept as the module-private spelling the paid sequence already reads.
+_mappable_keys = mappable_keys
 
 
 def _publish_media(

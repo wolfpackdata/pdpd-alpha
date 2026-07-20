@@ -15,11 +15,26 @@ import { initialPreviewState, onLoadChange, type PreviewState } from "./preview-
 import { Omnibox } from "./Omnibox";
 import { PreviewPane } from "./PreviewPane";
 import { SessionReminder } from "./SessionReminder";
+import { FreeClipboardPanel } from "../publish/FreeClipboardPanel";
+import { PublishPanel } from "../publish/PublishPanel";
 import "./EditorPage.css";
+import "../publish/publish.css";
 
 interface Props {
   storeId: string;
   storeName: string;
+  /**
+   * The store-account email the write authorization must match (the identity check, spec 01 §1).
+   * Only the paid publish path uses it; the free path never authorizes a write.
+   */
+  storeEmail?: string;
+  /**
+   * Which publish path this store is on. Free is the safe default: on free pdpd hands the
+   * merchant their description and never writes, so guessing wrong here can only under-reach.
+   */
+  tier?: "free" | "paid";
+  /** Open the field-mapping screen (the route out of the §8 precondition block). */
+  onOpenMapping?: (mappingPath: string) => void;
 }
 
 // The loaded editing session as the page holds it: the merchant CSS, the live baseline (the
@@ -41,7 +56,13 @@ interface Session {
  * the center rendered exactly-as-live in the merchant's CSS, and Petey is a drawer. Everything is
  * sandboxed — no control here can reach the live store this milestone.
  */
-export function EditorPage({ storeId, storeName }: Props) {
+export function EditorPage({
+  storeId,
+  storeName,
+  storeEmail = "",
+  tier = "free",
+  onOpenMapping,
+}: Props) {
   const [csrfToken, setCsrfToken] = useState("");
   const [session, setSession] = useState<Session | null>(null);
   const [preview, setPreview] = useState<PreviewState>(initialPreviewState());
@@ -127,6 +148,22 @@ export function EditorPage({ storeId, storeName }: Props) {
   );
 
   const [drawerCollapsed, setDrawerCollapsed] = useState(false);
+  // The free path greys the preview out while the clipboard hand-off is up (spec 01 §8b): the
+  // work stays on screen and untouched, it just isn't the thing being decided any more.
+  const [previewGreyed, setPreviewGreyed] = useState(false);
+
+  // Reloading the live page after a your-page-changed refusal — re-read, then re-present.
+  const reloadLive = useCallback(() => {
+    if (!session) return;
+    void (async () => {
+      try {
+        const loaded: LoadedSession = await loadPdp(storeId, session.pdpId);
+        setSession((s) => (s ? { ...s, liveBody: loaded.body } : s));
+      } catch {
+        /* the publish panel keeps showing the refusal it already reported */
+      }
+    })();
+  }, [session, storeId]);
 
   return (
     <div className="editor-page">
@@ -159,14 +196,35 @@ export function EditorPage({ storeId, storeName }: Props) {
             {reminder && !reminderDismissed && (
               <SessionReminder onDismiss={() => setReminderDismissed(true)} />
             )}
-            <PreviewPane
-              editedHtml={session.wipBody}
-              editedLabel="Your version"
-              liveHtml={session.liveBody}
-              css={session.css}
-              state={preview}
-              onStateChange={setPreview}
-            />
+            <div className={previewGreyed ? "preview-greyed" : undefined}>
+              <PreviewPane
+                editedHtml={session.wipBody}
+                editedLabel="Your version"
+                liveHtml={session.liveBody}
+                css={session.css}
+                state={preview}
+                onStateChange={setPreview}
+              />
+            </div>
+
+            {tier === "paid" ? (
+              <PublishPanel
+                storeId={storeId}
+                pdpId={session.pdpId}
+                csrfToken={csrfToken}
+                storeEmail={storeEmail}
+                onOpenMapping={onOpenMapping}
+                onReloadLive={reloadLive}
+              />
+            ) : (
+              <FreeClipboardPanel
+                storeId={storeId}
+                pdpId={session.pdpId}
+                csrfToken={csrfToken}
+                onGreyedChange={setPreviewGreyed}
+              />
+            )}
+
             <div className="editor-side-panels">
               <DraftsTray storeId={storeId} pdpId={session.pdpId} csrfToken={csrfToken} />
               <AssetUploader storeId={storeId} pdpId={session.pdpId} csrfToken={csrfToken} />

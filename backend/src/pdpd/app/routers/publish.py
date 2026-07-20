@@ -1,0 +1,212 @@
+"""Publish endpoints — write consent + the paid publish pipeline (spec 01 §8a, spec 04 §5).
+
+Store-scoped (``require_membership``), CSRF-protected, desktop-only (publish is not a mobile
+surface — the mobile view's only live-touching action is revert, spec 01 §18).
+
+* ``POST /stores/{store_id}/publish/consent`` — the second, explicit write authorization
+  (D-013): ``connect_write`` against the platform, same store-email identity, write surfaces
+  only (never theme-write), a ``store_connection`` (``scope='write'``) row.
+* ``POST /stores/{store_id}/publish/pdps/{pdp_id}`` — the paid publish sequence over the
+  approved WIP PDP. Returns the outcome (``published`` / ``your_page_changed`` / ``judge_blocked``
+  / ``auto_reverted`` / ``push_failed`` / builder/headless refusal); the sequence's own outcomes
+  are re-presented (a 409), never a 500.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, EmailStr
+from sqlalchemy.orm import Session as DbSession
+
+from pdpd.adapters.registry import UnsupportedPlatformError, build_adapter
+from pdpd.auth.dependencies import (
+    AuthContext,
+    current_session,
+    desktop_only,
+    get_db,
+    require_csrf,
+    require_membership,
+)
+from pdpd.db.models.identity import Store, StoreUser
+from pdpd.seams import Seams
+from pdpd.stores import publish as publish_service
+from pdpd.stores import publish_consent as consent_service
+
+router = APIRouter(prefix="/stores", tags=["publish"])
+
+# HTTP status for each re-presented publish outcome (none is a server error).
+_OUTCOME_STATUS = {
+    publish_service.PUBLISHED: status.HTTP_200_OK,
+    publish_service.YOUR_PAGE_CHANGED: status.HTTP_409_CONFLICT,
+    publish_service.JUDGE_BLOCKED: status.HTTP_409_CONFLICT,
+    publish_service.REFUSED_BUILDER: status.HTTP_409_CONFLICT,
+    publish_service.REFUSED_HEADLESS: status.HTTP_409_CONFLICT,
+    publish_service.AUTO_REVERTED: status.HTTP_409_CONFLICT,
+    publish_service.PUSH_FAILED: status.HTTP_409_CONFLICT,
+}
+
+
+def get_seams(request: Request) -> Seams:
+    return request.app.state.seams
+
+
+def _store(db: DbSession, store_id: uuid.UUID) -> Store:
+    store = db.get(Store, store_id)
+    if store is None:  # pragma: no cover - require_membership already proved the store exists
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="store not found")
+    return store
+
+
+def _adapter_for(platform: str):
+    try:
+        return build_adapter(platform)
+    except UnsupportedPlatformError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+# --- schemas ---------------------------------------------------------------------------------
+class ConsentRequest(BaseModel):
+    # The platform identity the write-scope OAuth authenticated as (the identity-check subject).
+    consenting_email: EmailStr
+    granted_scopes: list[str] = []
+
+
+class ConsentOut(BaseModel):
+    connection_id: str
+    scope: str
+    platform_identity_email: str
+    created: bool
+
+
+class OverrideIn(BaseModel):
+    reason: str
+    typed_confirmation: str
+
+
+class PublishRequest(BaseModel):
+    override: OverrideIn | None = None
+
+
+class PublishOut(BaseModel):
+    status: str
+    message: str
+    snapshot_ref: str | None = None
+    version_id: str | None = None
+    diff_ref: str | None = None
+    judge_outcome: str | None = None
+    reverted: bool = False
+    media_published: int = 0
+    conflict_reason: str | None = None
+
+
+# --- endpoints -------------------------------------------------------------------------------
+@router.post(
+    "/{store_id}/publish/consent",
+    response_model=ConsentOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def grant_consent(
+    store_id: uuid.UUID,
+    payload: ConsentRequest,
+    ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    _csrf: AuthContext = Depends(require_csrf),
+    _desktop: None = Depends(desktop_only),
+    db: DbSession = Depends(get_db),
+    seams: Seams = Depends(get_seams),
+) -> ConsentOut:
+    """Grant the write connection (D-013). A refusal is **403** and stores nothing (spec 08 §1)."""
+    store = _store(db, store_id)
+    adapter = _adapter_for(store.platform)
+    try:
+        result = consent_service.grant_write_connection(
+            db,
+            seams.secrets,
+            store_id=store_id,
+            user=ctx.user,
+            adapter=adapter,
+            consenting_email=str(payload.consenting_email),
+            granted_scopes=tuple(payload.granted_scopes),
+        )
+    except consent_service.WriteConsentRefused as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=exc.reason) from exc
+    return ConsentOut(
+        connection_id=str(result.connection.id),
+        scope=result.connection.scope,
+        platform_identity_email=result.connection.platform_identity_email,
+        created=result.created,
+    )
+
+
+@router.post("/{store_id}/publish/pdps/{pdp_id}", response_model=PublishOut)
+def publish(
+    store_id: uuid.UUID,
+    pdp_id: uuid.UUID,
+    payload: PublishRequest | None = None,
+    ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    _csrf: AuthContext = Depends(require_csrf),
+    _desktop: None = Depends(desktop_only),
+    db: DbSession = Depends(get_db),
+    seams: Seams = Depends(get_seams),
+) -> PublishOut | Response:
+    """Run the paid publish sequence over the approved WIP PDP (spec 01 §8a).
+
+    A ``published`` outcome is **200** with the structured body. Every other outcome
+    (``your_page_changed``, ``judge_blocked``, ``auto_reverted``, ``push_failed``, a builder /
+    headless refusal) is re-presented as **409** carrying the same structured body — the
+    sequence's outcomes are the user's next decision, never a server error. The non-200 case is
+    *returned* (not raised) so the durable record it left — the pre-read snapshot, the greyed
+    media, the auto-revert audit — **commits** rather than rolling back with the request.
+    """
+    store = _store(db, store_id)
+    adapter = _adapter_for(store.platform)
+    override = None
+    if payload is not None and payload.override is not None:
+        override = publish_service.PublishOverride(
+            reason=payload.override.reason,
+            typed_confirmation=payload.override.typed_confirmation,
+        )
+
+    try:
+        outcome = publish_service.publish_pdp(
+            db,
+            store_id=store_id,
+            pdp_id=pdp_id,
+            user_id=ctx.user.id,
+            adapter=adapter,
+            blobs=seams.blobs,
+            gateway=seams.model,
+            override=override,
+        )
+    except consent_service.WriteConnectionRequired as exc:
+        # The write-consent moment — surface it as a distinct, actionable 402 (not an error).
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={"reason": "write_consent_required", "message": str(exc)},
+        ) from exc
+    except publish_service.PdpNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except publish_service.NothingToPublishError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+    out = PublishOut(
+        status=outcome.status,
+        message=outcome.message,
+        snapshot_ref=outcome.snapshot_ref,
+        version_id=str(outcome.version.id) if outcome.version is not None else None,
+        diff_ref=outcome.diff_ref,
+        judge_outcome=outcome.verdict.outcome if outcome.verdict is not None else None,
+        reverted=outcome.reverted,
+        media_published=outcome.media_published,
+        conflict_reason=outcome.conflict_reason,
+    )
+    http_status = _OUTCOME_STATUS.get(outcome.status, status.HTTP_200_OK)
+    if http_status != status.HTTP_200_OK:
+        # Re-present a non-published outcome with its status while keeping the structured body,
+        # and let the request commit (a raised exception would roll back the durable record).
+        return JSONResponse(status_code=http_status, content=out.model_dump())
+    return out

@@ -19,10 +19,22 @@ __all__ = ["persist_verdict", "record_override"]
 
 
 def persist_verdict(
-    db: DbSession, *, store_id: uuid.UUID, version_id: uuid.UUID, verdict: Verdict
+    db: DbSession,
+    *,
+    store_id: uuid.UUID,
+    version_id: uuid.UUID,
+    verdict: Verdict,
+    report_id: uuid.UUID | None = None,
 ) -> JudgeReport:
-    """Write ``verdict`` as the version's ``judge_report`` row (outcome + manifest delta)."""
+    """Write ``verdict`` as the version's ``judge_report`` row (outcome + manifest delta).
+
+    ``report_id`` may be pre-supplied so a caller can set the version's ``judge_report_ref`` at
+    the version's INSERT — the publish path needs that because ``pdp_version`` is append-only
+    (its only permitted UPDATE is closing ``live_until``), so the forward link cannot be patched
+    on after the fact.
+    """
     report = JudgeReport(
+        id=report_id if report_id is not None else uuid.uuid4(),
         store_id=store_id,
         version_id=version_id,
         tier_reached=verdict.tier_reached,

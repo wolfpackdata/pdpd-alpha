@@ -1,0 +1,804 @@
+"""The paid publish pipeline — the universal write-back sequence (spec 01 §8a, spec 04 §5).
+
+The one path a mapped-field change takes to a live storefront, and **no adapter may shortcut
+it** (spec 04 §5). The sequence, in order, every time:
+
+1. **Pre-read** the whole live page (product fields + rendered public page) — the source of
+   truth — and file the snapshot to the blob seam (spec 04 §5.1).
+2. **Merchant-deleted-media reconciliation:** a pdpd-published media item no longer on the
+   live page is greyed out (spec 01 §5); publishing confirms the removal.
+3. **Conflict detection** (the *your-page-changed* event, not an error): blank destination,
+   destination 2× the proposal, more links in the destination, or a live page that no longer
+   matches the last-known version → refuse and re-present (spec 04 §5.2).
+4. **The judge** (tier 1 → tier 2): a hard fail blocks; the deterministic veto is untouchable
+   (:mod:`pdpd.judge`). A per-product typed override can pass a hard fail — never bulk.
+5. **Field-scoped write** of the mapped fields only — never the title, never a page create,
+   never theme/CSS (the four hard constraints are the adapter's structural preconditions).
+   Ordered with rollback: a partial failure re-writes the fields already written back to their
+   pre-read originals, so a push failure never leaves a half-published set (spec 01 §8a).
+6. **Read-back:** re-read the stored fields **and** the public page, then re-run containment +
+   the manifest check — the platform itself can mangle preserved content (spec 04 §5.4).
+   **Failure → auto-revert and report** (restore the pre-read originals; commit nothing).
+7. **Version commit** (only on a verified read-back): an immutable ``pdp_version``
+   (``kind=published``, ``provenance=pdpd_push``, ``live_from`` now) closing the predecessor's
+   ``live_until``, the diff filed, the ``judge_report`` linked, the audit row, and the publish
+   meter event — one transaction shape (spec 03 §5).
+
+Write consent (D-013) is the gate in front of all of it: :mod:`pdpd.stores.publish_consent`.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import difflib
+import json
+import uuid
+from dataclasses import dataclass, field
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session as DbSession
+
+from pdpd.adapters.errors import AdapterError
+from pdpd.adapters.interface import PlatformAdapter
+from pdpd.adapters.normalized import (
+    WRITABLE_FIELDS,
+    MappedFieldWrite,
+    MediaKind,
+    MediaUpload,
+    NormalizedProduct,
+    PdpField,
+)
+from pdpd.db.models.audit import AuditLog
+from pdpd.db.models.catalog import Pdp
+from pdpd.db.models.editing import WipState
+from pdpd.db.models.judge import JudgeReport
+from pdpd.db.models.media import MediaItem
+from pdpd.db.models.versions import PdpVersion
+from pdpd.db.version_store import content_hash, maybe_spill
+from pdpd.judge import (
+    Determination,
+    Phase,
+    Verdict,
+    assess_publish_containment,
+    build_report,
+    judge_tier1,
+    normalize_text,
+    visible_text,
+)
+from pdpd.judge.report import PreservationReport
+from pdpd.seams.blobstore import BlobStore
+from pdpd.seams.model_gateway import ModelGateway
+from pdpd.stores import judge as judge_service
+from pdpd.stores import mapping as mapping_service
+from pdpd.stores import media as media_service
+from pdpd.stores.judge_tier2 import escalate_and_classify
+from pdpd.stores.publish_consent import WriteConnectionRequired, get_write_connection
+from pdpd.stores.usage import record_usage_event
+
+__all__ = [
+    "PUBLISHED",
+    "YOUR_PAGE_CHANGED",
+    "JUDGE_BLOCKED",
+    "REFUSED_BUILDER",
+    "REFUSED_HEADLESS",
+    "AUTO_REVERTED",
+    "PUSH_FAILED",
+    "PublishError",
+    "NothingToPublishError",
+    "PdpNotFoundError",
+    "PublishOverride",
+    "PublishOutcome",
+    "publish_pdp",
+    "published_assets_library",
+]
+
+# --- outcome statuses ----------------------------------------------------------------------
+PUBLISHED = "published"
+YOUR_PAGE_CHANGED = "your_page_changed"
+JUDGE_BLOCKED = "judge_blocked"
+REFUSED_BUILDER = "refused_builder"
+REFUSED_HEADLESS = "refused_headless"
+AUTO_REVERTED = "auto_reverted"
+PUSH_FAILED = "push_failed"
+
+_BODY_FIELD = "description"
+# A live destination whose visible prose is at/under this is treated as blank (spec 04 §5.2).
+_BLANK_FLOOR = 8
+# Growth past this multiple of the proposal's visible length reads as a changed destination.
+_LENGTH_MULTIPLE = 2.0
+
+# Native product write targets whose *current value* the normalized read exposes — the ones we
+# can capture a pre-read original for (and therefore roll back / auto-revert). A metafield
+# address' value is not carried on the normalized read, so its original is captured best-effort
+# as empty; the v1.0.0 writable primary (description → descriptionHtml) is native (D-016).
+_NATIVE_ORIGINALS = frozenset({"descriptionHtml", "description", "seo.title", "seo.description"})
+
+
+class PublishError(Exception):
+    """Base class for publish precondition failures."""
+
+
+class NothingToPublishError(PublishError):
+    """No mapped, writable field carries a value to publish (nothing to push)."""
+
+
+class PdpNotFoundError(PublishError):
+    """The PDP does not exist in this store."""
+
+
+@dataclass(frozen=True)
+class PublishOverride:
+    """A per-product, typed "publish anyway" over a judge hard fail (spec 01 §6, research §7).
+
+    Never bulk, always attributed and logged. Presence bypasses the hard-fail block; the
+    override is recorded on the committed version's ``judge_report``.
+    """
+
+    reason: str
+    typed_confirmation: str
+
+
+@dataclass
+class PublishOutcome:
+    """The result of a publish attempt — one of the seven statuses, with its evidence."""
+
+    status: str
+    message: str
+    snapshot_ref: str | None = None
+    version: PdpVersion | None = None
+    judge_report: JudgeReport | None = None
+    report: PreservationReport | None = None
+    diff_ref: str | None = None
+    verdict: Verdict | None = None
+    reverted: bool = False
+    media_published: int = 0
+    greyed_media_ids: tuple[uuid.UUID, ...] = field(default_factory=tuple)
+    confirmed_removed_ids: tuple[uuid.UUID, ...] = field(default_factory=tuple)
+    conflict_reason: str | None = None
+
+    @property
+    def committed(self) -> bool:
+        return self.status == PUBLISHED
+
+
+def _now() -> dt.datetime:
+    return dt.datetime.now(dt.UTC)
+
+
+# --- pure helpers (unit-tested) ------------------------------------------------------------
+def link_count(html: str) -> int:
+    """The number of hyperlinks (``<a href>``) in an HTML fragment/page."""
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html or "", "html.parser")
+    return sum(1 for a in soup.find_all("a") if a.get("href"))
+
+
+def _norm_visible(html: str) -> str:
+    return normalize_text(visible_text(html or ""))
+
+
+def detect_conflict(*, last_known_desc: str, live_desc: str, candidate_desc: str) -> str | None:
+    """The *your-page-changed* check (spec 04 §5.2). Returns a reason, or ``None`` if clear.
+
+    Four signals, any of which means the destination is not the version pdpd last knew:
+    the live page no longer matches the last-known version, the destination is blank, the
+    destination is more than twice the proposal's length, or it carries more links than the
+    proposal. None is an error — each re-presents the page to the user.
+    """
+    live_norm = _norm_visible(live_desc)
+    last_norm = _norm_visible(last_known_desc)
+    cand_norm = _norm_visible(candidate_desc)
+
+    # Live no longer matches the last-known version — the merchant changed it underneath us.
+    if last_norm != live_norm:
+        return (
+            "Your live page changed since pdpd last read it. Review the current page before "
+            "publishing so pdpd doesn't overwrite an edit you didn't make here."
+        )
+    # Blank destination — the live page has no body where the description should be.
+    if len(cand_norm) > _BLANK_FLOOR and len(live_norm) <= _BLANK_FLOOR:
+        return "Your live page is blank where pdpd expected the current description."
+    # Destination is more than twice the proposal — a different, larger page than we're replacing.
+    if len(cand_norm) > 0 and len(live_norm) > _LENGTH_MULTIPLE * len(cand_norm):
+        return "Your live page is much longer than the version pdpd is about to publish."
+    # More links in the destination than the proposal — the live page carries links ours doesn't.
+    if link_count(live_desc) > link_count(candidate_desc):
+        return "Your live page has links the version pdpd is publishing doesn't include."
+    return None
+
+
+def make_diff(old_desc: str, new_desc: str) -> str:
+    """A unified text diff of the predecessor description vs the new one (filed to the blobs)."""
+    lines = difflib.unified_diff(
+        (old_desc or "").splitlines(),
+        (new_desc or "").splitlines(),
+        fromfile="predecessor",
+        tofile="published",
+        lineterm="",
+    )
+    return "\n".join(lines)
+
+
+# --- pre-read snapshot & media -------------------------------------------------------------
+def _live_media_urls(product: NormalizedProduct) -> set[str]:
+    """The media urls currently on the live product (for merchant-deletion reconciliation)."""
+    return {m.url for m in product.media}
+
+
+def _pdpd_media_platform_url(item: MediaItem) -> str | None:
+    """The platform url a pdpd-added item lives under once published (mock: ``shopify-cdn://``).
+
+    A YouTube link is its own url; an image's is derived from its content-addressed blob ref —
+    the same address ``upload_media`` produces. ``None`` for an unpublishable/unplaced item.
+    """
+    if item.kind == media_service.YOUTUBE_KIND:
+        return item.youtube_url
+    if item.blob_ref is not None:
+        return f"shopify-cdn://{item.blob_ref}"
+    return None
+
+
+def reconcile_deleted_media(
+    published_items: list[MediaItem], live_urls: set[str]
+) -> list[MediaItem]:
+    """Grey out pdpd-published media absent from the live page (spec 01 §5). Returns the greyed.
+
+    Doing nothing is safe: greyed media is invisible to render, diff, and judge; publishing the
+    page later confirms the removal. This mutates the ``state`` of any now-missing item to
+    ``greyed_out`` and returns them for reporting.
+    """
+    greyed: list[MediaItem] = []
+    for item in published_items:
+        url = _pdpd_media_platform_url(item)
+        if url is not None and url not in live_urls:
+            item.state = "greyed_out"
+            greyed.append(item)
+    return greyed
+
+
+def published_assets_library(
+    db: DbSession, *, store_id: uuid.UUID, pdp_id: uuid.UUID | None = None
+) -> list[MediaItem]:
+    """The store's Published Assets Library — the ``published`` pdpd media (spec 01 §5)."""
+    stmt = select(MediaItem).where(MediaItem.store_id == store_id, MediaItem.state == "published")
+    if pdp_id is not None:
+        stmt = stmt.where(MediaItem.pdp_id == pdp_id)
+    return list(db.scalars(stmt.order_by(MediaItem.position.asc().nulls_last())))
+
+
+# --- version reading -----------------------------------------------------------------------
+def _read_version_desc(version: PdpVersion, blobs: BlobStore) -> str:
+    fields = dict(version.fields or {})
+    if version.body_blob_ref:
+        return blobs.get(version.body_blob_ref).decode("utf-8")
+    return str(fields.get(_BODY_FIELD, ""))
+
+
+def _last_known_version(db: DbSession, pdp_id: uuid.UUID) -> PdpVersion | None:
+    """The predecessor: the currently-live non-draft version, else the newest baseline."""
+    live = db.scalar(
+        select(PdpVersion)
+        .where(
+            PdpVersion.pdp_id == pdp_id,
+            PdpVersion.kind != "draft",
+            PdpVersion.live_until.is_(None),
+        )
+        .order_by(PdpVersion.live_from.desc())
+        .limit(1)
+    )
+    if live is not None:
+        return live
+    return db.scalar(
+        select(PdpVersion)
+        .where(PdpVersion.pdp_id == pdp_id, PdpVersion.kind == "baseline")
+        .order_by(PdpVersion.live_from.desc())
+        .limit(1)
+    )
+
+
+# --- write payloads ------------------------------------------------------------------------
+def _write_payloads(mapped: dict[str, str], candidate_fields: dict) -> list[MappedFieldWrite]:
+    """The field-scoped write set: mapped **writable** fields that carry a candidate value.
+
+    Only fields the user mapped, only the writable ones, only where the candidate has a value —
+    never the title (``title_readonly`` is not in ``WRITABLE_FIELDS``), never ``media`` (media
+    has its own additive path). Description leads so a rollback restores the load-bearing field
+    first.
+    """
+    order = {
+        PdpField.DESCRIPTION.value: 0,
+        PdpField.SEO_DESCRIPTION.value: 1,
+        PdpField.BULLETS.value: 2,
+        PdpField.TAGS.value: 3,
+    }
+    payloads: list[MappedFieldWrite] = []
+    for pdp_field, address in mapped.items():
+        if pdp_field == PdpField.MEDIA.value:
+            continue
+        try:
+            field_enum = PdpField(pdp_field)
+        except ValueError:
+            continue
+        if field_enum not in WRITABLE_FIELDS:
+            continue  # title_readonly and anything non-writable never reach a write
+        value = candidate_fields.get(pdp_field)
+        if value is None:
+            continue
+        payloads.append(
+            MappedFieldWrite(field=field_enum, platform_address=address, value=str(value))
+        )
+    payloads.sort(key=lambda p: order.get(p.field.value, 99))
+    return payloads
+
+
+def _field_originals(
+    product: NormalizedProduct, payloads: list[MappedFieldWrite]
+) -> dict[str, str]:
+    """Pre-read original values keyed by platform address, for rollback / auto-revert.
+
+    Captured from the normalized product for native addresses (the ones the read exposes). A
+    metafield address' current value is not on the normalized read, so it defaults to empty —
+    the v1.0.0 writable primary (description → descriptionHtml) is native (D-016).
+    """
+    originals: dict[str, str] = {}
+    for payload in payloads:
+        addr = payload.platform_address
+        if addr in ("descriptionHtml", "description"):
+            originals[addr] = product.description_html or ""
+        elif addr == "seo.title":
+            originals[addr] = product.seo_title or ""
+        elif addr == "seo.description":
+            originals[addr] = product.seo_description or ""
+        elif addr == "tags":
+            originals[addr] = ", ".join(product.tags)
+        else:
+            originals[addr] = ""  # metafield: best-effort empty original (D-016)
+    return originals
+
+
+def _restore(
+    adapter: PlatformAdapter,
+    platform_product_id: str,
+    written: list[MappedFieldWrite],
+    originals: dict[str, str],
+) -> None:
+    """Re-write already-written fields back to their pre-read originals (rollback / auto-revert).
+
+    Restores in reverse write order. Only native-addressed fields carry a real original; a
+    metafield restore best-effort re-writes empty (D-016). Restoration failures are swallowed —
+    we are already on the failure path and must not mask the original cause.
+    """
+    for payload in reversed(written):
+        if payload.platform_address not in _NATIVE_ORIGINALS:
+            continue
+        original = originals.get(payload.platform_address, "")
+        try:
+            adapter.write_fields(
+                platform_product_id,
+                (
+                    MappedFieldWrite(
+                        field=payload.field,
+                        platform_address=payload.platform_address,
+                        value=original,
+                    ),
+                ),
+            )
+        except AdapterError:  # pragma: no cover - best-effort restore
+            continue
+
+
+# --- the sequence --------------------------------------------------------------------------
+def publish_pdp(
+    db: DbSession,
+    *,
+    store_id: uuid.UUID,
+    pdp_id: uuid.UUID,
+    user_id: uuid.UUID,
+    adapter: PlatformAdapter,
+    blobs: BlobStore,
+    gateway: ModelGateway,
+    candidate_fields: dict | None = None,
+    override: PublishOverride | None = None,
+) -> PublishOutcome:
+    """Run the paid publish sequence for one PDP (spec 01 §8a, spec 04 §5).
+
+    ``candidate_fields`` defaults to the session's WIP body (the approved WIP PDP). Raises
+    :class:`WriteConnectionRequired` if write consent has not been granted (D-013),
+    :class:`PdpNotFoundError` / :class:`NothingToPublishError` on precondition failures, and
+    otherwise returns a :class:`PublishOutcome` whose ``status`` is one of the seven results —
+    the sequence's outcomes are re-presented, never raised.
+    """
+    pdp = db.get(Pdp, pdp_id)
+    if pdp is None or pdp.store_id != store_id:
+        raise PdpNotFoundError(f"no PDP {pdp_id} in this store")
+
+    # Write consent gate (D-013): the second, explicit authorization must exist.
+    if get_write_connection(db, store_id) is None:
+        raise WriteConnectionRequired(
+            "Publishing to your live store needs a one-time write authorization."
+        )
+
+    mapped = mapping_service.effective_mappings(db, store_id)
+    if candidate_fields is None:
+        wip = db.scalar(
+            select(WipState).where(
+                WipState.store_id == store_id,
+                WipState.pdp_id == pdp_id,
+                WipState.user_id == user_id,
+            )
+        )
+        if wip is None:
+            raise NothingToPublishError("no WIP PDP is loaded to publish")
+        candidate_fields = dict(wip.current_fields)
+
+    payloads = _write_payloads(mapped, candidate_fields)
+    if not payloads:
+        raise NothingToPublishError(
+            "nothing to publish — no mapped, writable field carries a value"
+        )
+    candidate_desc = str(candidate_fields.get(_BODY_FIELD, ""))
+
+    # 1. Pre-read the whole live page — the source of truth — and snapshot it to the blob seam.
+    product = adapter.read_product(pdp.platform_product_id)
+    public_before = adapter.read_public_page(pdp.url) if pdp.url else None
+    snapshot = {
+        "pdp_id": str(pdp_id),
+        "read_at": _now().isoformat(),
+        "product": {
+            "description_html": product.description_html,
+            "seo_title": product.seo_title,
+            "seo_description": product.seo_description,
+            "tags": list(product.tags),
+            "media": [m.url for m in product.media],
+        },
+        "public_page": None
+        if public_before is None
+        else {"status_code": public_before.status_code, "html": public_before.html},
+    }
+    snapshot_ref = blobs.put(json.dumps(snapshot, sort_keys=True).encode("utf-8"))
+    db.add(
+        AuditLog(
+            store_id=store_id,
+            user_id=user_id,
+            action="pdp.publish.preread",
+            subject_type="pdp",
+            subject_id=str(pdp_id),
+            prompt_text=snapshot_ref,
+        )
+    )
+    db.flush()
+
+    # 2. Merchant-deleted-media reconciliation (spec 01 §5): grey out pdpd-published media gone
+    # from the live page. Doing nothing is safe; a successful publish below confirms the removal.
+    live_urls = _live_media_urls(product)
+    already_published = [
+        m
+        for m in media_service.list_pdp_media(db, store_id=store_id, pdp_id=pdp_id)
+        if m.state == "published"
+    ]
+    greyed = reconcile_deleted_media(already_published, live_urls)
+    if greyed:
+        db.flush()
+
+    live_desc = product.description_html or ""
+    last_known = _last_known_version(db, pdp_id)
+    last_known_desc = _read_version_desc(last_known, blobs) if last_known is not None else live_desc
+
+    # 3. Conflict detection — the your-page-changed event (spec 04 §5.2). Refuse, re-present.
+    conflict = detect_conflict(
+        last_known_desc=last_known_desc, live_desc=live_desc, candidate_desc=candidate_desc
+    )
+    if conflict is not None:
+        return PublishOutcome(
+            status=YOUR_PAGE_CHANGED,
+            message=conflict,
+            snapshot_ref=snapshot_ref,
+            conflict_reason=conflict,
+            greyed_media_ids=tuple(m.id for m in greyed),
+        )
+
+    # 3b. Pre-publish containment — a builder-owned or headless live page can't be written
+    # through the mapped field; refuse distinctly (spec 01 §7, containment jobs 1 & 3).
+    if public_before is not None:
+        pre = assess_publish_containment(
+            mapped_text=live_desc,
+            page_html=public_before.html,
+            status_code=public_before.status_code,
+            template_signal=product.template_signal,
+            phase=Phase.PRE_PUBLISH,
+        )
+        if pre.determination is Determination.BUILDER_REFUSAL:
+            return PublishOutcome(
+                status=REFUSED_BUILDER,
+                message=pre.message,
+                snapshot_ref=snapshot_ref,
+                greyed_media_ids=tuple(m.id for m in greyed),
+            )
+        if pre.determination is Determination.HEADLESS_REFUSAL:
+            return PublishOutcome(
+                status=REFUSED_HEADLESS,
+                message=pre.message,
+                snapshot_ref=snapshot_ref,
+                greyed_media_ids=tuple(m.id for m in greyed),
+            )
+
+    # 4. The judge (tier 1 → tier 2). The deterministic veto blocks a hard fail; a per-product
+    # typed override can pass it (never bulk). original = the pre-read live body (source of truth).
+    verdict = judge_tier1(live_desc, candidate_desc)
+    tier2 = escalate_and_classify(
+        db,
+        store_id=store_id,
+        original_body=live_desc,
+        candidate_body=candidate_desc,
+        verdict=verdict,
+        gateway=gateway,
+        user_id=user_id,
+    )
+    verdict = tier2.verdict
+    if verdict.blocks_publish and override is None:
+        return PublishOutcome(
+            status=JUDGE_BLOCKED,
+            message="Publish blocked — pdpd could not prove everything survived the rewrite.",
+            snapshot_ref=snapshot_ref,
+            report=build_report(verdict),
+            verdict=verdict,
+            greyed_media_ids=tuple(m.id for m in greyed),
+        )
+
+    # 5. Field-scoped write of mapped fields only — ordered with rollback (spec 01 §8a).
+    originals = _field_originals(product, payloads)
+    written: list[MappedFieldWrite] = []
+    try:
+        for payload in payloads:
+            adapter.write_fields(pdp.platform_product_id, (payload,))
+            written.append(payload)
+    except AdapterError as exc:
+        _restore(adapter, pdp.platform_product_id, written, originals)
+        return PublishOutcome(
+            status=PUSH_FAILED,
+            message=(
+                "The publish couldn't be completed and pdpd rolled back the partial change — "
+                f"your live page is untouched. You can retry. ({exc})"
+            ),
+            snapshot_ref=snapshot_ref,
+            reverted=True,
+            greyed_media_ids=tuple(m.id for m in greyed),
+        )
+
+    # 6. Read-back: re-read the public page and re-run containment + the manifest check. The
+    # platform itself can mangle preserved content (spec 04 §5.4). Failure → auto-revert.
+    readback_ok = True
+    readback_message = ""
+    if pdp.url:
+        public_after = adapter.read_public_page(pdp.url)
+        assessment = assess_publish_containment(
+            mapped_text=candidate_desc,
+            page_html=public_after.html,
+            status_code=public_after.status_code,
+            template_signal=product.template_signal,
+            phase=Phase.READ_BACK,
+        )
+        if not assessment.verified:
+            readback_ok = False
+            readback_message = assessment.message
+    # Manifest re-check on the platform-stored value: did the platform drop entities we wrote?
+    if readback_ok:
+        stored_desc = _stored_description(
+            adapter, pdp.platform_product_id, payloads, candidate_desc
+        )
+        readback_verdict = judge_tier1(candidate_desc, stored_desc)
+        if readback_verdict.blocks_publish:
+            readback_ok = False
+            readback_message = (
+                "pdpd couldn't confirm the platform stored the description intact "
+                "(a silent publish failure)."
+            )
+
+    if not readback_ok:
+        _restore(adapter, pdp.platform_product_id, written, originals)
+        db.add(
+            AuditLog(
+                store_id=store_id,
+                user_id=user_id,
+                action="pdp.publish.auto_reverted",
+                subject_type="pdp",
+                subject_id=str(pdp_id),
+                prompt_text=readback_message,
+            )
+        )
+        db.flush()
+        return PublishOutcome(
+            status=AUTO_REVERTED,
+            message=(
+                "Your live site is untouched — the platform didn't preserve the change, so pdpd "
+                f"reverted it. {readback_message}"
+            ),
+            snapshot_ref=snapshot_ref,
+            reverted=True,
+            greyed_media_ids=tuple(m.id for m in greyed),
+        )
+
+    # 7. Version commit — an immutable published row closing the predecessor, the diff filed,
+    # the judge report linked, media published, the audit row, and the publish meter event.
+    return _commit_publish(
+        db,
+        store_id=store_id,
+        pdp=pdp,
+        user_id=user_id,
+        adapter=adapter,
+        blobs=blobs,
+        candidate_fields=candidate_fields,
+        candidate_desc=candidate_desc,
+        last_known=last_known,
+        last_known_desc=last_known_desc,
+        verdict=verdict,
+        override=override,
+        snapshot_ref=snapshot_ref,
+        greyed=greyed,
+    )
+
+
+def _stored_description(
+    adapter: PlatformAdapter,
+    platform_product_id: str,
+    payloads: list[MappedFieldWrite],
+    candidate_desc: str,
+) -> str:
+    """The description the platform reports it stored (the read-back of stored fields)."""
+    if not any(p.field is PdpField.DESCRIPTION for p in payloads):
+        return candidate_desc
+    product = adapter.read_product(platform_product_id)
+    return product.description_html or ""
+
+
+def _commit_publish(
+    db: DbSession,
+    *,
+    store_id: uuid.UUID,
+    pdp: Pdp,
+    user_id: uuid.UUID,
+    adapter: PlatformAdapter,
+    blobs: BlobStore,
+    candidate_fields: dict,
+    candidate_desc: str,
+    last_known: PdpVersion | None,
+    last_known_desc: str,
+    verdict: Verdict,
+    override: PublishOverride | None,
+    snapshot_ref: str,
+    greyed: list[MediaItem],
+) -> PublishOutcome:
+    """Append the immutable published version and everything that commits with it (spec 04 §5.5)."""
+    now = _now()
+
+    # Close the predecessor's temporal validity (the only permitted pdp_version UPDATE).
+    if last_known is not None and last_known.live_until is None:
+        last_known.live_until = now
+        db.flush()
+
+    # The published version — mapped fields only, content-addressed, body spilled over threshold.
+    logical_fields = {k: v for k, v in candidate_fields.items() if k in _mappable_keys()}
+    digest = content_hash(logical_fields)
+    inline_body, body_blob_ref = maybe_spill(candidate_desc.encode("utf-8"), blobs)
+    stored_fields = dict(logical_fields)
+    if body_blob_ref is not None:
+        stored_fields.pop(_BODY_FIELD, None)
+
+    diff_ref = blobs.put(make_diff(last_known_desc, candidate_desc).encode("utf-8"))
+
+    # Pre-generate the judge_report id so the version can carry ``judge_report_ref`` at INSERT:
+    # ``pdp_version`` is append-only (its only permitted UPDATE closes ``live_until``), so the
+    # forward link must be set now, not patched on afterward.
+    report_id = uuid.uuid4()
+    version = PdpVersion(
+        store_id=store_id,
+        pdp_id=pdp.id,
+        content_hash=digest,
+        fields=stored_fields,
+        body_blob_ref=body_blob_ref,
+        kind="published",
+        provenance="pdpd_push",
+        live_from=now,
+        created_by=user_id,
+        diff_ref=diff_ref,
+        judge_report_ref=report_id,
+    )
+    db.add(version)
+    db.flush()
+
+    # The judge report, keyed to the version and to the id the version already points at.
+    report_row = judge_service.persist_verdict(
+        db, store_id=store_id, version_id=version.id, verdict=verdict, report_id=report_id
+    )
+    if override is not None and verdict.blocks_publish:
+        judge_service.record_override(
+            db,
+            report_id=report_row.id,
+            user_id=user_id,
+            reason=override.reason,
+            typed_confirmation=override.typed_confirmation,
+        )
+
+    # Media publish: draft media → published (the Published Assets Library); greyed → confirmed.
+    media_published = _publish_media(db, adapter, store_id=store_id, pdp=pdp)
+    confirmed = _confirm_removed(greyed)
+    if greyed:
+        db.flush()
+
+    # The publish meter event — one transaction with the version commit (spec 03 §5).
+    record_usage_event(
+        db,
+        store_id=store_id,
+        kind="publish",
+        operation="publish_pdp",
+        user_id=user_id,
+        attributes={"version_id": str(version.id), "pdp_id": str(pdp.id)},
+    )
+
+    # Audit the publish (spec 08 §4).
+    db.add(
+        AuditLog(
+            store_id=store_id,
+            user_id=user_id,
+            action="pdp.publish",
+            subject_type="pdp_version",
+            subject_id=str(version.id),
+        )
+    )
+    db.flush()
+
+    return PublishOutcome(
+        status=PUBLISHED,
+        message="Published — your live page now shows the new description.",
+        snapshot_ref=snapshot_ref,
+        version=version,
+        judge_report=report_row,
+        report=build_report(verdict),
+        diff_ref=diff_ref,
+        verdict=verdict,
+        media_published=media_published,
+        greyed_media_ids=tuple(m.id for m in greyed),
+        confirmed_removed_ids=tuple(m.id for m in confirmed),
+    )
+
+
+def _mappable_keys() -> frozenset[str]:
+    """The pdpd field keys a version payload may carry (the writable set + the read body key)."""
+    return frozenset({f.value for f in WRITABLE_FIELDS} | {_BODY_FIELD})
+
+
+def _publish_media(
+    db: DbSession, adapter: PlatformAdapter, *, store_id: uuid.UUID, pdp: Pdp
+) -> int:
+    """Publish this PDP's draft media: append to the platform, flip state → ``published``.
+
+    Additive-only and primary-frozen are the adapter's structural guarantees (``upload_media``
+    never returns a primary item). Draft media becomes the store's Published Assets Library.
+    """
+    count = 0
+    for item in media_service.list_pdp_media(db, store_id=store_id, pdp_id=pdp.id):
+        if item.state != "draft" or item.position is None:
+            continue
+        if item.kind == media_service.IMAGE_KIND and item.blob_ref is not None:
+            adapter.upload_media(
+                pdp.platform_product_id,
+                MediaUpload(
+                    kind=MediaKind.IMAGE,
+                    content_hash=item.blob_ref,
+                    filename=item.filename,
+                    alt=None,
+                ),
+            )
+        item.state = "published"
+        count += 1
+    if count:
+        db.flush()
+    return count
+
+
+def _confirm_removed(greyed: list[MediaItem]) -> list[MediaItem]:
+    """Publishing confirms a merchant-deleted item's removal: greyed_out → confirmed_removed."""
+    for item in greyed:
+        item.state = "confirmed_removed"
+    return greyed

@@ -97,6 +97,36 @@ NESTED_MOUNT_BODY = (
 )
 
 
+# Issue #51, independent-verification round 1 — three faces that survived the first fix, each a
+# **silent pass** (``pass`` with an *empty* finding list — the failure mode #51 exists to kill).
+#
+# ``<template>`` is in the mask's own ``_ATOMIC_TAGS`` and had zero coverage anywhere in the repo,
+# yet it is where a theme's Liquid/Handlebars row templates live. A hooked wrapper's
+# ``mount:<hook>`` key is content-insensitive, so a child that is neither atomic nor
+# attribute-bearing (``<circle/>``) could be deleted with every manifest key intact.
+_ROW_TPL = '<template id="row-tpl"><li>{{ product.title }} - {{ product.price }}</li></template>'
+
+TEMPLATE_MOUNT_BODY = (
+    '<div id="pdp-app" data-config="prod-123">'
+    f"{_ROW_TPL}"
+    "</div>"
+    '<div id="badge-mount"><svg id="star-ico"><circle/><title>Rated</title></svg></div>'
+    '<template id="size-tpl"><span>{{ variant.size }}</span></template>'
+    "<h2>Overview</h2>"
+    "<p>A low oak stool, hand-shaped and oiled, steady enough to stand on for years.</p>"
+)
+
+# Two widget mounts sharing one vendor's config value — an ordinary PDP shape. Both sides shared a
+# single ``attrval:`` key, so a *set* subset stayed satisfied when only one was emptied; the
+# surviving twin kept the key alive. Only a multiplicity-aware assertion can see this.
+DUPLICATE_MOUNT_BODY = (
+    '<div id="reviews-mount" data-app="acme-widgets"></div>'
+    '<div id="sizing-mount" data-app="acme-widgets"></div>'
+    "<h2>Overview</h2>"
+    "<p>A low oak stool, hand-shaped and oiled, steady enough to stand on for years.</p>"
+)
+
+
 def _swap_prose(body: str) -> str:
     """A safe rewrite: churn only prose text, leaving every load-bearing entity byte-identical."""
     replacements = {
@@ -428,6 +458,60 @@ def _build_cases() -> list[HazardCase]:
             expect_kinds=("script", "iframe", "vendor_hook", "comment", "jsonld_type"),
         )
     )
+    # Issue #51, verification round 1, face 1a: a ``<template>`` body emptied while its hook stays.
+    # Nested in a mount…
+    cases.append(
+        HazardCase(
+            id="template_mount:nested_template_body_emptied",
+            platform="template_mount",
+            entity_class="template_token",
+            original=TEMPLATE_MOUNT_BODY,
+            candidate=TEMPLATE_MOUNT_BODY.replace(_ROW_TPL, '<template id="row-tpl"></template>'),
+            expect_outcome="hard_fail",
+            expect_kinds=("template_token",),
+        )
+    )
+    # …and at top level, since the blindness was never depth-specific.
+    cases.append(
+        HazardCase(
+            id="template_mount:toplevel_template_body_emptied",
+            platform="template_mount",
+            entity_class="template_token",
+            original=TEMPLATE_MOUNT_BODY,
+            candidate=TEMPLATE_MOUNT_BODY.replace(
+                '<template id="size-tpl"><span>{{ variant.size }}</span></template>',
+                '<template id="size-tpl"></template>',
+            ),
+            expect_outcome="hard_fail",
+            expect_kinds=("template_token",),
+        )
+    )
+    # Face 1b: a child of a hooked wrapper that is neither atomic nor attribute-bearing — nothing
+    # but the structural floor can see it go.
+    cases.append(
+        HazardCase(
+            id="template_mount:attrless_nested_child_dropped",
+            platform="template_mount",
+            entity_class="nested_element",
+            original=TEMPLATE_MOUNT_BODY,
+            candidate=TEMPLATE_MOUNT_BODY.replace("<circle/>", ""),
+            expect_outcome="hard_fail",
+            expect_kinds=("nested_element",),
+        )
+    )
+    # Face 2: one of two mounts sharing an attribute value is emptied. The control that proves the
+    # mechanism (distinct values) already hard-fails; this row pins the collision case.
+    cases.append(
+        HazardCase(
+            id="duplicate_mount:shared_attr_value_one_emptied",
+            platform="duplicate_mount",
+            entity_class="attr_value",
+            original=DUPLICATE_MOUNT_BODY,
+            candidate=_empty_attr(DUPLICATE_MOUNT_BODY, "data-app"),
+            expect_outcome="hard_fail",
+            expect_kinds=("attr_value",),
+        )
+    )
     cases.append(
         HazardCase(
             id="bigcommerce:injection_js_url",
@@ -452,6 +536,10 @@ SAFE_REWRITES: list[tuple[str, str, str]] = [
     # The mount-heavy body too: the issue-#51 recursion must not make an ordinary prose edit fail
     # just because the page is full of masked wrappers (the measured false-positive guard).
     ("nested_mount", NESTED_MOUNT_BODY, _swap_prose(NESTED_MOUNT_BODY)),
+    # The round-1 bodies too: manifesting <template> bodies and every subtree element must not make
+    # an ordinary prose edit fail on a template-heavy or duplicate-mount page.
+    ("template_mount", TEMPLATE_MOUNT_BODY, _swap_prose(TEMPLATE_MOUNT_BODY)),
+    ("duplicate_mount", DUPLICATE_MOUNT_BODY, _swap_prose(DUPLICATE_MOUNT_BODY)),
 ]
 
 # Every hard-fail class the corpus must exercise (the coverage assertion — no class silently
@@ -476,5 +564,8 @@ REQUIRED_HARD_FAIL_CLASSES = frozenset(
         "executable_gained",
         # Issue #51 — an attribute value inside a masked entity (an emptied mount configuration).
         "attr_value",
+        # Issue #51 round 1 — the structural floor under a hooked wrapper, whose ``mount:<hook>``
+        # key is content-insensitive: a subtree child that is neither atomic nor attribute-bearing.
+        "nested_element",
     }
 )

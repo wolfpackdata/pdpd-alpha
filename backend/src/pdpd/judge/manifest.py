@@ -158,6 +158,12 @@ class JudgeManifest:
     """The identity-keyed inventory of one PDP body (original or candidate)."""
 
     entities: dict[str, Entity] = field(default_factory=dict)
+    #: How many times each key occurs. The subset assertion is **multiplicity-aware** (issue #51):
+    #: two mounts sharing one ``data-app`` value share one key, so a plain set subset called
+    #: emptying *one* of them a pass. ``counts`` makes "two of these existed, one came back" a
+    #: detectable loss. Keys sourced from the mask's own sets (JSON-LD types, links, media) are
+    #: inherently set-valued and always count 1, so their behaviour is unchanged.
+    counts: dict[str, int] = field(default_factory=dict)
     ids: frozenset[str] = frozenset()
     classes: frozenset[str] = frozenset()
     reference_obligations: frozenset[str] = frozenset()
@@ -353,6 +359,16 @@ def _text_payload_entities(text: str) -> list[Entity]:
     return entities
 
 
+def _subtree_path(node: Tag, root: Tag) -> str:
+    """``node``'s tag-name path relative to the masked ``root`` (e.g. ``svg>circle``)."""
+    parts = [node.name]
+    parent = node.parent
+    while parent is not None and parent is not root:
+        parts.append(parent.name)
+        parent = parent.parent
+    return ">".join(reversed(parts))
+
+
 def _nested_entities(root: Tag) -> list[Entity]:
     """Every load-bearing entity nested *inside* a masked entity's subtree (issue #51).
 
@@ -374,9 +390,15 @@ def _nested_entities(root: Tag) -> list[Entity]:
                 Entity(key=f"comment:{inner}", kind="comment", severity=HARD, detail=inner)
             )
         elif isinstance(node, NavigableString):
-            # Script/style bodies are keyed by their own hash already; a ``{{`` inside minified JS
-            # is not a template token, and manifesting it would only add noise.
-            if node.find_parent(("script", "style", "template")) is None:
+            # ``script``/``style`` bodies are keyed by their own hash already, and a ``{{`` inside
+            # minified JS is not a template token — manifesting it would only add noise.
+            #
+            # ``<template>`` is deliberately **not** in that skip list. It is in the mask's own
+            # ``_ATOMIC_TAGS``, and it is exactly where a theme's Liquid/Handlebars row templates
+            # live, so its body is the *most* template-token-dense place on a PDP. Skipping it made
+            # emptying a ``<template>`` body — nested in a mount or at top level — return ``pass``
+            # with an empty finding list.
+            if node.find_parent(("script", "style")) is None:
                 entities.extend(_text_payload_entities(str(node)))
         elif isinstance(node, Tag):
             entities.extend(_jsonld_entities(node))
@@ -386,6 +408,22 @@ def _nested_entities(root: Tag) -> list[Entity]:
                 entity = _classify_element(node, str(node))
                 if entity is not None:
                     entities.append(entity)
+            # Structural floor. A wrapper that carries a hook is keyed ``mount:<hook>``, which is
+            # blind to its subtree, and the rules above only see nodes that are atomic, JSON-LD or
+            # a text payload. A child that is none of those — ``<circle/>`` in an inline ``<svg>``,
+            # a bare ``<tr>`` in a row template — could be deleted with every manifest key intact.
+            # One entity per descendant element, keyed on its tag-name path, closes that floor:
+            # a *dropped* subtree element loses its key, while an *added* one only adds a key (the
+            # subset stays satisfied), so enrichment inside a widget is still a pass.
+            path = _subtree_path(node, root)
+            entities.append(
+                Entity(
+                    key=f"nested:{path}",
+                    kind="nested_element",
+                    severity=HARD,
+                    detail=path,
+                )
+            )
     return entities
 
 
@@ -545,11 +583,13 @@ def extract_manifest(fragment: str) -> JudgeManifest:
         raise ManifestError(str(exc)) from exc
 
     entities: dict[str, Entity] = {}
+    counts: dict[str, int] = {}
     for markup in mask.tokens.values():
         # One token can stand for many entities: the masked wrapper plus everything nested inside
         # its subtree and every attribute value it carries (issue #51).
         for entity in _entities_for_token(markup):
             entities[entity.key] = entity
+            counts[entity.key] = counts.get(entity.key, 0) + 1
 
     # JSON-LD — asserted per @type (parsed, never string-compared; research Tier 3). Losing a
     # Product/Offer/AggregateRating type is a silent SERP regression, so each type is a hard entity.
@@ -580,8 +620,14 @@ def extract_manifest(fragment: str) -> JudgeManifest:
             key=f"media:{url}", kind="media_link", severity=SOFT, detail=url
         )
 
+    # Set-sourced keys (JSON-LD types, links, media) are inherently single-valued: they arrive from
+    # the mask as sets, so their count is 1 and the multiplicity check degrades to the old subset.
+    for key in entities:
+        counts.setdefault(key, 1)
+
     return JudgeManifest(
         entities=entities,
+        counts=counts,
         ids=frozenset(mask.manifest.ids),
         classes=frozenset(mask.original_classes),
         reference_obligations=frozenset(mask.manifest.reference_obligations),

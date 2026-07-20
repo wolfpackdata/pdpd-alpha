@@ -38,6 +38,30 @@ the scannable one.
   gate protects them permanently. Measured false-positive impact on the clean-rewrite corpus:
   **0 → 0 of 11** (no tuning needed). (#51)
 
+  **Round 2 — three silent passes that survived the first fix.** Independent verification found the
+  recursion left three pages returning `pass` with an **empty finding list**, which is the same
+  failure mode in the same code path. All three are closed. (1) **`<template>` bodies.** The nested
+  walk skipped text under `script`/`style`/`template` — right for the first two (a `{{` inside
+  minified JS is not a template token) and exactly backwards for `<template>`, which is in the
+  mask's own atomic set and is where a theme's Liquid/Handlebars **row templates** live. Emptying a
+  `<template>` body — nested in a mount *or* at top level — dropped `template_token` entities
+  invisibly; `<template>` had **zero test coverage anywhere in the repo**. The skip is now
+  `script`/`style` only. (2) **A structural floor under every masked subtree.** A wrapper carrying a
+  hook is keyed `mount:<hook>`, which is blind to its contents, and the other rules only see nodes
+  that are atomic, JSON-LD, or a text payload — so a child that is none of those (`<circle/>` in an
+  inline `<svg>`) could be deleted with every manifest key intact. Each descendant element now
+  contributes a `nested_element` entity keyed on its tag-name path, so a **dropped** subtree element
+  loses a key while an **added** one only adds one (enriching a widget is still a pass).
+  (3) **Multiplicity.** The subset assertion compared *sets*, so identical keys collapsed: two
+  widget mounts sharing one vendor's `data-app` value — an ordinary PDP shape, and the very case the
+  `attr_value` rule was written for — shared a single key, and emptying **one** of them left the
+  surviving twin holding that key alive. The manifest now records occurrence **counts** and tier 1
+  asserts `count(candidate) >= count(original)` per key. Measured against the verifier's own
+  independent artifacts: **0 of 14 nested faces missed** (was 4) and **0 false positives of 16** on
+  their clean-rewrite corpus. Their three cases are golden-set rows, `nested_element` joins the
+  required-hard-fail coverage set, and `outcome_for` / `apply_tier2` remain byte-identical to
+  `develop` — the deterministic veto is untouched. (#51)
+
 - **The free path no longer verifies an append of text the theme already shows (M3 unit 5):** the
   delta check closed the general false-success case but kept measuring the edit by **set
   membership** — *are these shingles somewhere on the page* — never by position. A page read

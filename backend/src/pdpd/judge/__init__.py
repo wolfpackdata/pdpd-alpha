@@ -11,10 +11,32 @@ more but can never pass a page (:mod:`pdpd.judge.tier1`).
   cause, business consequence named).
 * :func:`~pdpd.judge.manifest.extract_manifest` — the identity-keyed inventory, reusing the M2
   fence-and-mask extractors.
+* :func:`~pdpd.judge.containment.assess_publish_containment` — the containment primitive (spec 01
+  §7): does the mapped text appear on the rendered public page? — with the distinct page-builder
+  and headless refusals (:mod:`pdpd.judge.builders`).
 """
 
 from __future__ import annotations
 
+from pdpd.judge.builders import (
+    UNRECOGNIZED_BUILDER,
+    BuilderDetection,
+    BuilderSignature,
+    detect_builder,
+)
+from pdpd.judge.containment import (
+    DEFAULT_CONFIG,
+    ContainmentAssessment,
+    ContainmentConfig,
+    ContainmentResult,
+    Determination,
+    Phase,
+    assess_publish_containment,
+    is_headless,
+    normalize_text,
+    text_containment,
+    visible_text,
+)
 from pdpd.judge.manifest import Entity, JudgeManifest, extract_manifest
 from pdpd.judge.report import (
     HARD_FAIL,
@@ -45,4 +67,21 @@ __all__ = [
     "judge_tier1",
     "apply_tier2",
     "judge",
+    # containment primitive (spec 01 §7)
+    "ContainmentConfig",
+    "DEFAULT_CONFIG",
+    "Phase",
+    "Determination",
+    "ContainmentResult",
+    "ContainmentAssessment",
+    "assess_publish_containment",
+    "text_containment",
+    "is_headless",
+    "normalize_text",
+    "visible_text",
+    # page-builder signatures
+    "BuilderSignature",
+    "BuilderDetection",
+    "UNRECOGNIZED_BUILDER",
+    "detect_builder",
 ]

@@ -61,16 +61,31 @@ export const editorUndoPath = (storeId: string, pdpId: string): string =>
 export const editorDraftPath = (storeId: string, pdpId: string): string =>
   `${store(storeId)}/editor/pdps/${encodeURIComponent(pdpId)}/draft`;
 
-// Draft PDP lifecycle + media (spec 01 §4.3/§5, issue #34 — unit 3). The list/discard and
-// asset endpoints land with unit 3; the SPA names them in one place so a rebase onto a
-// unit-3-inclusive develop wires them with no route churn. [ASSUMPTION: these route shapes,
-// pending unit 3's exact contract — noted in the build report.]
+// Draft PDP lifecycle + media (spec 01 §4.3/§5, issue #34 — landed on develop). The
+// list/discard draft routes and the media endpoints below are the ACTUAL unit-3 contract
+// (backend routers/editor.py + routers/media.py), reconciled at integration.
 export const editorDraftsPath = (storeId: string, pdpId: string): string =>
   `${store(storeId)}/editor/pdps/${encodeURIComponent(pdpId)}/drafts`;
 export const editorDraftItemPath = (storeId: string, pdpId: string, versionId: string): string =>
   `${editorDraftsPath(storeId, pdpId)}/${encodeURIComponent(versionId)}`;
-export const editorAssetsPath = (storeId: string, pdpId: string): string =>
-  `${store(storeId)}/editor/pdps/${encodeURIComponent(pdpId)}/assets`;
+
+// Media is additive-only, primary frozen (spec 01 §5). Unit 3 landed separate create routes
+// per kind (image bytes as base64 JSON, YouTube link as its own kind), a two-door placement
+// prompt, a per-PDP media list in carousel order, and reorder/delete keyed by media id — NOT a
+// single `/assets` endpoint. Media routes are store-scoped (`/editor/media/...`); the list is
+// PDP-scoped.
+export const editorMediaPlacementPath = (storeId: string): string =>
+  `${store(storeId)}/editor/media/placement`;
+export const editorMediaImagePath = (storeId: string): string =>
+  `${store(storeId)}/editor/media/image`;
+export const editorMediaYoutubePath = (storeId: string): string =>
+  `${store(storeId)}/editor/media/youtube`;
+export const editorPdpMediaPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/editor/pdps/${encodeURIComponent(pdpId)}/media`;
+export const editorMediaItemPath = (storeId: string, mediaId: string): string =>
+  `${store(storeId)}/editor/media/${encodeURIComponent(mediaId)}`;
+export const editorMediaReorderPath = (storeId: string, mediaId: string): string =>
+  `${editorMediaItemPath(storeId, mediaId)}/reorder`;
 
 // Store context memory (spec 01 §17, issue #32 — landed). Admin store-level lives in admin
 // settings; the store-user layer is edited in the chat drawer (self-only).

@@ -208,11 +208,23 @@ export function installEditorServer(options: EditorServerOptions = {}): EditorSe
     }
     if (method === "POST" && path === `${base}/draft`) {
       if (handle.state.drafts.length >= 10) {
-        const oldest = handle.state.drafts[handle.state.drafts.length - 1];
+        // The landed 409 shape (routers/editor.py): `detail` is the structured discard prompt —
+        // the current drafts and the oldest as the one-click `default_discard_version_id`.
+        const oldest = handle.state.drafts[handle.state.drafts.length - 1]!;
         return json(
           {
-            detail: "You have 10 saved versions on this page — the cap. Discard one to save this.",
-            oldest,
+            detail: {
+              reason: "draft_cap_reached",
+              message:
+                "You have 10 saved versions on this page — the cap. Discard one to save this.",
+              cap: 10,
+              default_discard_version_id: oldest.version_id,
+              drafts: handle.state.drafts.map((d) => ({
+                version_id: d.version_id,
+                content_hash: d.content_hash,
+                created_at: d.created_at,
+              })),
+            },
           },
           409,
         );
@@ -233,23 +245,34 @@ export function installEditorServer(options: EditorServerOptions = {}): EditorSe
     if (method === "DELETE" && draftDel) {
       const id = decodeURIComponent(draftDel[1]!);
       handle.state.drafts = handle.state.drafts.filter((d) => d.version_id !== id);
-      return json({ ok: true });
+      return new Response(null, { status: 204 }); // the landed discard returns 204 No Content
     }
-    if (method === "POST" && path === `${base}/assets`) {
-      // A JSON body is a YouTube link; a multipart (FormData) body is a file upload. Either way
-      // the item is additive — position after existing media, never the primary slot.
-      const isYoutube = typeof init?.body === "string";
-      let placement = "on_page";
-      if (isYoutube && init?.body) placement = JSON.parse(String(init.body)).placement ?? "on_page";
-      else if (init?.body instanceof FormData) placement = String(init.body.get("placement") ?? "on_page");
+
+    // --- media (routers/media.py): separate additive endpoints per kind, JSON both -----------
+    // An image posts its bytes as base64 JSON to `/editor/media/image`; a YouTube link posts to
+    // `/editor/media/youtube`. Both carry a placement `target` (this_pdp | store_for_later) and
+    // return a MediaOut. A placed item gets a carousel position (>= 1, never 0 — primary frozen);
+    // store-for-later is unplaced (position null).
+    const mediaBase = `/stores/${STORE_ID}/editor/media`;
+    if (
+      method === "POST" &&
+      (path === `${mediaBase}/image` || path === `${mediaBase}/youtube`)
+    ) {
+      const isYoutube = path === `${mediaBase}/youtube`;
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      const placed = body.target === "this_pdp";
       return json({
-        media_id: "media-1",
+        id: "media-1",
+        pdp_id: placed ? (body.pdp_id ?? null) : null,
+        draft_version_id: null,
         kind: isYoutube ? "youtube_link" : "image",
-        placement,
-        position: 5, // appended after existing media (never 0 — the primary slot is frozen)
+        blob_ref: isYoutube ? null : "blob:sha256:deadbeef",
+        youtube_url: isYoutube ? String(body.youtube_url ?? "https://youtube.com/watch?v=x") : null,
+        filename: isYoutube ? null : String(body.filename ?? "photo.png"),
+        content_type: isYoutube ? null : String(body.content_type ?? "image/png"),
         added_by_pdpd: true,
-        url: isYoutube ? "https://youtube.com/watch?v=x" : null,
-        filename: isYoutube ? null : "photo.png",
+        state: "draft",
+        position: placed ? 5 : null, // appended after existing media (never 0 — primary frozen)
       });
     }
 

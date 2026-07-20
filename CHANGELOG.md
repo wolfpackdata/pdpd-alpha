@@ -72,8 +72,10 @@ the scannable one.
   per-instance Postgres (omnibox resolve → load → stub turn → undo → draft). Plus vitest coverage
   for preview-mode logic, the draft-cap prompt, the diff, the omnibox, and the uploader. **THE
   SANDBOX GUARANTEE holds** — no editor route reaches an adapter; nothing in M2 can touch a live
-  store. Codes against the unit-1/2 APIs (#32/#33); the draft-list/discard and media endpoints are
-  named against unit 3's contract (#34) for integration. (#35)
+  store. Codes against the unit-1/2 APIs (#32/#33); the draft-list/discard and media calls are
+  **reconciled against unit 3's landed contract (#34)** at integration — per-kind media create
+  endpoints (image bytes as base64 JSON, YouTube link as its own kind) with the `this_pdp` /
+  `store_for_later` placement target, and the structured 409 draft-cap discard prompt. (#35)
 
 - **Editor session + NL turns + fence-and-mask (M2 unit 2):** the editor session backend and the
   fence-and-mask primitives (spec 01 §4, spec 02 §3, spec 05 §3-4, decision D-012, issue #33) —

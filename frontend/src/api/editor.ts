@@ -8,11 +8,12 @@
 
 import {
   AUTH_SESSION_PATH,
-  editorAssetsPath,
   editorDraftItemPath,
   editorDraftPath,
   editorDraftsPath,
   editorLoadPath,
+  editorMediaImagePath,
+  editorMediaYoutubePath,
   editorTurnPath,
   editorUndoPath,
   omniboxResolvePath,
@@ -268,9 +269,19 @@ export interface DraftSummary {
   turn_count?: number;
 }
 
-// Save-as-draft under the 10-per-PDP cap. A cap-reached backend answers 409 with the oldest
-// draft as the one-click discard default (issue #34's discard prompt); the UI turns that into
-// the cap/discard prompt. Under the cap the POST simply succeeds (issue #33's route, landed).
+// Save-as-draft under the 10-per-PDP cap. A cap-reached backend answers 409 whose `detail` is a
+// structured discard prompt (issue #34, landed): `{ reason, message, cap,
+// default_discard_version_id, drafts: [{ version_id, content_hash, created_at }] }`. The oldest
+// is the one-click discard default; the UI turns that into the cap/discard prompt. Under the cap
+// the POST returns the saved DraftOut.
+interface DraftCapDetail {
+  reason?: string;
+  message?: string;
+  cap?: number;
+  default_discard_version_id?: string | null;
+  drafts?: { version_id: string; content_hash: string; created_at: string | null }[];
+}
+
 export type SaveDraftResult =
   | { ok: true; draft: DraftSummary }
   | { ok: false; reason: "cap"; oldest: DraftSummary | null; message: string };
@@ -291,9 +302,23 @@ export async function saveDraft(
     let oldest: DraftSummary | null = null;
     let message = "You have 10 saved versions on this page — the cap. Discard one to save this.";
     try {
-      const body = (await res.json()) as { detail?: string; oldest?: DraftSummary };
-      if (body.detail) message = body.detail;
-      if (body.oldest) oldest = body.oldest;
+      const body = (await res.json()) as { detail?: DraftCapDetail | string };
+      const detail = body.detail;
+      if (typeof detail === "string") {
+        message = detail;
+      } else if (detail) {
+        if (detail.message) message = detail.message;
+        // The oldest = the default discard target, resolved out of the returned draft list.
+        const defaultId = detail.default_discard_version_id ?? null;
+        const match = defaultId
+          ? (detail.drafts ?? []).find((d) => d.version_id === defaultId)
+          : undefined;
+        if (match) {
+          oldest = { version_id: match.version_id, kind: "draft", content_hash: match.content_hash, created_at: match.created_at };
+        } else if (defaultId) {
+          oldest = { version_id: defaultId, kind: "draft", content_hash: "", created_at: null };
+        }
+      }
     } catch {
       /* keep defaults */
     }
@@ -321,14 +346,52 @@ export async function discardDraft(
 }
 
 // --- media (spec 01 §5, issue #34 — additive only, primary frozen) --------------------------
+// The UI speaks a two-door placement — "on_page" (place on this PDP) or "stored" (store for
+// later). Unit 3's API names those `this_pdp` / `store_for_later`; the boundary translates.
+type Placement = "on_page" | "stored";
+
+// The backend's MediaOut (routers/media.py) — the landed create/list response shape.
+interface MediaOut {
+  id: string;
+  pdp_id: string | null;
+  draft_version_id: string | null;
+  kind: "image" | "youtube_link";
+  blob_ref: string | null;
+  youtube_url: string | null;
+  filename: string | null;
+  content_type: string | null;
+  added_by_pdpd: boolean;
+  state: string;
+  position: number | null;
+}
+
+// The editor's view of a media item. `placement` is derived: a placed item has a carousel
+// position (>= 1, the primary slot 0 is frozen and pdpd never writes it); an unplaced
+// store-for-later item has none.
 export interface MediaItem {
   media_id: string;
   kind: "image" | "youtube_link";
-  placement: "on_page" | "stored";
+  placement: Placement;
   position: number | null;
   added_by_pdpd: boolean;
   url: string | null;
   filename: string | null;
+}
+
+function toMediaItem(out: MediaOut): MediaItem {
+  return {
+    media_id: out.id,
+    kind: out.kind,
+    placement: out.position === null ? "stored" : "on_page",
+    position: out.position,
+    added_by_pdpd: out.added_by_pdpd,
+    url: out.youtube_url ?? out.blob_ref,
+    filename: out.filename,
+  };
+}
+
+function targetOf(placement: Placement): "this_pdp" | "store_for_later" {
+  return placement === "on_page" ? "this_pdp" : "store_for_later";
 }
 
 // pdpd accepts any file type except video files — a video is refused with the YouTube
@@ -344,38 +407,55 @@ export function isVideoFile(file: { name: string; type?: string }): boolean {
   return VIDEO_EXT.test(file.name);
 }
 
+// The image endpoint takes the bytes as base64 JSON (routers/media.py ImageRequest), not
+// multipart — convert the File to a bare base64 string (no data-URI prefix). FileReader is used
+// (rather than File.arrayBuffer) so the read works uniformly across browsers and the test DOM.
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result);
+      const comma = result.indexOf(",");
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("could not read the file"));
+    reader.readAsDataURL(file);
+  });
+}
+
 export async function uploadAsset(
   storeId: string,
   pdpId: string,
   csrfToken: string,
-  params: { file?: File; youtubeUrl?: string; placement: "on_page" | "stored" },
+  params: { file?: File; youtubeUrl?: string; placement: Placement },
 ): Promise<MediaItem> {
-  // A file goes as multipart; a YouTube link goes as JSON — both to the same additive endpoint.
+  // A YouTube link and an image are separate additive endpoints; both are JSON, both carry the
+  // chosen placement `target` and this PDP's id (ignored by the backend for store-for-later).
+  const target = targetOf(params.placement);
   let res: Response;
   if (params.youtubeUrl) {
-    res = await fetch(editorAssetsPath(storeId, pdpId), {
+    res = await fetch(editorMediaYoutubePath(storeId), {
+      method: "POST",
+      headers: mutatingHeaders(csrfToken),
+      body: JSON.stringify({ youtube_url: params.youtubeUrl, target, pdp_id: pdpId }),
+    });
+  } else if (params.file) {
+    res = await fetch(editorMediaImagePath(storeId), {
       method: "POST",
       headers: mutatingHeaders(csrfToken),
       body: JSON.stringify({
-        kind: "youtube_link",
-        url: params.youtubeUrl,
-        placement: params.placement,
+        content_base64: await fileToBase64(params.file),
+        filename: params.file.name,
+        content_type: params.file.type || null,
+        target,
+        pdp_id: pdpId,
       }),
-    });
-  } else if (params.file) {
-    const form = new FormData();
-    form.append("file", params.file);
-    form.append("placement", params.placement);
-    res = await fetch(editorAssetsPath(storeId, pdpId), {
-      method: "POST",
-      headers: { "X-CSRF-Token": csrfToken },
-      body: form,
     });
   } else {
     throw new ApiError(400, "an upload needs a file or a YouTube link");
   }
   if (!res.ok) throw new ApiError(res.status, await detailOf(res, `upload failed (${res.status})`));
-  return (await res.json()) as MediaItem;
+  return toMediaItem((await res.json()) as MediaOut);
 }
 
 // --- store-user context (spec 01 §17) --------------------------------------------------------

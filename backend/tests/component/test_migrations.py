@@ -43,6 +43,10 @@ EXPECTED_TABLES = {
     "media_item",
     # M3 unit 1 (preservation judge): the persisted Preservation Report (spec 03 §3).
     "judge_report",
+    # M3 unit 3 (judge tier 2): the metering stream + the unknown-entity triage cache
+    # (spec 03 §5, spec 05 §6).
+    "usage_event",
+    "entity_triage",
 }
 
 # M3+ tables that later migrations own — none may appear yet.
@@ -53,7 +57,6 @@ FORBIDDEN_TABLES = {
     "bulk_page_outcome",
     "credit_ledger",
     "spend_cap",
-    "usage_event",
     "tracked_sku",
     "metrics_baseline",
     "metrics_observation",
@@ -82,7 +85,7 @@ def test_migration_applies_and_schema_matches_metadata(migrated_instance):
     # The version is stamped at head.
     with migrated_instance.engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0009_judge_report"
+    assert version == "0010_usage_event_triage"
 
 
 def test_append_only_triggers_installed(migrated_instance):

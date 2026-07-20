@@ -164,8 +164,25 @@ export async function publishPdp(
       report: null,
     };
   }
-  if (res.ok || res.status === 409) return (await res.json()) as PublishResult;
-  throw new ApiError(res.status, "Your live site is untouched — that request didn't complete.");
+  if (res.ok) return (await res.json()) as PublishResult;
+
+  // 409 is dual-purpose: every *refusal outcome* (your_page_changed, judge_blocked, a builder /
+  // headless refusal, auto_reverted, push_failed) is re-presented as a structured PublishResult,
+  // but "nothing to publish" is a plain FastAPI `{detail}`. Discriminate on the outcome field
+  // rather than the status code — casting the latter would yield `status: undefined` and render
+  // an outcome-less panel.
+  const body = (await res.json().catch(() => null)) as
+    | (Partial<PublishResult> & { detail?: unknown })
+    | null;
+  if (res.status === 409 && typeof body?.status === "string") return body as PublishResult;
+
+  // A malformed "publish anyway" (400) carries the exact phrase the user has to type; a bare
+  // "that didn't complete" would strip the one thing that makes the refusal actionable.
+  const detail = typeof body?.detail === "string" ? body.detail : null;
+  throw new ApiError(
+    res.status,
+    detail ?? "Your live site is untouched — that request didn't complete.",
+  );
 }
 
 // --- the free clipboard path -------------------------------------------------------------------

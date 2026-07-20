@@ -80,6 +80,11 @@ the scannable one.
   paste failing honestly. Plus the judge-cost claim the economics rest on, asserted rather than
   assumed: the acceptance batch's clean pages are decided by **tier 1 alone — zero model-gateway
   calls** (a counting gateway wraps the stub, and the committed report's `tier_reached` is 1).
+  The API layer discriminates the publish endpoint's overloaded **409** on the outcome field
+  rather than the status code — a *refusal outcome* is a structured result the UI re-presents,
+  while a plain `{detail}` body (nothing-to-publish, and the malformed-override **400** added by
+  M3 unit 4) is raised with its detail intact, so the refusal that names the exact phrase the
+  user has to type still reaches the screen.
 
 - **Paid publish pipeline: write consent, read-back, and auto-revert (M3 unit 4):** the universal
   write-back sequence no adapter may shortcut, ending in an immutable version row (spec 01 §5/§8a,

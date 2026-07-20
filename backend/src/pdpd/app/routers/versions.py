@@ -5,6 +5,9 @@ here is a **read** except tagging and the baseline hydration, and none of it can
 ``pdp_version`` is append-only at the database layer, tags are pointers in their own table, and
 baseline capture is idempotent.
 
+* ``GET  /stores/{store_id}/changed-products`` — the Version Manager's list: only pages pdpd
+  has actually changed (spec 01 §10). The first screen of the surface, so it is paged and
+  index-shaped by construction.
 * ``GET  /stores/{store_id}/pdps/{pdp_id}/versions`` — per-PDP history, newest first.
 * ``GET  /stores/{store_id}/pdps/{pdp_id}/versions/live-at?at=...`` — what was live at an instant.
 * ``GET  /stores/{store_id}/pdps/{pdp_id}/versions/{version_id}`` — one version, body rehydrated.
@@ -112,6 +115,27 @@ class TagIn(BaseModel):
     version_id: uuid.UUID
 
 
+class ChangedProductOut(BaseModel):
+    pdp_id: str
+    sku: str | None
+    title: str | None
+    url: str | None
+    change_count: int
+    first_changed_at: str
+    last_changed_at: str
+    live_version_id: str | None
+    live_since: str | None
+
+
+class ChangedProductsOut(BaseModel):
+    """The list plus its total, so the table can page without guessing where the end is."""
+
+    total: int
+    limit: int
+    offset: int
+    products: list[ChangedProductOut]
+
+
 class BaselineOut(BaseModel):
     version_id: str
     created: bool
@@ -137,6 +161,46 @@ def _version_out(summary: version_service.VersionSummary) -> VersionOut:
         created_at=summary.created_at.isoformat(),
         spilled=summary.spilled,
         tags=list(summary.tags),
+    )
+
+
+# --- the Version Manager's list -----------------------------------------------------------------
+@router.get("/{store_id}/changed-products", response_model=ChangedProductsOut)
+def changed_products(
+    store_id: uuid.UUID,
+    q: str | None = Query(None, description="Search this list by SKU, title, or URL."),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    _ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    db: DbSession = Depends(get_db),
+) -> ChangedProductsOut:
+    """Products **pdpd has changed** since account inception — the Version Manager's list.
+
+    Deliberately not a catalog listing: the version store decides membership, so a page is here
+    only because pdpd published something to it. An empty list is the honest "pdpd hasn't changed
+    anything on this store yet" state, not an error.
+    """
+    rows = version_service.changed_products(db, store_id=store_id, q=q, limit=limit, offset=offset)
+    total = version_service.count_changed_products(db, store_id=store_id, q=q)
+    return ChangedProductsOut(
+        total=total,
+        limit=limit,
+        offset=offset,
+        products=[
+            ChangedProductOut(
+                pdp_id=str(r.pdp_id),
+                sku=r.sku,
+                title=r.title,
+                url=r.url,
+                change_count=r.change_count,
+                first_changed_at=r.first_changed_at.isoformat(),
+                last_changed_at=r.last_changed_at.isoformat(),
+                live_version_id=str(r.live_version_id) if r.live_version_id else None,
+                live_since=r.live_since.isoformat() if r.live_since else None,
+            )
+            for r in rows
+        ],
     )
 
 

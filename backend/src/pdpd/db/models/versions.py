@@ -100,4 +100,15 @@ class PdpVersion(Base):
             "bulk_run_id",
             postgresql_where=sa.text("bulk_run_id IS NOT NULL"),
         ),
+        # The Version Manager's list (issue #57): published versions grouped per page, per
+        # store. Partial to published rows so it stays proportional to what pdpd changed rather
+        # than to every version the store holds.
+        sa.Index(
+            "ix_pdp_version_store_kind_pdp",
+            "store_id",
+            "kind",
+            "pdp_id",
+            "live_from",
+            postgresql_where=sa.text("kind = 'published'"),
+        ),
     )

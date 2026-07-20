@@ -29,10 +29,11 @@ import re
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
+from pdpd.db.models.catalog import Pdp
 from pdpd.db.models.version_tag import VersionTag
 from pdpd.db.models.versions import PdpVersion
 from pdpd.db.version_store import (
@@ -53,7 +54,10 @@ __all__ = [
     "FieldDiff",
     "VersionDiff",
     "BulkRunSummary",
+    "ChangedProduct",
     "BaselineCapture",
+    "changed_products",
+    "count_changed_products",
     "rehydrate_fields",
     "get_version",
     "pdp_history",
@@ -167,6 +171,31 @@ class BulkRunSummary:
     @property
     def pdp_count(self) -> int:
         return len(self.pdp_ids)
+
+
+@dataclass(frozen=True)
+class ChangedProduct:
+    """One line of the Version Manager's list — a product **pdpd has actually changed**.
+
+    "Changed" is a fact about the version store, not about the catalog: a page qualifies once it
+    carries at least one ``published`` version, whichever way that version got there (a pdpd push,
+    a verified paste, or a revert). A page pdpd only ever *read* — baseline captured, nothing
+    published — is not on this list, which is exactly spec 01 §10's "only products pdpd has
+    changed since account inception".
+    """
+
+    pdp_id: uuid.UUID
+    sku: str | None
+    title: str | None
+    url: str | None
+    #: Published versions on this page — the "change count" column.
+    change_count: int
+    first_changed_at: dt.datetime
+    last_changed_at: dt.datetime
+    #: The version on the storefront right now. ``None`` would mean a broken temporal chain, so
+    #: the surface treats it as "unknown" rather than pretending the newest row is live.
+    live_version_id: uuid.UUID | None
+    live_since: dt.datetime | None
 
 
 @dataclass(frozen=True)
@@ -310,6 +339,107 @@ def live_version(db: DbSession, *, store_id: uuid.UUID, pdp_id: uuid.UUID) -> Ve
     if version is None:
         return None
     return _summarize(version, _tags_by_version(db, [version.id]).get(version.id, ()))
+
+
+# --- the Version Manager's list: products pdpd has changed -------------------------------------
+def _changed_counts(store_id: uuid.UUID):
+    """The aggregate behind the list: per PDP, how many published versions and when.
+
+    Anchored on ``(store_id, kind)`` equality so the grouping rides the
+    ``ix_pdp_version_store_kind_pdp`` index rather than sweeping every version in the store — the
+    list is an interactive path, and spec 02 §4 forbids an O(all-versions) scan on one.
+    """
+    return (
+        select(
+            PdpVersion.pdp_id.label("pdp_id"),
+            func.count().label("change_count"),
+            func.min(PdpVersion.live_from).label("first_changed_at"),
+            func.max(PdpVersion.live_from).label("last_changed_at"),
+        )
+        .where(PdpVersion.store_id == store_id, PdpVersion.kind == "published")
+        .group_by(PdpVersion.pdp_id)
+        .subquery()
+    )
+
+
+def _search_filter(stmt, q: str | None):
+    """Omnibox-adjacent search *within the list* (design 04 §D) — SKU, title, or URL."""
+    if not q or not q.strip():
+        return stmt
+    needle = f"%{q.strip()}%"
+    return stmt.where(
+        Pdp.sku.ilike(needle) | Pdp.title.ilike(needle) | Pdp.url.ilike(needle),
+    )
+
+
+def count_changed_products(db: DbSession, *, store_id: uuid.UUID, q: str | None = None) -> int:
+    """How many products qualify — the paging total, so the table can say "of N"."""
+    counts = _changed_counts(store_id)
+    stmt = select(func.count()).select_from(Pdp).join(counts, Pdp.id == counts.c.pdp_id)
+    return int(db.scalar(_search_filter(stmt, q)) or 0)
+
+
+def changed_products(
+    db: DbSession,
+    *,
+    store_id: uuid.UUID,
+    q: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[ChangedProduct]:
+    """Products pdpd has changed since account inception, most recently changed first.
+
+    This is the Version Manager's whole list (spec 01 §10, design 04 §D). Note what it is *not*:
+    a catalog listing filtered down. The version store is the source — a page appears here because
+    pdpd published something to it, so the list can never claim a change pdpd has no record of.
+
+    The live-version lookup is a **second, bounded query** over just this page of results rather
+    than a correlated subquery per row: at ``limit`` rows it is one indexed ``IN`` probe, and it
+    keeps the aggregate above a plain group-by that the index can serve.
+    """
+    counts = _changed_counts(store_id)
+    stmt = (
+        select(Pdp, counts.c.change_count, counts.c.first_changed_at, counts.c.last_changed_at)
+        .join(counts, Pdp.id == counts.c.pdp_id)
+        .where(Pdp.store_id == store_id)
+    )
+    stmt = _search_filter(stmt, q)
+    stmt = stmt.order_by(counts.c.last_changed_at.desc(), Pdp.id).limit(limit).offset(offset)
+    rows = list(db.execute(stmt))
+    if not rows:
+        return []
+
+    pdp_ids = [row[0].id for row in rows]
+    live_rows = db.execute(
+        select(PdpVersion.pdp_id, PdpVersion.id, PdpVersion.live_from).where(
+            PdpVersion.store_id == store_id,
+            PdpVersion.pdp_id.in_(pdp_ids),
+            PdpVersion.kind.in_(_LIVE_KINDS),
+            PdpVersion.live_until.is_(None),
+        )
+    )
+    live: dict[uuid.UUID, tuple[uuid.UUID, dt.datetime]] = {}
+    for pdp_id, version_id, live_from in live_rows:
+        # A well-formed chain has exactly one open version per page; if two were ever open, the
+        # most recently opened is the one a visitor would be seeing.
+        current = live.get(pdp_id)
+        if current is None or live_from > current[1]:
+            live[pdp_id] = (version_id, live_from)
+
+    return [
+        ChangedProduct(
+            pdp_id=pdp.id,
+            sku=pdp.sku,
+            title=pdp.title,
+            url=pdp.url,
+            change_count=int(change_count),
+            first_changed_at=first_at,
+            last_changed_at=last_at,
+            live_version_id=live.get(pdp.id, (None, None))[0],
+            live_since=live.get(pdp.id, (None, None))[1],
+        )
+        for pdp, change_count, first_at, last_at in rows
+    ]
 
 
 # --- bulk-run grouping -----------------------------------------------------------------------

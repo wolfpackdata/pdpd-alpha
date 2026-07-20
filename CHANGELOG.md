@@ -12,6 +12,36 @@ the scannable one.
 
 ### Added
 
+- **Editor session + NL turns + fence-and-mask (M2 unit 2):** the editor session backend and the
+  fence-and-mask primitives (spec 01 §4, spec 02 §3, spec 05 §3-4, decision D-012, issue #33) —
+  **fully sandboxed**: no editor route can reach a live store (asserted structurally). The
+  **fence-and-mask primitives** (`ai/fence_mask.py`, pure) deterministically extract every
+  load-bearing entity from a page fragment — scripts/noscript pixels/iframes/embeds, tracker
+  pixels dressed as content (known hosts or 1×1), custom elements, vendor widget mounts
+  (`jdgm-*`, `yotpo`, Okendo `data-oke-*` …), empty JS mount points, HTML comments (Gutenberg /
+  theme delimiters), shortcodes and template tokens — replacing each with an **opaque token
+  before the model sees the fragment** (*the model cannot delete what it never saw*), and record
+  the manifest the M3 judge reuses (ids, intra-doc reference + inline-script selector
+  obligations, JSON-LD `@type` sets, links). **Re-injection is verified** with html5lib: every
+  token back exactly once, a valid tree (malformed/misnested trees and duplicate ids caught) —
+  failure fails the turn safely, WIP unchanged. The **NL turn** (`ai/editing.py`, pure) composes
+  the fenced fragment + the loaded stylesheet's defined classes + the ruled context precedence,
+  calls the **ModelGateway stub** (D-003), re-injects/verifies, and enforces the
+  **class-emission bound** as a deterministic post-generation check (generated markup uses only
+  stylesheet-defined classes or inline styles — hard constraint #3; a violation fails the turn).
+  The **editor session service** (`stores/editing.py`) + endpoints (`app/routers/editor.py`,
+  store-scoped, CSRF-guarded): **load-PDP** (pristine/live version + the session's one CSS —
+  `PreviewBlocked`/409 without a stylesheet — + both context layers + greyed-media placeholder),
+  **NL turn over SSE** (accepted assumption; a safe failure streams an `error` event and leaves
+  the WIP untouched), **overwrite + server-side undo** (empty stack says so), and **save-as-draft**
+  forking the WIP into a `pdp_version` (`kind=draft`). New migration `0007_wip_state` adds the
+  ephemeral `wip_state` (current body, server-side undo stack, loaded version/CSS, 3-day
+  abandoned lifetime; never a version row). New deps: `html5lib` + `beautifulsoup4`. Tests cover
+  hazard-shaped mask round-trips, token-loss/duplication/malformed-tree/duplicate-id detection,
+  the class-emission bound, overwrite+undo semantics, a model failure leaving the WIP unchanged,
+  and **the sandbox guarantee** — `write_fields` / `upload_media` unreachable from every editor
+  route. (#33)
+
 - **Omnibox + store context memory (M2 unit 1):** the two pre-editor surfaces — finding the
   page and remembering the store (spec 01 §3/§17, spec 03 §8, spec 05 §3, FR-10). **Omnibox**
   (`catalog/omnibox.py`, `app/routers/omnibox.py`, store-scoped, read-only over the identifier

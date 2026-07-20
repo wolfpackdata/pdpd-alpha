@@ -20,6 +20,7 @@ import copy
 import hashlib
 import hmac
 import json
+import re
 from pathlib import Path
 
 from pdpd.adapters.shopify.api_version import SHOPIFY_API_VERSION
@@ -39,7 +40,15 @@ _NATIVE_ADDRESSES = frozenset(
 class MockShopifyTransport:
     """A synthetic Shopify GraphQL Admin endpoint over the recorded fixture store."""
 
-    def __init__(self, store: dict | None = None, *, page_size: int = 10) -> None:
+    def __init__(
+        self,
+        store: dict | None = None,
+        *,
+        page_size: int = 10,
+        builder_gids: frozenset[str] | set[str] | tuple[str, ...] = (),
+        headless_gids: frozenset[str] | set[str] | tuple[str, ...] = (),
+        mangle: bool = False,
+    ) -> None:
         source = store if store is not None else self._load_default()
         if source.get("api_version") != SHOPIFY_API_VERSION:
             raise ValueError(
@@ -52,6 +61,18 @@ class MockShopifyTransport:
         self._by_gid = {p["id"]: p for p in self._products}
         self._subscriptions: dict[str, str] = {}  # topic -> subscription id
         self._media_counter = 90000
+        # --- D-014 mock-fidelity render knobs (the publish-path test double) --------------
+        #: Products whose public page is rendered by a page builder (PageFly): the mapped
+        #: description does *not* appear — the builder owns the body — and builder signatures
+        #: (generator tag, CDN asset, ``pf-`` classes) are present so containment refuses/names.
+        self._builder_gids = frozenset(builder_gids)
+        #: Products whose public page is a client-rendered (headless) SPA shell — no server
+        #: prose, an empty root mount, a JS bundle — so containment cannot verify it.
+        self._headless_gids = frozenset(headless_gids)
+        #: When set, the platform "mangles" written content on the way to the public page
+        #: (strips structured elements, truncates prose) — so read-back containment fails even
+        #: though ``write_product_field`` stored the value. Models a silent publish failure.
+        self._mangle = mangle
 
     @staticmethod
     def _load_default() -> dict:
@@ -84,25 +105,96 @@ class MockShopifyTransport:
     # --- storefront / theme ----------------------------------------------------------------
 
     def public_page(self, url: str) -> tuple[int, str]:
-        """Synthesize the rendered public page for a product ``onlineStoreUrl`` (else 404)."""
+        """Synthesize the rendered public page for a product ``onlineStoreUrl`` (else 404).
+
+        Fidelity model (D-014): the page reflects the *current* (write-mutated) fixture state,
+        rendered per the product's mode — a headless SPA shell, a page-builder page whose body
+        the builder owns, or the theme template for the product's ``templateSuffix`` variant —
+        with an optional platform-mangle pass. This is the test double every publish-path
+        behavior (builder refusal, headless refusal, silent-publish-failure) reads back through.
+        """
         for p in self._products:
             if p.get("onlineStoreUrl") == url:
-                media_imgs = "".join(
-                    f'<img src="{e["node"]["image"]["url"]}" '
-                    f'alt="{e["node"]["image"].get("altText") or ""}">'
-                    for e in p["media"]["edges"]
-                )
-                html = (
-                    f"<!doctype html><html><head><title>{p['seo']['title']}</title>"
-                    f'<meta name="description" content="{p["seo"]["description"]}">'
-                    f'</head><body><main class="product">'
-                    f'<h1 class="product__title">{p["title"]}</h1>'
-                    f'<div class="product__description">{p["descriptionHtml"]}</div>'
-                    f'<div class="pdp-gallery">{media_imgs}</div>'
-                    f"</main></body></html>"
-                )
-                return 200, html
+                gid = p["id"]
+                if gid in self._headless_gids:
+                    return 200, self._render_headless(p)
+                if gid in self._builder_gids:
+                    return 200, self._render_builder(p)
+                return 200, self._render_theme(p)
         return 404, "<!doctype html><html><body><h1>Not Found</h1></body></html>"
+
+    def _media_imgs(self, product: dict) -> str:
+        return "".join(
+            f'<img src="{e["node"]["image"]["url"]}" '
+            f'alt="{e["node"]["image"].get("altText") or ""}">'
+            for e in product["media"]["edges"]
+        )
+
+    def _render_theme(self, product: dict) -> str:
+        """The theme-rendered page for a product's ``templateSuffix`` variant — the mapped
+        description prose is present (containment should pass), optionally platform-mangled."""
+        description = product["descriptionHtml"]
+        if self._mangle:
+            description = self._mangle_html(description)
+        body = (
+            f'<h1 class="product__title">{product["title"]}</h1>'
+            f'<div class="product__description">{description}</div>'
+            f'<div class="pdp-gallery">{self._media_imgs(product)}</div>'
+        )
+        # A page-builder theme variant (e.g. "pagefly") wraps the same prose in its namespaced
+        # containers: builder *signatures* are present, but the mapped text still renders — so
+        # containment (the gate) passes. Builder-owned bodies are the separate `_render_builder`.
+        if product.get("templateSuffix") == "pagefly":
+            head_extra = '<meta name="generator" content="PageFly">'
+            body = f'<div class="pf-container"><div class="pf-section">{body}</div></div>'
+            main_class = "product pf-page"
+        else:
+            head_extra = ""
+            main_class = "product"
+        return (
+            f"<!doctype html><html><head><title>{product['seo']['title']}</title>"
+            f'<meta name="description" content="{product["seo"]["description"]}">{head_extra}'
+            f'</head><body><main class="{main_class}">{body}</main></body></html>'
+        )
+
+    def _render_builder(self, product: dict) -> str:
+        """A PageFly-rendered page: the builder owns the body from its own layout, so the mapped
+        ``descriptionHtml`` does *not* appear. Builder signatures (generator, CDN asset, ``pf-``
+        classes) are present so the refusal can name the builder. Containment must fail here."""
+        builder_body = (
+            "Crafted for the road ahead. Explore our premium selection and shop with "
+            "confidence — free shipping on every order over fifty dollars."
+        )
+        return (
+            f"<!doctype html><html><head><title>{product['seo']['title']}</title>"
+            '<meta name="generator" content="PageFly">'
+            '<link rel="stylesheet" href="https://cdn.pagefly.io/assets/pagefly.css">'
+            '<script src="https://cdn.pagefly.io/assets/pagefly-runtime.js"></script>'
+            f'</head><body><main class="product pf-page">'
+            f'<h1 class="product__title">{product["title"]}</h1>'
+            f'<div class="pf-section"><div class="pf-column"><div class="pf-text">'
+            f"{builder_body}</div></div></div>"
+            f'<div class="pdp-gallery">{self._media_imgs(product)}</div>'
+            f"</main></body></html>"
+        )
+
+    def _render_headless(self, product: dict) -> str:
+        """A client-rendered storefront: an empty root mount and a JS bundle, no server prose.
+        Containment cannot verify such a page — it drives the distinct headless refusal."""
+        return (
+            f"<!doctype html><html><head><title>{product['seo']['title']}</title></head>"
+            '<body><div id="__next"></div>'
+            '<script type="module" src="/assets/app.bundle.js"></script></body></html>'
+        )
+
+    @staticmethod
+    def _mangle_html(html: str) -> str:
+        """Model the platform's admin editor: strip structured elements (lists) and truncate the
+        remaining prose — so a distinctive tail of written content vanishes on read-back."""
+        stripped = re.sub(r"<(ul|ol)\b.*?</\1>", "", html, flags=re.DOTALL | re.IGNORECASE)
+        text = re.sub(r"<[^>]+>", " ", stripped)
+        text = re.sub(r"\s+", " ", text).strip()
+        return f"<p>{text[:30]}</p>"
 
     def theme_stylesheets(self) -> list[str]:
         return list(self._store.get("themeStylesheets", []))

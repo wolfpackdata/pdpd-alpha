@@ -12,6 +12,39 @@ the scannable one.
 
 ### Added
 
+- **Containment primitive + page-builder / headless refusals (M3 unit 2):** the one mechanism
+  behind three publish-path jobs (spec 01 §7, spec 04 §2/§5, spec 09 §3, summary 01 R5, issue
+  #41) — *does the normalized mapped-field text appear in the normalized rendered public page?*
+  `pdpd/judge/containment.py` is the pure, fuzzy, **config-tunable** answer: both sides are
+  HTML-stripped and normalized (casefold, punctuation, whitespace), then matched by exact
+  substring for short needles or by **word-shingle coverage** against a tunable
+  `match_threshold` for longer ones — the fuzziness absorbs the platform's harmless reformatting
+  (re-encoded entities, re-wrapped whitespace) without letting a real partial loss read as
+  contained. Thresholds live in `ContainmentConfig` with placeholder defaults; **real-store
+  tuning is a go-live task**, then frozen into regression fixtures. `assess_publish_containment`
+  is the single gate both **page-builder detection** (pre-publish) and **silent-publish-failure
+  detection** (paid read-back) call, resolving fail-closed: unreadable page → not contained;
+  **headless** (client-rendered SPA shell — empty root mount + JS bundle, negligible server
+  prose) → the distinct **"we can't verify this page"** refusal; contained → verified;
+  not-contained with a builder owning the body → the **builder refusal**, named, routed to the
+  free copy-to-clipboard path. The two refusals are **kept distinct and never conflated** —
+  different cause, different wording, and a builder *signature* on a page that still shows the
+  mapped text does **not** refuse (**containment is the gate**). `pdpd/judge/builders.py` names
+  the builder from a signature list (PageFly, Shogun, GemPages, Zipify Pages, LayoutHub,
+  EComposer) across `template_suffix`, builder metafield namespaces, `<meta name=generator>`,
+  CDN asset hosts, and class prefixes — falling closed to *an unrecognized page builder* when
+  marks are present but match nothing known. **D-014 mock fidelity:** the mock Shopify transport
+  now renders the *current* (write-mutated) fixture state through `read_public_page` — a page per
+  `templateSuffix` variant (the `pagefly` variant carries builder signatures yet still renders the
+  mapped prose), plus render knobs for **builder-owned pages** (the builder owns the body, the
+  mapped description absent, signatures present), a **headless page**, and a **platform-mangles-
+  content** mode (strips structured elements + truncates, so read-back containment fails) — the
+  test double every publish-path behavior reads back through. Tests: the containment
+  true-positive / false-refusal / partial-loss matrix, builder-vs-headless refusal-wording
+  distinctness, builder detection across every signal, and the mangle knob visible to read-back
+  (`tests/unit/test_containment.py`, `tests/unit/test_mock_fidelity.py`). No LLM, no platform
+  egress: pure deterministic code. (#41)
+
 - **Preservation judge tier 1 + hazard golden sets (M3 unit 1):** pdpd's provable guarantee that
   a rewrite did not break the merchant's store — the deterministic publish veto (spec 01 §6, spec
   05 §1/§4, spec 03 §3, the judge-technique + per-platform-risk research, issue #40). The judge is

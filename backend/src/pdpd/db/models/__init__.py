@@ -22,6 +22,7 @@ from pdpd.db.models.identity import (
     User,
 )
 from pdpd.db.models.jobs import Job
+from pdpd.db.models.media import MediaItem
 from pdpd.db.models.session import Session
 from pdpd.db.models.versions import PdpVersion
 from pdpd.db.models.webhooks import WebhookReceipt
@@ -41,6 +42,7 @@ __all__ = [
     "StoreUserContext",
     "WipState",
     "PdpVersion",
+    "MediaItem",
     "Job",
     "AuditLog",
     "Session",

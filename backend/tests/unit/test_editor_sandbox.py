@@ -25,10 +25,14 @@ pytestmark = pytest.mark.unit
 
 _SRC = Path(__file__).resolve().parents[2] / "src" / "pdpd"
 
-# Every module on the editor request path added this milestone.
+# Every module on the editor request path — units 2 and 3. The media path (unit 3) is editor
+# territory too: an upload lands in the blob seam, never on a platform (spec 01 §5), so the
+# platform's own media upload must stay unreachable from it.
 _EDITOR_PATH_FILES = [
     _SRC / "app" / "routers" / "editor.py",
+    _SRC / "app" / "routers" / "media.py",
     _SRC / "stores" / "editing.py",
+    _SRC / "stores" / "media.py",
     _SRC / "ai" / "editing.py",
     _SRC / "ai" / "fence_mask.py",
     _SRC / "ai" / "prompt_assembly.py",
@@ -55,7 +59,7 @@ def test_editor_source_never_names_a_write_capability_or_builds_an_adapter():
 def test_importing_the_editor_does_not_load_any_adapter_or_registry():
     """Isolated: the editor's import closure excludes the registry and every concrete adapter."""
     code = (
-        "import sys; import pdpd.app.routers.editor;"
+        "import sys; import pdpd.app.routers.editor; import pdpd.app.routers.media;"
         "leaked = [m for m in sys.modules "
         "if m == 'pdpd.adapters.registry' or m.startswith('pdpd.adapters.shopify')];"
         "assert not leaked, leaked; print('OK')"

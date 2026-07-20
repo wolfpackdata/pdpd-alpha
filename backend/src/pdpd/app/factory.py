@@ -26,6 +26,7 @@ from .routers.connect import router as connect_router
 from .routers.context import router as context_router
 from .routers.editor import router as editor_router
 from .routers.mappings import router as mappings_router
+from .routers.media import router as media_router
 from .routers.omnibox import router as omnibox_router
 from .routers.stores import router as stores_router
 from .routers.webhooks import router as webhooks_router
@@ -71,6 +72,7 @@ def create_app(
     app.include_router(omnibox_router)
     app.include_router(context_router)
     app.include_router(editor_router)
+    app.include_router(media_router)
     app.include_router(webhooks_router)
     mount_spa(app)  # serves frontend/dist when built; no-op when absent (see app/spa.py)
     return app

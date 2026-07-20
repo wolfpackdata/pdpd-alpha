@@ -39,11 +39,12 @@ EXPECTED_TABLES = {
     "store_user_context",
     # M2 unit 2 (editor session): the ephemeral WIP PDP (spec 03 §3).
     "wip_state",
+    # M2 unit 3 (draft lifecycle + media): pdpd-added media (spec 03 §3).
+    "media_item",
 }
 
 # M2+ tables that later migrations own — none may appear yet.
 FORBIDDEN_TABLES = {
-    "media_item",
     "judge_report",
     "saved_bulk_action",
     "bulk_run",
@@ -80,7 +81,7 @@ def test_migration_applies_and_schema_matches_metadata(migrated_instance):
     # The version is stamped at head.
     with migrated_instance.engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0007_wip_state"
+    assert version == "0008_media_lifecycle"
 
 
 def test_append_only_triggers_installed(migrated_instance):

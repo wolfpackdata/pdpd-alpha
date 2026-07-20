@@ -12,6 +12,38 @@ the scannable one.
 
 ### Added
 
+- **Draft PDP lifecycle + additive-only media (M2 unit 3):** draft economics and the media
+  backend (spec 01 §4.3/§5, spec 03 §3, planning 01 §3 constraint 4, issue #34) — **fully
+  sandboxed**: no editor or media route can reach a live store, and an upload lands in the
+  **blob seam**, never on a platform (the platform's own media-upload capability stays
+  unreachable, asserted structurally). **Draft lifecycle** (`stores/editing.py`,
+  `app/routers/editor.py`): the **10-draft cap** per PDP — an 11th is refused **409** with the
+  discard prompt (the current drafts and the **oldest as the one-click default**); re-submitting
+  with `discard_version_id` discards one and saves. Draft **delete** is allowed (the DB triggers
+  already permit deleting a `kind=draft` row) and **cascades the draft's media away** in the same
+  act. **Lifetime sweeps** (`workers/lifetime.py`) run as ordinary `lifetime` **queue jobs**
+  (wired into the worker runtime) — **saved drafts live 30 days, abandoned WIP options 3 days**;
+  both are **clock-injectable** (the pure sweep functions take `now`; the job reads an optional
+  injected clock from its payload) so tests advance the clock instead of waiting real days. A
+  scheduler enqueues one sweep per connected store (`enqueue_lifetime_sweep`, mirroring the
+  reconciliation sweep). **Media backend** (`db/models/media.py`, `stores/media.py`,
+  `app/routers/media.py`, migration `0008_media_lifecycle`): the `media_item` table (spec 03 §3)
+  with hard-constraint-#4 invariants enforced at the **database** layer — `added_by_pdpd`
+  provenance (**always true** for pdpd uploads), a `CHECK` that a pdpd-added item is **never at
+  the primary slot** (placed `position >= 1`, unplaced store-for-later `position IS NULL`), a
+  kind-payload `CHECK` (`image` → blob-seam pointer, `youtube_link` → url), and `ON DELETE
+  CASCADE` on the owning draft so **draft-media lifetime follows its draft**. The **upload
+  endpoints** accept any file type **except a video file** (refused **415** with the YouTube
+  alternative stated) and a **YouTube link as its own kind**; the two-door **placement prompt**
+  (this PDP vs store-for-later); **placement rules enforced at the API** — appended after all
+  existing media, the primary slot untouchable, **reorder for non-primary carousel items only**.
+  The reconciliation **states** `greyed_out` / `confirmed_removed` exist in the enum now (the
+  read-back reconciliation UI arrives with M3). `job_kind` gains `lifetime`. Tests cover the
+  10-cap discard prompt, lifetime sweeps (30 d / 3 d) via job clock injection, video refusal +
+  the YouTube path, primary-slot immutability + append-only positions, the provenance flag on
+  every upload, and draft-media cascade with draft discard — plus the sandbox guarantee extended
+  over the media path. (#34)
+
 - **Editor session + NL turns + fence-and-mask (M2 unit 2):** the editor session backend and the
   fence-and-mask primitives (spec 01 §4, spec 02 §3, spec 05 §3-4, decision D-012, issue #33) —
   **fully sandboxed**: no editor route can reach a live store (asserted structurally). The

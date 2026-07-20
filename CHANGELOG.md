@@ -193,6 +193,50 @@ the scannable one.
 
 ### Added
 
+- **Revert as a re-push, single and bulk-run (M4 unit 3):** revert (FR-5, spec 01 §11, issue #56)
+  lands as what the spec rules it to be — **a re-push, never a mutation**. Reverting to a stored
+  version does not rewind history and does not edit a row: it takes that version's content back
+  through the **same** publish pipeline every other write uses (`publish_pdp` — pre-read → conflict
+  check → judge → field-scoped write → read-back → append) and **appends** a new version with
+  `provenance=revert_of` and `revert_of_version_id` pointing at what was restored. History only
+  grows; the version reverted *from* stays immutable and in the dropdown. Revert is therefore not a
+  second pipeline and **cannot** bypass the deterministic veto, skip the read-back, or leave a
+  half-written field set — the only thing it supplies is a new **`PublishIntent`**, a small seam
+  carrying *why* a push is happening (provenance, run grouping, whether it meters, whether it
+  touches media, whether the destination-shape heuristics apply). The default intent is the
+  ordinary paid publish, byte-for-byte unchanged. **A revert costs no credits**: it is the one
+  publish path that records **no `publish` meter event**, enforced in the commit itself rather than
+  by a caller remembering — but it is still audited, under its own `pdp.revert` action. **It never
+  strips media pdpd added**, and the rule is read strictly: a revert does not publish pending draft
+  assets *and does not even grey out a merchant-deleted one it notices on the pre-read*, because
+  recording a removal is still changing an asset's state and FR-5 rules that removal is always its
+  own act. **Confirmation is a service precondition**, not a UI courtesy — refused before a single
+  adapter call, so no caller reverts a live storefront without an explicit act. **The safety judges
+  run invisibly and a failure surfaces**: no Preservation Report on the way in (there is no analysis
+  to do before a re-push), but a hard fail on the stored version vs. today's page comes back as a
+  `judge_blocked` outcome *carrying its report*, blocked pending the user's call. Of the four
+  your-page-changed signals, revert keeps the one that matters — the live page no longer matching
+  what pdpd knew — and drops the three that compare the destination to the *proposal's* shape,
+  since a shorter, less-linked target is the literal intent of undoing an expansion; on an ordinary
+  publish all four still apply. **Bulk-run revert** turns ADR 0002's first-class `bulk_run_id` into
+  a queue job: resumable (each page's appended version, ledger entry and cursor commit in **one**
+  transaction, so a worker killed mid-run resumes at the next page), **per-item idempotent** via two
+  deliberately redundant checks — the job's per-page ledger, and the revert service re-checking the
+  live version's content hash, which holds *even if the ledger were lost* — and partial-failure-safe:
+  a page the judge blocks, whose live page changed, or whose run version had no predecessor buckets
+  with its reason and reports, while the rest of the run proceeds and the job still finishes.
+  A revert run gets its **own** `bulk_run_id`: folding it into the run it undoes would make that
+  run's grouping return its own reversal and make a re-plan target the reverts. Re-asking for a
+  revert of an in-flight run coalesces onto that job rather than racing a second over the same live
+  pages. HTTP surface: `POST /stores/{id}/pdps/{id}/revert` plus `POST`/`GET`
+  `/stores/{id}/bulk-runs/{id}/revert`, CSRF-protected and store-scoped, with pipeline outcomes
+  re-presented as structured 409s — and deliberately **not** `desktop_only`, since revert is the
+  mobile view's one live-touching action (spec 01 §18). Because revert judges a **stored** body
+  rather than a freshly fenced proposal, the unit pins the #53 dependency directly: a stored version
+  carrying load-bearing entities **nested inside prose-bearing wrappers** produces zero mask tokens
+  and is protected by manifest keying alone, with every hook — nested, aria-wired, and
+  presence-only — keyed and every loss a hard fail. Refs #56.
+
 - **Version store queries, baseline capture, and blob spill (M4 unit 2):** the append-only version
   store *in anger* — the query layer the Version Manager, revert, the diff view and every metrics
   baseline sit on (ADR 0002, spec 01 §10, spec 03 §3, issue #55). **The query layer**

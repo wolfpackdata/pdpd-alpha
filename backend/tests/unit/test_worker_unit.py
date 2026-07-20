@@ -39,10 +39,33 @@ def test_dedupe_key_is_stable_and_distinguishes_payloads() -> None:
 
 
 def test_ingest_is_the_registered_handler_for_ingest_jobs() -> None:
-    assert DEFAULT_KINDS == ("ingest", "lifetime")
+    assert DEFAULT_KINDS == ("ingest", "lifetime", "bulk")
     assert DEFAULT_HANDLERS["ingest"] is run_ingest
     # The draft/WIP lifetime sweep is a registered queue-job handler (spec 01 §4.3/§13).
     assert DEFAULT_HANDLERS["lifetime"] is run_lifetime_sweep
+
+
+def test_bulk_jobs_dispatch_through_the_seam_handler_map() -> None:
+    """``bulk`` needs blobs + a gateway, so it registers in the seam map, not the plain one.
+
+    Keeping the two maps separate is what says ingest and the lifetime sweep have no business
+    reaching a blob store or a model — the signature carries the constraint.
+    """
+    from pdpd.workers.bulk_revert import run_bulk_job
+    from pdpd.workers.runtime import DEFAULT_SEAM_HANDLERS
+
+    assert "bulk" not in DEFAULT_HANDLERS
+    assert DEFAULT_SEAM_HANDLERS["bulk"] is run_bulk_job
+
+
+def test_an_unknown_bulk_action_raises_rather_than_being_guessed_at() -> None:
+    """Guessing what a bulk job meant to do to a live storefront is the one unsafe default."""
+    from pdpd.db.models.jobs import Job
+    from pdpd.workers.bulk_revert import UnknownBulkActionError, run_bulk_job
+
+    job = Job(kind="bulk", payload={"action": "fan_out_a_rewrite"})
+    with pytest.raises(UnknownBulkActionError):
+        run_bulk_job(None, job, None, None)
 
 
 def test_progress_shape_carries_the_fields_the_status_endpoint_reads() -> None:

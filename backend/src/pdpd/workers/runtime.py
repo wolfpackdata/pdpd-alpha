@@ -31,6 +31,7 @@ from pdpd.db.models.jobs import Job
 from pdpd.db.session import build_sessionmaker
 from pdpd.seams import Seams
 from pdpd.workers import queue
+from pdpd.workers.bulk_revert import run_bulk_job
 from pdpd.workers.ingest import run_ingest
 from pdpd.workers.lifetime import run_lifetime_sweep
 
@@ -39,16 +40,26 @@ from pdpd.workers.lifetime import run_lifetime_sweep
 #: the daily ``reconcile`` do.
 _DIMENSIONS_LEARN_MODES: frozenset[str] = frozenset({"full", "reconcile"})
 
-#: The job kinds this build's worker handles. Bulk / watch / metrics / digest land in later
-#: milestones and register their handlers here then. ``lifetime`` is the draft/WIP lifetime
-#: sweep (spec 01 §4.3/§13) — a maintenance job that needs no adapter.
-DEFAULT_KINDS: tuple[str, ...] = ("ingest", "lifetime")
+#: The job kinds this build's worker handles. Watch / metrics / digest land in later milestones
+#: and register their handlers here then. ``lifetime`` is the draft/WIP lifetime sweep (spec 01
+#: §4.3/§13) — a maintenance job that needs no adapter. ``bulk`` is the generic bulk-action kind;
+#: its payload's ``action`` selects the handler, and bulk-run revert (issue #56) is the first.
+DEFAULT_KINDS: tuple[str, ...] = ("ingest", "lifetime", "bulk")
 
 #: Kind → handler. A handler is ``(db, job, adapter) -> object``; it owns its own commits.
 JobHandler = Callable[[DbSession, Job, PlatformAdapter], object]
 DEFAULT_HANDLERS: dict[str, JobHandler] = {
     "ingest": run_ingest,
     "lifetime": run_lifetime_sweep,
+}
+
+#: Kind → handler for jobs that also need the instance's seams (blobs + model gateway). Kept a
+#: separate map rather than widening :data:`JobHandler`: the ingest and lifetime handlers have no
+#: business reaching a blob store or a model, and the signature is what says so. A seam handler
+#: is skipped when the worker was built without seams.
+SeamJobHandler = Callable[[DbSession, Job, PlatformAdapter, "Seams"], object]
+DEFAULT_SEAM_HANDLERS: dict[str, SeamJobHandler] = {
+    "bulk": run_bulk_job,
 }
 
 #: How an adapter is built for a job's store — ``(platform, budget) -> adapter``.
@@ -76,6 +87,7 @@ class Worker:
         seams: Seams | None = None,
         kinds: Sequence[str] = DEFAULT_KINDS,
         handlers: dict[str, JobHandler] | None = None,
+        seam_handlers: dict[str, SeamJobHandler] | None = None,
         adapter_factory: AdapterFactory = _default_adapter_factory,
         budget_factory: BudgetFactory = UnlimitedRateBudget,
         lease_seconds: int = queue.DEFAULT_LEASE_SECONDS,
@@ -86,6 +98,9 @@ class Worker:
         self._seams = seams  # blobs + model for the style/dimensions phase; None → phase off
         self._kinds = tuple(kinds)
         self._handlers = handlers if handlers is not None else dict(DEFAULT_HANDLERS)
+        self._seam_handlers = (
+            seam_handlers if seam_handlers is not None else dict(DEFAULT_SEAM_HANDLERS)
+        )
         self._adapter_factory = adapter_factory
         self._budget_factory = budget_factory
         self._lease = lease_seconds
@@ -123,12 +138,23 @@ class Worker:
             kind = job.kind
             try:
                 adapter = self._adapter_for(db, job)
-                outcome = self._handlers[job.kind](db, job, adapter)
+                outcome = self._dispatch(db, job, adapter)
             except Exception as exc:  # noqa: BLE001 — a handler crash must not kill the worker
                 db.rollback()
                 self._account_failure(job_id, exc)
         self._maybe_learn_dimensions(job_id, kind, outcome)
         return True
+
+    def _dispatch(self, db: DbSession, job: Job, adapter: PlatformAdapter) -> object:
+        """Route a claimed job to its handler — seam-taking handlers get the instance's seams."""
+        seam_handler = self._seam_handlers.get(job.kind)
+        if seam_handler is not None:
+            if self._seams is None:
+                raise LookupError(
+                    f"job kind {job.kind!r} needs the instance seams; this worker has none"
+                )
+            return seam_handler(db, job, adapter, self._seams)
+        return self._handlers[job.kind](db, job, adapter)
 
     def _maybe_learn_dimensions(self, job_id: uuid.UUID, kind: str | None, outcome: object) -> None:
         """After a completed catalog ingest, learn the store's CSS + template + dimensions map.
@@ -241,6 +267,7 @@ def run_worker(config: InstanceConfig, *, poll_interval: float = 1.0) -> int:  #
 __all__ = [
     "DEFAULT_KINDS",
     "DEFAULT_HANDLERS",
+    "DEFAULT_SEAM_HANDLERS",
     "Worker",
     "WorkerAttachment",
     "attach",

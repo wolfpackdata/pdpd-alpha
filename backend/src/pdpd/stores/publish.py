@@ -25,6 +25,14 @@ it** (spec 04 §5). The sequence, in order, every time:
    meter event — one transaction shape (spec 03 §5).
 
 Write consent (D-013) is the gate in front of all of it: :mod:`pdpd.stores.publish_consent`.
+
+**Revert runs here too.** A revert (spec 01 §11, :mod:`pdpd.stores.revert`) is a *re-push* of a
+stored version, not a mutation and not a second pipeline: it enters at step 1 like any other
+write and gets every guarantee above, including the deterministic veto. What differs is carried
+by :class:`PublishIntent` — the committed row's provenance, that no meter event is recorded (a
+revert costs no credits), and that media is not touched at all (a revert neither publishes draft
+assets nor greys out deleted ones). Nothing about the judge, the read-back, or the append-only
+commit is reachable from an intent.
 """
 
 from __future__ import annotations
@@ -89,6 +97,8 @@ __all__ = [
     "PdpNotFoundError",
     "InvalidOverrideError",
     "PublishOverride",
+    "PublishIntent",
+    "PUSH_INTENT",
     "PublishOutcome",
     "publish_pdp",
     "published_assets_library",
@@ -169,6 +179,51 @@ class PublishOverride:
             )
 
 
+@dataclass(frozen=True)
+class PublishIntent:
+    """*Why* this run of the pipeline is pushing — the one thing that varies between callers.
+
+    The sequence itself never varies: every write to a storefront goes through the same seven
+    steps, and no caller may shortcut it (spec 04 §5). What legitimately differs is the meaning
+    of the resulting version and whether the push is a billable act. A normal publish uses
+    :data:`PUSH_INTENT`; a revert (spec 01 §11) supplies its own — which is why revert is *not*
+    a second pipeline, only a different intent through the same one.
+
+    ``meter`` is the load-bearing one: a revert costs no credits (FR-5), so it is the single
+    publish path that records no ``publish`` meter event. Every other guarantee — the judge, the
+    read-back, auto-revert, the append-only commit — is unconditional and is not expressible here
+    on purpose.
+    """
+
+    #: The committed version's ``provenance`` (``pdpd_push`` or ``revert_of``).
+    provenance: str = "pdpd_push"
+    #: For a revert: the stored version this push restores. Recorded on the appended row.
+    revert_of_version_id: uuid.UUID | None = None
+    #: Groups this push into a bulk run (ADR 0002's first-class run grouping).
+    bulk_run_id: uuid.UUID | None = None
+    #: Whether to record the ``publish`` meter event. False only for revert (FR-5).
+    meter: bool = True
+    #: Whether this push touches media **at all** — publishing pending draft items, greying out
+    #: merchant-deleted ones, and confirming those removals. False for a revert, which is
+    #: content-only: FR-5 rules that a revert never strips media pdpd added and that removal is
+    #: always its own act, so a revert must not change an asset's state as a *side effect* —
+    #: not even to record a deletion it noticed. The next publish reconciles that.
+    touches_media: bool = True
+    #: Whether the destination *shape* heuristics run (blank / 2×-length / more-links). They
+    #: exist to catch a destination that is not the page pdpd thinks it is; on a revert both
+    #: sides are pdpd's own stored versions and a shorter target is the literal intent, so only
+    #: the last-known-mismatch check — the one that actually detects a merchant edit — applies.
+    shape_conflict_checks: bool = True
+
+    @property
+    def is_revert(self) -> bool:
+        return self.provenance == "revert_of"
+
+
+#: The ordinary paid publish: pdpd_push provenance, metered, all checks, media published.
+PUSH_INTENT = PublishIntent()
+
+
 @dataclass
 class PublishOutcome:
     """The result of a publish attempt — one of the seven statuses, with its evidence."""
@@ -209,13 +264,26 @@ def _norm_visible(html: str) -> str:
     return normalize_text(visible_text(html or ""))
 
 
-def detect_conflict(*, last_known_desc: str, live_desc: str, candidate_desc: str) -> str | None:
+def detect_conflict(
+    *,
+    last_known_desc: str,
+    live_desc: str,
+    candidate_desc: str,
+    shape_checks: bool = True,
+) -> str | None:
     """The *your-page-changed* check (spec 04 §5.2). Returns a reason, or ``None`` if clear.
 
     Four signals, any of which means the destination is not the version pdpd last knew:
     the live page no longer matches the last-known version, the destination is blank, the
     destination is more than twice the proposal's length, or it carries more links than the
     proposal. None is an error — each re-presents the page to the user.
+
+    ``shape_checks=False`` keeps only the **first** signal — the mismatch against the last-known
+    version, which is the one that actually detects a merchant edit underneath us. The other
+    three compare the destination to the *proposal's* shape, and on a revert (spec 01 §11) a
+    shorter, less-linked target is precisely what the user asked to restore; running them there
+    would refuse every revert that undoes an expansion. The mismatch check still runs, so a
+    revert onto a page the merchant changed by hand is still refused and re-presented.
     """
     live_norm = _norm_visible(live_desc)
     last_norm = _norm_visible(last_known_desc)
@@ -227,6 +295,8 @@ def detect_conflict(*, last_known_desc: str, live_desc: str, candidate_desc: str
             "Your live page changed since pdpd last read it. Review the current page before "
             "publishing so pdpd doesn't overwrite an edit you didn't make here."
         )
+    if not shape_checks:
+        return None
     # Blank destination — the live page has no body where the description should be.
     if len(cand_norm) > _BLANK_FLOOR and len(live_norm) <= _BLANK_FLOOR:
         return "Your live page is blank where pdpd expected the current description."
@@ -453,8 +523,14 @@ def publish_pdp(
     gateway: ModelGateway,
     candidate_fields: dict | None = None,
     override: PublishOverride | None = None,
+    intent: PublishIntent = PUSH_INTENT,
 ) -> PublishOutcome:
     """Run the paid publish sequence for one PDP (spec 01 §8a, spec 04 §5).
+
+    ``intent`` says *why* this push is happening — an ordinary publish (the default,
+    :data:`PUSH_INTENT`) or a revert (spec 01 §11). It changes what the committed version
+    *means* and whether the push is billed; it never changes the sequence, which is why revert
+    reuses this function rather than reimplementing the write-back.
 
     ``candidate_fields`` defaults to the session's WIP body (the approved WIP PDP). Raises
     :class:`WriteConnectionRequired` if write consent has not been granted (D-013),
@@ -543,15 +619,19 @@ def publish_pdp(
 
     # 2. Merchant-deleted-media reconciliation (spec 01 §5): grey out pdpd-published media gone
     # from the live page. Doing nothing is safe; a successful publish below confirms the removal.
-    live_urls = _live_media_urls(product)
-    already_published = [
-        m
-        for m in media_service.list_pdp_media(db, store_id=store_id, pdp_id=pdp_id)
-        if m.state == "published"
-    ]
-    greyed = reconcile_deleted_media(already_published, live_urls)
-    if greyed:
-        db.flush()
+    # A revert skips this entirely (``touches_media=False``): greying an asset is still a change
+    # to an asset's state, and a revert may not make one as a side effect (FR-5).
+    greyed: list[MediaItem] = []
+    if intent.touches_media:
+        live_urls = _live_media_urls(product)
+        already_published = [
+            m
+            for m in media_service.list_pdp_media(db, store_id=store_id, pdp_id=pdp_id)
+            if m.state == "published"
+        ]
+        greyed = reconcile_deleted_media(already_published, live_urls)
+        if greyed:
+            db.flush()
 
     live_desc = product.description_html or ""
     last_known = _last_known_version(db, pdp_id)
@@ -559,7 +639,10 @@ def publish_pdp(
 
     # 3. Conflict detection — the your-page-changed event (spec 04 §5.2). Refuse, re-present.
     conflict = detect_conflict(
-        last_known_desc=last_known_desc, live_desc=live_desc, candidate_desc=candidate_desc
+        last_known_desc=last_known_desc,
+        live_desc=live_desc,
+        candidate_desc=candidate_desc,
+        shape_checks=intent.shape_conflict_checks,
     )
     if conflict is not None:
         return PublishOutcome(
@@ -708,6 +791,7 @@ def publish_pdp(
         override=override,
         snapshot_ref=snapshot_ref,
         greyed=greyed,
+        intent=intent,
     )
 
 
@@ -740,6 +824,7 @@ def _commit_publish(
     override: PublishOverride | None,
     snapshot_ref: str,
     greyed: list[MediaItem],
+    intent: PublishIntent = PUSH_INTENT,
 ) -> PublishOutcome:
     """Append the immutable published version and everything that commits with it (spec 04 §5.5)."""
     now = _now()
@@ -770,7 +855,9 @@ def _commit_publish(
         fields=stored_fields,
         body_blob_ref=body_blob_ref,
         kind="published",
-        provenance="pdpd_push",
+        provenance=intent.provenance,
+        revert_of_version_id=intent.revert_of_version_id,
+        bulk_run_id=intent.bulk_run_id,
         live_from=now,
         created_by=user_id,
         diff_ref=diff_ref,
@@ -793,27 +880,33 @@ def _commit_publish(
         )
 
     # Media publish: draft media → published (the Published Assets Library); greyed → confirmed.
-    media_published = _publish_media(db, adapter, store_id=store_id, pdp=pdp)
-    confirmed = _confirm_removed(greyed)
+    # A revert does neither — it is content-only, so it neither adds nor strips assets (FR-5).
+    media_published = (
+        _publish_media(db, adapter, store_id=store_id, pdp=pdp) if intent.touches_media else 0
+    )
+    confirmed = _confirm_removed(greyed) if intent.touches_media else []
     if greyed:
         db.flush()
 
-    # The publish meter event — one transaction with the version commit (spec 03 §5).
-    record_usage_event(
-        db,
-        store_id=store_id,
-        kind="publish",
-        operation="publish_pdp",
-        user_id=user_id,
-        attributes={"version_id": str(version.id), "pdp_id": str(pdp.id)},
-    )
+    # The publish meter event — one transaction with the version commit (spec 03 §5). A revert
+    # is the one publish path that records none: it costs no credits (FR-5, spec 01 §11).
+    if intent.meter:
+        record_usage_event(
+            db,
+            store_id=store_id,
+            kind="publish",
+            operation="publish_pdp",
+            user_id=user_id,
+            attributes={"version_id": str(version.id), "pdp_id": str(pdp.id)},
+        )
 
-    # Audit the publish (spec 08 §4).
+    # Audit the publish (spec 08 §4). A revert audits under its own action so the log
+    # distinguishes "pdpd wrote new copy here" from "pdpd restored copy here".
     db.add(
         AuditLog(
             store_id=store_id,
             user_id=user_id,
-            action="pdp.publish",
+            action="pdp.revert" if intent.is_revert else "pdp.publish",
             subject_type="pdp_version",
             subject_id=str(version.id),
         )
@@ -822,7 +915,11 @@ def _commit_publish(
 
     return PublishOutcome(
         status=PUBLISHED,
-        message="Published — your live page now shows the new description.",
+        message=(
+            "Reverted — your live page now shows the version you restored."
+            if intent.is_revert
+            else "Published — your live page now shows the new description."
+        ),
         snapshot_ref=snapshot_ref,
         version=version,
         judge_report=report_row,

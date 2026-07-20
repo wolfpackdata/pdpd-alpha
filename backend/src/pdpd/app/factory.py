@@ -23,6 +23,7 @@ from .routers.account import router as account_router
 from .routers.auth import router as auth_router
 from .routers.catalog import router as catalog_router
 from .routers.connect import router as connect_router
+from .routers.mappings import router as mappings_router
 from .routers.stores import router as stores_router
 from .routers.webhooks import router as webhooks_router
 from .spa import mount_spa
@@ -62,6 +63,7 @@ def create_app(
     app.include_router(account_router)
     app.include_router(connect_router)
     app.include_router(stores_router)
+    app.include_router(mappings_router)
     app.include_router(catalog_router)
     app.include_router(webhooks_router)
     mount_spa(app)  # serves frontend/dist when built; no-op when absent (see app/spa.py)

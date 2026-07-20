@@ -12,6 +12,27 @@ the scannable one.
 
 ### Added
 
+- **Tracked-SKU population and metrics-baseline capture (M5 unit 2):** pdpd now records *who* it
+  measures and captures the pre-edit ROI `t₀`, per R8 (FR-7, summary 01 R8). Two tables land beside
+  the observation mirror. `tracked_sku` holds the population as **temporal membership intervals**:
+  a SKU enters by opening an interval and leaves by having it **closed** (`until` set) — never
+  deleted, never a silent rewrite of `reason`/`since` — so entry and exit are both a matter of
+  record. The R8 rule is a pure function: **free** tracks a SKU sold in the trailing 30 days,
+  **paid** in the trailing 2 years, and **every tier** tracks a SKU **published through pdpd**,
+  sold or not — and that `pdpd_published` reason outranks `sold_window` when both hold, so a
+  published SKU never leaves the population when its sale window rolls. A **population refresh**
+  runs at the end of each metrics job (as sale windows roll), deriving the sale signal honestly
+  from the ingested mirror — a positive sale in a window no longer than the tier lookback — and
+  reconciling entries and exits without touching any captured baseline. `metrics_baseline` is the
+  **pre-edit KPI snapshot** captured at first edit — before anything publishes — as the companion
+  to M4's version-side (content) baseline: it is **captured once per PDP ever and immutable** (a
+  DB trigger blocks UPDATE and DELETE), so the irreplaceable `t₀` is never recomputed or dropped.
+  The snapshot records only the KPIs the platform declared *and* returned, per window — absent
+  means absent, never zero-filled. The **free-tier honesty rule** is enforced directly: on free,
+  only a **verified paste** (`provenance=verified_paste`) yields a baseline and a tracked SKU — an
+  unverified clipboard copy creates neither. On paid, the baseline is captured at the publish
+  pre-read and the SKU is tracked on commit. Refs #64.
+
 - **Platform-report ingestion with exact-mirror fidelity (M5 unit 1):** pdpd now reads the
   platform's own per-SKU reports into an append-only `metrics_observation` mirror — and it is
   never the system of record for metrics (FR-7). A new `metrics` job kind pages the store's
@@ -32,6 +53,16 @@ the scannable one.
   path is tested against a faithful platform. Refs #63.
 
 ### Fixed
+
+- **The test suite reclaims each instance's data directory the moment its test ends:** every
+  component/acceptance test stands up a real Postgres cluster under its own `tmp_path` (spec 07
+  §6), but pytest keeps a session's `tmp_path` trees on disk until later sessions prune them — so
+  a full run piled up hundreds of ~40 MB clusters and **exhausted the CI runner's disk mid-suite**
+  (`initdb`/the diag writer failing with "No space left on device", never a real assertion). An
+  autouse fixture now `rmtree`s each test's `tmp_path` on teardown — set up first, so finalized
+  last, after every cluster has already stopped — capping peak disk at the one or two clusters live
+  at once instead of the whole session. No test behavior changes; the suite just stops accumulating.
+  Refs #64.
 
 - **The preservation judge now keys entities in prose-bearing wrappers (M4 unit 1):**
   `fence_and_mask` masks a hooked element only when it carries **no visible prose** — a wrapper

@@ -79,6 +79,8 @@ from pdpd.stores import baseline as baseline_service
 from pdpd.stores import judge as judge_service
 from pdpd.stores import mapping as mapping_service
 from pdpd.stores import media as media_service
+from pdpd.stores import metrics_baseline as metrics_baseline_service
+from pdpd.stores import tracked_sku as tracked_sku_service
 from pdpd.stores.judge_tier2 import escalate_and_classify
 from pdpd.stores.publish_consent import WriteConnectionRequired, get_write_connection
 from pdpd.stores.usage import record_usage_event
@@ -617,6 +619,14 @@ def publish_pdp(
         user_id=user_id,
     )
 
+    # 1c. Metrics baseline — the pre-edit KPI t₀ (spec 03 §6, issue #64), captured before the write
+    # beside the pristine-content baseline above. Reads the platform's current reports for the SKU
+    # across the trailing windows on first edit; idempotent thereafter (an indexed lookup, no read),
+    # so a revert or a re-publish of an already-baselined page pays nothing here.
+    metrics_baseline_service.ensure_metrics_baseline(
+        db, store_id=store_id, pdp=pdp, adapter=adapter
+    )
+
     # 2. Merchant-deleted-media reconciliation (spec 01 §5): grey out pdpd-published media gone
     # from the live page. Doing nothing is safe; a successful publish below confirms the removal.
     # A revert skips this entirely (``touches_media=False``): greying an asset is still a change
@@ -899,6 +909,13 @@ def _commit_publish(
             user_id=user_id,
             attributes={"version_id": str(version.id), "pdp_id": str(pdp.id)},
         )
+
+    # A SKU published through pdpd is always tracked, on every tier (R8, issue #64). Recorded at
+    # the commit — a real publish, not the pre-read — so an attempt that never committed does not
+    # enter the population. Idempotent: a re-publish or a revert of an already-tracked SKU is a
+    # no-op, and a SKU tracked only by its sale window is upgraded to pdpd_published (so it never
+    # leaves the population). This never touches the pre-edit baseline captured above.
+    tracked_sku_service.track_pdpd_published(db, store_id=store_id, pdp_id=pdp.id, at=now)
 
     # Audit the publish (spec 08 §4). A revert audits under its own action so the log
     # distinguishes "pdpd wrote new copy here" from "pdpd restored copy here".

@@ -7,6 +7,7 @@ the launcher does. No test ever touches the real platform-default directory.
 
 from __future__ import annotations
 
+import shutil
 import socket
 from collections.abc import Iterator
 from pathlib import Path
@@ -14,6 +15,26 @@ from pathlib import Path
 import pytest
 
 from pdpd.config import InstanceConfig, resolve_config
+
+
+@pytest.fixture(autouse=True)
+def _reclaim_tmp_path(tmp_path: Path) -> Iterator[None]:
+    """Delete each test's throwaway directory the instant the test finishes.
+
+    Every live instance roots its Postgres cluster's data directory under the test's own
+    ``tmp_path`` (spec 07 §6). pytest, however, keeps each session's ``tmp_path`` trees on
+    disk until *subsequent* sessions prune them — so across a full suite of hundreds of
+    tests the per-test clusters (~40 MB each after ``initdb``) accumulate and exhaust a CI
+    runner's disk mid-run. Reclaiming here caps peak usage at the one or two clusters live
+    at once instead of letting them pile up for the whole session.
+
+    As an autouse fixture this is set up *first* and therefore finalized *last* — after every
+    instance fixture (and every direct ``bring_up``/``tear_down``) has already stopped its
+    cluster — so the removal only ever touches stopped clusters. Best-effort: a lingering
+    file handle must never turn a passing test red.
+    """
+    yield
+    shutil.rmtree(tmp_path, ignore_errors=True)
 
 
 def apply_migrations(config: InstanceConfig, password: str) -> None:

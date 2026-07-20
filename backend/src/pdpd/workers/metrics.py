@@ -24,6 +24,7 @@ a new source report id, so it lands a fresh snapshot beside the old one without 
 
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session as DbSession
@@ -31,8 +32,10 @@ from sqlalchemy.orm import Session as DbSession
 from pdpd.adapters.errors import RateBudgetExceeded
 from pdpd.adapters.interface import PlatformAdapter
 from pdpd.adapters.normalized import ReportWindow
+from pdpd.db.models.identity import Store
 from pdpd.db.models.jobs import Job
 from pdpd.stores import metrics as metrics_store
+from pdpd.stores import tracked_sku as tracked_sku_service
 from pdpd.workers import queue
 
 #: The windows a metrics ingest reads when the payload does not narrow them (spec 03 §6: the paid
@@ -138,9 +141,40 @@ def run_metrics_ingest(db: DbSession, job: Job, adapter: PlatformAdapter) -> Met
         )
         db.commit()
 
+    # The population refresh as sale windows roll (R8, issue #64): now the mirror is current, re-
+    # evaluate who is tracked and record every entry/exit. Runs only on the succeeded path (a paused
+    # job resumes and refreshes when it completes), reads the mirror rather than the platform (no
+    # rate-budget charge), and never touches captured baselines. It commits with finish_job.
+    refresh_population(db, store_id=job.store_id)
     queue.finish_job(db, job, progress=_progress(written, reads, "done", None))
     db.commit()
     return MetricsIngestOutcome(state="succeeded", observations_written=written, reads=reads)
+
+
+def refresh_population(
+    db: DbSession, *, store_id, now: dt.datetime | None = None
+) -> tracked_sku_service.PopulationChange:
+    """Re-evaluate the tracked-SKU population from the current mirror and record the changes (R8).
+
+    The store's tier fixes the sale-window lookback (free 30 d, paid 2 y); the sale signal is
+    derived from the ingested observations, and every SKU published through pdpd is always tracked.
+    Reconciling opens intervals for new entrants, closes them for SKUs whose sale window has rolled
+    (unless they are pdpd_published, which never leave), and never deletes or rewrites history — so
+    the population moves with the catalog without any captured baseline being disturbed. Does not
+    commit; the caller owns the transaction.
+    """
+    at = now or dt.datetime.now(dt.UTC)
+    store = db.get(Store, store_id)
+    sale_window = tracked_sku_service.tier_sale_window(store.tier if store is not None else None)
+
+    sold_at = tracked_sku_service.sold_signal_from_observations(
+        db, store_id=store_id, now=at, sale_window=sale_window
+    )
+    published = tracked_sku_service.pdpd_published_pdp_ids(db, store_id=store_id)
+    resolved = tracked_sku_service.resolve_population(
+        now=at, sale_window=sale_window, sold_at=sold_at, pdpd_published=published
+    )
+    return tracked_sku_service.reconcile_population(db, store_id=store_id, resolved=resolved, at=at)
 
 
 __all__ = [
@@ -148,4 +182,5 @@ __all__ = [
     "DEFAULT_BATCH_SIZE",
     "MetricsIngestOutcome",
     "run_metrics_ingest",
+    "refresh_population",
 ]

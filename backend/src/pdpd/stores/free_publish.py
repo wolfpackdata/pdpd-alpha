@@ -82,7 +82,9 @@ from pdpd.seams.model_gateway import ModelGateway
 from pdpd.stores import baseline as baseline_service
 from pdpd.stores import judge as judge_service
 from pdpd.stores import mapping as mapping_service
+from pdpd.stores import metrics_baseline as metrics_baseline_service
 from pdpd.stores import publish as publish_service
+from pdpd.stores import tracked_sku as tracked_sku_service
 from pdpd.stores.judge_tier2 import escalate_and_classify
 from pdpd.stores.usage import record_usage_event
 
@@ -546,6 +548,7 @@ def verify_paste(
         store_id=store_id,
         pdp=pdp,
         user_id=user_id,
+        adapter=adapter,
         blobs=blobs,
         gateway=gateway,
         fields=fields,
@@ -563,6 +566,7 @@ def _commit_verified_paste(
     store_id: uuid.UUID,
     pdp: Pdp,
     user_id: uuid.UUID,
+    adapter,
     blobs: BlobStore,
     gateway: ModelGateway,
     fields: dict,
@@ -646,6 +650,16 @@ def _commit_verified_paste(
         )
     )
     db.flush()
+
+    # The free-tier honesty rule (issue #64): a baseline and a tracked SKU come into being **only**
+    # now — at a verified paste, the one free event pdpd can attribute — never at the unverified
+    # clipboard copy. This is why capture lives here, in the verified-paste commit, and not in
+    # ``prepare_clipboard``. The metrics baseline t₀ is the moment tracking starts (§8b: "tracking
+    # starts from now"); the SKU enters the population as pdpd_published. Both are idempotent.
+    metrics_baseline_service.ensure_metrics_baseline(
+        db, store_id=store_id, pdp=pdp, adapter=adapter, captured_at=now
+    )
+    tracked_sku_service.track_pdpd_published(db, store_id=store_id, pdp_id=pdp.id, at=now)
 
     return FreeVerification(
         status=VERIFIED,

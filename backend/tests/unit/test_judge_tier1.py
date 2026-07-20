@@ -421,6 +421,77 @@ def test_losing_a_hook_on_a_prose_bearing_wrapper_is_a_hard_fail(case, candidate
     assert "hooked_wrapper" in hard_kinds, f"{case}: hard findings were {sorted(hard_kinds)}"
 
 
+@pytest.mark.parametrize(
+    "case,original_wrapper,candidate_wrapper",
+    [
+        (
+            "boolean hook stripped, copy kept",
+            "<div data-reviews>Customer reviews load here.</div>",
+            "<div>Customer reviews load here.</div>",
+        ),
+        (
+            "boolean-hooked wrapper dropped whole",
+            "<div data-reviews>Customer reviews load here.</div>",
+            "",
+        ),
+        (
+            "whitespace-only hook value stripped",
+            '<div data-reviews="   ">Customer reviews load here.</div>',
+            "<div>Customer reviews load here.</div>",
+        ),
+        (
+            "Dawn-style boolean hooks stripped",
+            "<details data-collapsible data-section-id><p>Ships in 2 days.</p></details>",
+            "<details><p>Ships in 2 days.</p></details>",
+        ),
+        (
+            "one of two boolean hooks dropped",
+            "<div data-reviews data-shop>Customer reviews load here.</div>",
+            "<div data-reviews>Customer reviews load here.</div>",
+        ),
+    ],
+)
+def test_losing_a_valueless_hook_on_a_prose_bearing_wrapper_is_a_hard_fail(
+    case, original_wrapper, candidate_wrapper
+):
+    """A presence-only mount hook is keyed on its presence, not on a value it never had.
+
+    ``[data-reviews]`` presence selectors and boolean theme attributes mount apps without a value.
+    Skipping empty values keyed these wrappers on *nothing*, so the #53 hole stayed open on
+    exactly this shape — and inconsistently: the identical hook on a **prose-free** wrapper
+    hard-fails through ``mount_point`` (pinned below), because that wrapper is masked. The
+    protection must not depend on whether the wrapper happens to carry copy.
+    """
+    original = f"{_MOUNT_PROSE}{original_wrapper}"
+    verdict = judge_tier1(original, f"{_MOUNT_PROSE}{candidate_wrapper}")
+    assert verdict.outcome == HARD_FAIL, f"{case}: returned {verdict.outcome}"
+    hard_kinds = {f.kind for f in verdict.hard_findings}
+    assert "hooked_wrapper" in hard_kinds, f"{case}: hard findings were {sorted(hard_kinds)}"
+
+
+def test_a_valueless_hook_is_keyed_on_presence_and_is_prose_insensitive():
+    """The complement of the hard fails: the key is presence, and the contents stay editable."""
+    manifest = extract_manifest(f"{_MOUNT_PROSE}<div data-reviews>Reviews load here.</div>")
+    assert "hook:data-reviews=<present>" in manifest.entities
+
+    # Rewriting the copy inside it is an ordinary edit and must still pass.
+    original = f"{_MOUNT_PROSE}<div data-reviews><p>Reviews load here.</p></div>"
+    rewritten = f"{_MOUNT_PROSE}<div data-reviews><p>Read what buyers think.</p></div>"
+    assert judge_tier1(original, rewritten).outcome == PASS
+
+    # Giving a valueless hook a value changes the key, so it fails closed — the safe direction.
+    valued = f'{_MOUNT_PROSE}<div data-reviews="acme"><p>Reviews load here.</p></div>'
+    assert judge_tier1(original, valued).outcome == HARD_FAIL
+
+    # The consistency pin: the *same* presence-only hook on a prose-FREE wrapper is masked, so it
+    # hard-fails through ``mount_point``. Both wrappers must be protected — the asymmetry between
+    # them was the bug.
+    bare = f"{_MOUNT_PROSE}<div data-reviews></div>"
+    bare_verdict = judge_tier1(bare, _MOUNT_PROSE)
+    assert bare_verdict.outcome == HARD_FAIL
+    assert "mount_point" in {f.kind for f in bare_verdict.hard_findings}
+
+
 def test_an_aria_wired_prose_wrapper_is_keyed_but_a_human_label_is_not():
     """``aria-labelledby`` wires one element to another; ``aria-label`` is copy.
 

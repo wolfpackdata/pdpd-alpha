@@ -138,6 +138,10 @@ PROSE_WRAPPER_BODY = (
     '<div data-section="sizing"><p>Runs small; size up.</p>'
     '<span data-fit="true">Order one size up.</span></div>'
     '<div aria-labelledby="care-hd" data-care-app="tee">Care instructions load here.</div>'
+    # A *valueless* (boolean) hook — the ``[data-reviews]`` presence-selector idiom, and the shape
+    # Dawn-style themes emit (``<details data-collapsible data-section-id>``). It mounts on the
+    # attribute's presence alone, so it must be keyed on presence.
+    "<div data-reviews>Verified buyer reviews load here.</div>"
     '<h2 id="care-hd">Care</h2>'
     "<p>A low oak stool, hand-shaped and oiled, steady enough to stand on for years.</p>"
 )
@@ -556,6 +560,21 @@ def _build_cases() -> list[HazardCase]:
             # the wiring as surely as losing a data-* hook.
             "aria_wired_prose_wrapper_dropped",
             '<div aria-labelledby="care-hd" data-care-app="tee">Care instructions load here.</div>',
+            "",
+        ),
+        (
+            # A valueless hook stripped, copy kept verbatim — the presence-only mount idiom. The
+            # first cut of the #53 rule skipped empty attribute values, so this wrapper was keyed
+            # on nothing and the loss passed silently *because* the wrapper carried prose, while
+            # the identical hook on a prose-free wrapper hard-failed via ``mount_point``.
+            "boolean_hook_stripped",
+            "<div data-reviews>Verified buyer reviews load here.</div>",
+            "<div>Verified buyer reviews load here.</div>",
+        ),
+        (
+            # The same wrapper deleted outright — an entire reviews block gone, silently.
+            "boolean_hooked_wrapper_dropped",
+            "<div data-reviews>Verified buyer reviews load here.</div>",
             "",
         ),
     ]

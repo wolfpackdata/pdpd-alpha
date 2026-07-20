@@ -100,6 +100,10 @@ _WRAP = "pdpdjudgeroot"
 # ``data-*``, svg path data), so the manifest keys and the Preservation Report stay readable.
 _ATTR_VALUE_HASH_OVER = 120
 
+# Key stand-in for a hook attribute with no value (``<div data-reviews>``). Angle brackets keep it
+# unforgeable by a real attribute value, which HTML parsing would never yield here.
+_PRESENT = "<present>"
+
 # Media elements whose source URLs are the "media links" of the ruled remit (image/media links).
 # iframe/video/audio/object/embed are Tier-0 *entities* (masked, hard) — handled there, not here.
 _MEDIA_TAGS = ("img", "source", "picture")
@@ -563,9 +567,18 @@ def _hook_entities(tag: Tag) -> list[Entity]:
             continue
         value = " ".join(raw) if isinstance(raw, list) else str(raw)
         value = value.strip()
-        if not value:
-            continue
-        keyed = value if len(value) <= _ATTR_VALUE_HASH_OVER else f"sha256:{_sha(value)}"
+        # A *valueless* hook is still a hook. ``[data-reviews]`` presence selectors and boolean
+        # theme attributes (``<details data-collapsible data-section-id>``) mount apps on the
+        # attribute's presence alone, so skipping empty values keyed them on nothing and left the
+        # exact hole #53 closes — stripping the hook, or deleting the whole wrapper, passed
+        # silently whenever the wrapper carried prose. ``_PRESENT`` keys presence itself, so
+        # ``data-x`` → (gone) is a loss while ``data-x`` → ``data-x="1"`` is not (the key changes,
+        # which fails closed — the safe direction).
+        keyed = (
+            _PRESENT
+            if not value
+            else (value if len(value) <= _ATTR_VALUE_HASH_OVER else f"sha256:{_sha(value)}")
+        )
         entities.append(
             Entity(
                 key=f"hook:{name}={keyed}",

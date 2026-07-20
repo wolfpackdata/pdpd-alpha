@@ -27,8 +27,13 @@ the scannable one.
   rule keys the **hooks, never the contents**, so rephrasing, merging, splitting or adding copy
   inside a hooked wrapper still passes; `aria-label` and `id` are deliberately excluded (a human
   label churns in an ordinary rewrite, and ids that matter are already asserted through reference
-  and selector obligations). Measured at **zero false-positive delta** across a 24-case
-  clean-rewrite corpus. Six golden-set rows pin the faces, and `hooked_wrapper` joins
+  and selector obligations). A **valueless** hook is keyed on its presence: `[data-reviews]`
+  presence selectors and boolean theme attributes (`<details data-collapsible data-section-id>`)
+  mount on the attribute alone, so keying them on their absent value would have left the same
+  hole open — and asymmetrically, since the identical hook on a *prose-free* wrapper is masked
+  and hard-fails through `mount_point`. Measured at **zero false-positive delta** across a
+  24-case clean-rewrite corpus. Seven golden-set hard-fail rows pin the faces, one safe-rewrite
+  row guards against over-protection, and `hooked_wrapper` joins
   `REQUIRED_HARD_FAIL_CLASSES` so the class cannot quietly drop out of the gate. Nested
   *atomic* entities (script / JSON-LD / iframe / vendor mount / custom element) were already
   masked individually regardless of ancestor atomicity — verified, and unchanged. Refs #53.

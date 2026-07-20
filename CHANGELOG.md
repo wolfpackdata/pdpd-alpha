@@ -88,6 +88,34 @@ the scannable one.
   asserts the interface semantics against the mock and is the base M9's BigCommerce adapter
   reuses; a greppable **boundary test** proves nothing outside `pdpd/adapters/` touches a
   platform API. (#22)
+- **Catalog ingestion jobs, worker runtime, identifier index (M1 unit 3):** the first real
+  consumers of the M0 `job` queue (spec 01 §2, spec 02 §2/§4). A **worker runtime**
+  (`backend/src/pdpd/workers/`) — the same codebase in worker mode — claims jobs from Postgres
+  with `SELECT … FOR UPDATE SKIP LOCKED`, dispatches by `job.kind`, and drives each to
+  completion: idempotent per item, resumable via a per-item cursor with a lease that reclaims a
+  crashed worker's job, and throttled by the **per-store rate budget at the adapter seam** (an
+  exhausted budget *pauses* the job with its cursor preserved rather than burning the budget on
+  retries). A **catalog ingest handler** (`workers/ingest.py`) pages `list_catalog` into the
+  **identifier index** — one `pdp` row per (store, product, variant) carrying the omnibox
+  identifiers — committing each page together with its cursor advance so a mid-catalog crash
+  resumes cleanly and the index is live on what's ingested so far. Idempotency is a database
+  guarantee: a unique expression index `uq_pdp_identity (store_id, platform_product_id,
+  COALESCE(platform_variant_id, ''))` backs an `INSERT … ON CONFLICT DO UPDATE`, so re-ingesting
+  (a resumed page, a reconciliation, a webhook refresh) updates rather than duplicates. A
+  **webhook receipt skeleton** (`webhooks/receipt.py`, `POST /webhooks/{platform}/{store_id}`)
+  is signature-verified at the adapter seam, idempotent and replay-safe via a
+  `webhook_receipt` table keyed on the platform delivery id, and enqueues a coalesced refresh
+  ingest — wired to the mock adapter (the platform until go-live). A **daily reconciliation
+  sweep** (`workers/sweep.py`) enqueues one coalesced reconcile ingest per connected store. An
+  **ingestion-status endpoint** (`GET /catalog/{store_id}/ingestion`, store-scoped) surfaces
+  the job's state and progress for the connect wizard. New migration `0004_ingest_index` (the
+  `pdp` uniqueness, `webhook_receipt`, and a `(state, kind, created_at)` claim index) — all
+  within spec 03's shapes, no M2+ tables. A `pdpd --worker` mode attaches to a running
+  instance's cluster (no lock, no cluster start) and runs the loop alongside the API. Tests
+  cover SKIP LOCKED contention (no double-claim), resume-after-kill without duplicate rows,
+  webhook idempotency/replay, the rate budget honored, reconciliation idempotency, and the
+  **O(catalog) guard** — SKU/URL/product-id lookups stay index-shaped (Index Scan, never Seq
+  Scan) on a ~5,000-SKU ingested catalog (spec 09 §2). (#24)
 - **Store connect flow: identity check + connection proof (M1 unit 2):** the front door
   (spec 01 §1, spec 08 §1) under `backend/src/pdpd/stores/` and `app/routers/connect.py`.
   Connect endpoints drive the adapter's read-scope `connect_read` and enforce the

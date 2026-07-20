@@ -22,6 +22,7 @@ from pdpd.db.models.identity import (
 from pdpd.db.models.jobs import Job
 from pdpd.db.models.session import Session
 from pdpd.db.models.versions import PdpVersion
+from pdpd.db.models.webhooks import WebhookReceipt
 
 __all__ = [
     "Account",
@@ -36,4 +37,5 @@ __all__ = [
     "Job",
     "AuditLog",
     "Session",
+    "WebhookReceipt",
 ]

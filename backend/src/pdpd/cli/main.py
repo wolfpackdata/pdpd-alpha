@@ -29,6 +29,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="reset the (test) instance to factory-fresh, then exit",
     )
+    parser.add_argument(
+        "--worker",
+        action="store_true",
+        help="run in worker mode: attach to a running instance and consume the job queue",
+    )
     return parser
 
 
@@ -44,6 +49,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.reset:
         return _do_reset(config)
+    if args.worker:
+        return _do_worker(config)
     return _do_run(config)
 
 
@@ -57,6 +64,19 @@ def _do_reset(config) -> int:
         return 2
     print(f"reset: {config.data_dir} returned to factory-fresh")
     return 0
+
+
+def _do_worker(config) -> int:
+    """Worker mode: attach to a running instance's cluster and consume the job queue.
+
+    The worker does not own the instance (the ``pdpd`` server process does) — it attaches to
+    the same Postgres over loopback, so the two run side by side (spec 02 §1). It never takes
+    the instance lock or starts a cluster; if no instance is running, the DB connection fails
+    with a clear error.
+    """
+    from pdpd.workers.runtime import run_worker
+
+    return run_worker(config)
 
 
 def _do_run(config) -> int:

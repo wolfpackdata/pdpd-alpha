@@ -29,6 +29,8 @@ EXPECTED_TABLES = {
     "audit_log",
     "session",
     "connect_session",
+    # M1 unit 3 (ingest): the inbound-webhook idempotency/replay anchor (spec 06 §4).
+    "webhook_receipt",
 }
 
 # M1+ tables that later migrations own — none may appear at M0.
@@ -75,7 +77,7 @@ def test_migration_applies_and_schema_matches_metadata(migrated_instance):
     # The version is stamped at head.
     with migrated_instance.engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0003_connect_session"
+    assert version == "0004_ingest_index"
 
 
 def test_append_only_triggers_installed(migrated_instance):

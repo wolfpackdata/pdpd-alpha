@@ -10,6 +10,27 @@ the scannable one.
 
 ## [Unreleased]
 
+### Added
+
+- **Platform-report ingestion with exact-mirror fidelity (M5 unit 1):** pdpd now reads the
+  platform's own per-SKU reports into an append-only `metrics_observation` mirror — and it is
+  never the system of record for metrics (FR-7). A new `metrics` job kind pages the store's
+  SKU-bearing PDPs through the adapter's `read_reports`, honoring the per-store rate budget, and
+  is **resumable** (a flat batch cursor commits with each window/batch) and **idempotent per
+  (SKU, window, source report)** — a unique constraint on `(pdp_id, window, source_report_id)`
+  makes re-reading a window a structural no-op, so it can never double-count. Every observation
+  records the **source report id** for provenance, with KPI values in a JSONB key-value bag so
+  the paid KPI list stays cheap to change (R2). **Fidelity beats completeness, enforced at write
+  time:** a KPI the platform did not *declare* (`capabilities()` / `supplied_kpis`) or did not
+  *return* is simply absent from the bag — never interpolated, estimated, or zero-filled — and a
+  missing window or an absent SKU produces no row at all ("not enough data yet" is a real state,
+  not `0`). A **late platform restatement** (a report whose numbers change between reads) carries
+  a *new* source report id, so it lands a fresh snapshot beside the old one: the mirror reflects
+  the latest read while history is never mutated. `ReportResult` gained a `report_id`, and the
+  mock Shopify adapter extends its D-014 knobs with report fidelity — a thinner-reporting shape
+  (the BigCommerce/F2 degradation), missing windows, and a restatable report — so the ingestion
+  path is tested against a faithful platform. Refs #63.
+
 ### Fixed
 
 - **The preservation judge now keys entities in prose-bearing wrappers (M4 unit 1):**

@@ -1,0 +1,191 @@
+"""The mock Shopify adapter (spec 04 §2).
+
+Implements the full :class:`~pdpd.adapters.interface.PlatformAdapter` spine over the
+fixture-backed :class:`~pdpd.adapters.shopify.transport.MockShopifyTransport`, translating raw
+Shopify GraphQL (``2026-07``) shapes to the normalized model via
+:mod:`pdpd.adapters.shopify.mapping`. It is the build-and-test double for Shopify until real
+credentials exist at go-live — the conformance suite runs against exactly this object.
+"""
+
+from __future__ import annotations
+
+import json
+
+from pdpd.adapters.errors import IdentityCheckFailed, WebhookVerificationError
+from pdpd.adapters.interface import PlatformAdapter, WebhookChannel
+from pdpd.adapters.normalized import (
+    Capabilities,
+    CatalogPage,
+    ConnectionGrant,
+    MappedFieldWrite,
+    MediaUpload,
+    MediaUploadResult,
+    NormalizedProduct,
+    OAuthGrant,
+    PublicPage,
+    RateLimitModel,
+    ReportResult,
+    ReportRow,
+    ReportWindow,
+    RulePredicate,
+    RuleResolution,
+    StoredField,
+    ThemeCss,
+    WebhookEvent,
+    WebhookSubscription,
+    WebhookTopic,
+    WriteResult,
+)
+from pdpd.adapters.rate_budget import RateBudget
+from pdpd.adapters.shopify import mapping
+from pdpd.adapters.shopify.api_version import SHOPIFY_API_VERSION
+from pdpd.adapters.shopify.transport import MockShopifyTransport
+
+#: The report KPIs Shopify supplies natively (rich reports — the 90-day revenue proof source).
+_SHOPIFY_KPIS = frozenset({"revenue", "units", "traffic", "conversion_rate"})
+
+
+class MockShopifyWebhookChannel(WebhookChannel):
+    """The mock's subscribe/verify/handle webhook surface (spec 04 §1)."""
+
+    def __init__(self, budget: RateBudget, transport: MockShopifyTransport) -> None:
+        super().__init__(budget)
+        self._transport = transport
+
+    def _subscribe(self, topic: WebhookTopic) -> WebhookSubscription:
+        sub_id = self._transport.subscribe(topic.value)
+        return WebhookSubscription(topic=topic, subscription_id=sub_id)
+
+    def _verify(self, payload: bytes, signature: str) -> bool:
+        return self._transport.verify(payload, signature)
+
+    def _handle(self, payload: bytes, signature: str) -> WebhookEvent:
+        if not self._transport.verify(payload, signature):
+            raise WebhookVerificationError("webhook HMAC verification failed")
+        body = json.loads(payload.decode("utf-8"))
+        return WebhookEvent(
+            topic=WebhookTopic(body["topic"]),
+            platform_product_id=body["product_id"],
+        )
+
+
+class MockShopifyAdapter(PlatformAdapter):
+    """The full Shopify interface over the synthetic fixture store."""
+
+    def __init__(
+        self,
+        budget: RateBudget | None = None,
+        *,
+        transport: MockShopifyTransport | None = None,
+    ) -> None:
+        super().__init__(budget)
+        self.transport = transport if transport is not None else MockShopifyTransport()
+
+    # --- connect ---------------------------------------------------------------------------
+
+    def _connect(self, oauth: OAuthGrant) -> ConnectionGrant:
+        # The platform can only return an authenticating identity it recognizes as associated
+        # with this store; if it cannot, that is IdentityCheckFailed (spec 04 §7). pdpd still
+        # performs the final "is this the official store account?" verification (unit 2).
+        recognized = {self.transport.shop()["email"]}
+        if oauth.consenting_email not in recognized:
+            raise IdentityCheckFailed(
+                f"{oauth.consenting_email!r} is not an identity associated with the store account"
+            )
+        return ConnectionGrant(
+            scope=oauth.scope,
+            identity_email=oauth.consenting_email,
+            granted_scopes=oauth.granted_scopes,
+            token=f"mock-token-{oauth.scope.value}",
+        )
+
+    def _connect_read(self, oauth: OAuthGrant) -> ConnectionGrant:
+        return self._connect(oauth)
+
+    def _connect_write(self, oauth: OAuthGrant) -> ConnectionGrant:
+        return self._connect(oauth)
+
+    # --- reads -----------------------------------------------------------------------------
+
+    def _list_catalog(self, cursor: str | None) -> CatalogPage:
+        page, next_cursor = self.transport.products_page(cursor)
+        items = tuple(item for product in page for item in mapping.product_catalog_items(product))
+        return CatalogPage(items=items, next_cursor=next_cursor)
+
+    def _read_product(self, platform_product_id: str) -> NormalizedProduct:
+        node = self.transport.product(platform_product_id)
+        if node is None:
+            raise KeyError(platform_product_id)
+        return mapping.product_to_normalized(node)
+
+    def _read_public_page(self, url: str) -> PublicPage:
+        status, html = self.transport.public_page(url)
+        return PublicPage(url=url, status_code=status, html=html)
+
+    def _read_theme_css(self) -> ThemeCss:
+        sheets = self.transport.theme_stylesheets()
+        # Empty → the platform would not serve CSS: signal the upload fallback (spec 04 §1).
+        return ThemeCss(available=bool(sheets), stylesheets=tuple(sheets))
+
+    # --- writes ----------------------------------------------------------------------------
+
+    def _write_fields(
+        self, platform_product_id: str, payloads: tuple[MappedFieldWrite, ...]
+    ) -> WriteResult:
+        stored: list[StoredField] = []
+        for payload in payloads:
+            value = self.transport.write_product_field(
+                platform_product_id, payload.platform_address, payload.value
+            )
+            stored.append(
+                StoredField(
+                    field=payload.field,
+                    platform_address=payload.platform_address,
+                    stored_value=value,
+                )
+            )
+        return WriteResult(stored=tuple(stored))
+
+    def _upload_media(self, platform_product_id: str, media: MediaUpload) -> MediaUploadResult:
+        url = f"shopify-cdn://{media.content_hash}"
+        result = self.transport.append_media(platform_product_id, url, media.alt)
+        return MediaUploadResult(
+            platform_media_id=result["id"],
+            position=result["position"],
+            is_primary=False,  # append-only, never primary (hard constraint 4)
+        )
+
+    # --- reports / rules / webhooks --------------------------------------------------------
+
+    def _read_reports(self, skus: tuple[str, ...], window: ReportWindow) -> ReportResult:
+        raw = self.transport.reports(window.value)
+        rows: list[ReportRow] = []
+        for sku in skus:
+            if sku in raw:
+                rows.append(mapping.report_row(sku, raw[sku], window))
+        return ReportResult(window=window, rows=tuple(rows), supplied_kpis=_SHOPIFY_KPIS)
+
+    def _resolve_rule(self, predicate: RulePredicate) -> RuleResolution:
+        matched = self.transport.resolve(predicate.kind.value, predicate.value)
+        return RuleResolution(predicate=predicate, matched_product_ids=tuple(matched))
+
+    def _webhooks(self) -> WebhookChannel:
+        return MockShopifyWebhookChannel(self._budget, self.transport)
+
+    # --- capabilities ----------------------------------------------------------------------
+
+    def capabilities(self) -> Capabilities:
+        return Capabilities(
+            platform="shopify",
+            api_version=SHOPIFY_API_VERSION,
+            kpi_set=_SHOPIFY_KPIS,
+            metafield_semantics="namespaced_metafields_with_definitions",
+            rate_limit_model=RateLimitModel.LEAKY_BUCKET,
+            supports_proof_query=True,  # 90-day revenue-by-SKU is native (spec 04 §2)
+            supports_theme_css_read=True,
+            write_scopes=("write_products",),  # never a theme-write scope (hard constraint 3)
+            media_append_only=True,
+        )
+
+
+__all__ = ["MockShopifyAdapter", "MockShopifyWebhookChannel"]

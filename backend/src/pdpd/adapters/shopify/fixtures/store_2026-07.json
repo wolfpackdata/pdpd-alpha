@@ -1,0 +1,4577 @@
+{
+  "api_version": "2026-07",
+  "shop": {
+    "myshopifyDomain": "fixture-parts.myshopify.com",
+    "name": "Fixture Auto Parts",
+    "email": "owner@fixture-parts.example.com",
+    "primaryDomain": {
+      "url": "https://fixture-parts.example.com",
+      "host": "fixture-parts.example.com"
+    }
+  },
+  "metafieldDefinitions": [
+    {
+      "ownerType": "PRODUCT",
+      "namespace": "specs",
+      "key": "material",
+      "name": "Material",
+      "type": {
+        "name": "single_line_text_field"
+      },
+      "description": "Primary construction material."
+    },
+    {
+      "ownerType": "PRODUCT",
+      "namespace": "specs",
+      "key": "warranty_months",
+      "name": "Warranty (months)",
+      "type": {
+        "name": "number_integer"
+      },
+      "description": "Manufacturer warranty length."
+    },
+    {
+      "ownerType": "PRODUCT",
+      "namespace": "custom",
+      "key": "long_description",
+      "name": "Long description",
+      "type": {
+        "name": "multi_line_text_field"
+      },
+      "description": "Extended manufacturer copy candidate for the description field."
+    }
+  ],
+  "products": [
+    {
+      "id": "gid://shopify/Product/1000",
+      "title": "Bosch Brake Pads 01",
+      "handle": "bosch-brake-pads-01",
+      "description": "The Bosch Brake Pads 01 fits many vehicles. OEM-grade brake pads.",
+      "descriptionHtml": "<p>The Bosch Brake Pads 01 fits a wide range of vehicles.</p><ul><li>OEM-grade brake pads</li><li>Backed by Bosch</li></ul>",
+      "productType": "Brake Pads",
+      "vendor": "Bosch",
+      "tags": [
+        "brakes",
+        "ceramic"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": "pagefly",
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/bosch-brake-pads-01",
+      "seo": {
+        "title": "Bosch Brake Pads 01 | Fixture Auto Parts",
+        "description": "Buy the Bosch Brake Pads 01 \u2014 genuine Bosch quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3000"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3000",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p000_0.jpg",
+                "altText": "Product 0 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3001",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p000_1.jpg",
+                "altText": "Product 0 image 2"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3002",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p000_2.jpg",
+                "altText": "Product 0 image 3"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2000",
+              "sku": "FP-000-0",
+              "barcode": "0700000000000",
+              "price": "19.99",
+              "compareAtPrice": "29.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 50,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4000",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4001",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4002",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1001",
+      "title": "Brembo Brake Rotors 01",
+      "handle": "brembo-brake-rotors-01",
+      "description": "The Brembo Brake Rotors 01 fits many vehicles. OEM-grade brake rotors.",
+      "descriptionHtml": "<p>The Brembo Brake Rotors 01 fits a wide range of vehicles.</p><ul><li>OEM-grade brake rotors</li><li>Backed by Brembo</li></ul>",
+      "productType": "Brake Rotors",
+      "vendor": "Brembo",
+      "tags": [
+        "brakes",
+        "rotor"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": null,
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/brembo-brake-rotors-01",
+      "seo": {
+        "title": "Brembo Brake Rotors 01 | Fixture Auto Parts",
+        "description": "Buy the Brembo Brake Rotors 01 \u2014 genuine Brembo quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3010"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3010",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p001_0.jpg",
+                "altText": "Product 1 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3011",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p001_1.jpg",
+                "altText": "Product 1 image 2"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2010",
+              "sku": "FP-001-0",
+              "barcode": "0700000000010",
+              "price": "27.99",
+              "compareAtPrice": "37.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 40,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2011",
+              "sku": "FP-001-1",
+              "barcode": "0700000000011",
+              "price": "32.99",
+              "compareAtPrice": null,
+              "title": "Variant 2",
+              "position": 2,
+              "inventoryQuantity": 39,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "V2"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4010",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4011",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4012",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1002",
+      "title": "Fram Oil Filters 01",
+      "handle": "fram-oil-filters-01",
+      "description": "The Fram Oil Filters 01 fits many vehicles. OEM-grade oil filters.",
+      "descriptionHtml": "<p>The Fram Oil Filters 01 fits a wide range of vehicles.</p><ul><li>OEM-grade oil filters</li><li>Backed by Fram</li></ul>",
+      "productType": "Oil Filters",
+      "vendor": "Fram",
+      "tags": [
+        "filters",
+        "oil",
+        "maintenance"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": "pagefly",
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/fram-oil-filters-01",
+      "seo": {
+        "title": "Fram Oil Filters 01 | Fixture Auto Parts",
+        "description": "Buy the Fram Oil Filters 01 \u2014 genuine Fram quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3020"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3020",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p002_0.jpg",
+                "altText": "Product 2 image 1"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2020",
+              "sku": "FP-002-0",
+              "barcode": "0700000000020",
+              "price": "35.99",
+              "compareAtPrice": "45.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 30,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4020",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4021",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4022",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1003",
+      "title": "K&N Air Filters 01",
+      "handle": "kandn-air-filters-01",
+      "description": "The K&N Air Filters 01 fits many vehicles. OEM-grade air filters.",
+      "descriptionHtml": "<p>The K&N Air Filters 01 fits a wide range of vehicles.</p><ul><li>OEM-grade air filters</li><li>Backed by K&N</li></ul>",
+      "productType": "Air Filters",
+      "vendor": "K&N",
+      "tags": [
+        "filters",
+        "air",
+        "performance"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": null,
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/kandn-air-filters-01",
+      "seo": {
+        "title": "K&N Air Filters 01 | Fixture Auto Parts",
+        "description": "Buy the K&N Air Filters 01 \u2014 genuine K&N quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3030"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3030",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p003_0.jpg",
+                "altText": "Product 3 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3031",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p003_1.jpg",
+                "altText": "Product 3 image 2"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3032",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p003_2.jpg",
+                "altText": "Product 3 image 3"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2030",
+              "sku": "FP-003-0",
+              "barcode": "0700000000030",
+              "price": "43.99",
+              "compareAtPrice": "53.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 20,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": []
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1004",
+      "title": "NGK Spark Plugs 01",
+      "handle": "ngk-spark-plugs-01",
+      "description": "The NGK Spark Plugs 01 fits many vehicles. OEM-grade spark plugs.",
+      "descriptionHtml": "<p>The NGK Spark Plugs 01 fits a wide range of vehicles.</p><ul><li>OEM-grade spark plugs</li><li>Backed by NGK</li></ul>",
+      "productType": "Spark Plugs",
+      "vendor": "NGK",
+      "tags": [
+        "ignition",
+        "spark-plug"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": "pagefly",
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/ngk-spark-plugs-01",
+      "seo": {
+        "title": "NGK Spark Plugs 01 | Fixture Auto Parts",
+        "description": "Buy the NGK Spark Plugs 01 \u2014 genuine NGK quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3040"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3040",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p004_0.jpg",
+                "altText": "Product 4 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3041",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p004_1.jpg",
+                "altText": "Product 4 image 2"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2040",
+              "sku": "FP-004-0",
+              "barcode": "0700000000040",
+              "price": "51.99",
+              "compareAtPrice": "61.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 50,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4040",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4041",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4042",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1005",
+      "title": "Optima Batteries 01",
+      "handle": "optima-batteries-01",
+      "description": "The Optima Batteries 01 fits many vehicles. OEM-grade batteries.",
+      "descriptionHtml": "<p>The Optima Batteries 01 fits a wide range of vehicles.</p><ul><li>OEM-grade batteries</li><li>Backed by Optima</li></ul>",
+      "productType": "Batteries",
+      "vendor": "Optima",
+      "tags": [
+        "electrical",
+        "battery"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": null,
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/optima-batteries-01",
+      "seo": {
+        "title": "Optima Batteries 01 | Fixture Auto Parts",
+        "description": "Buy the Optima Batteries 01 \u2014 genuine Optima quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3050"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3050",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p005_0.jpg",
+                "altText": "Product 5 image 1"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2050",
+              "sku": "FP-005-0",
+              "barcode": "0700000000050",
+              "price": "59.99",
+              "compareAtPrice": "69.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 40,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2051",
+              "sku": "FP-005-1",
+              "barcode": "0700000000051",
+              "price": "64.99",
+              "compareAtPrice": null,
+              "title": "Variant 2",
+              "position": 2,
+              "inventoryQuantity": 39,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "V2"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4050",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4051",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4052",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1006",
+      "title": "Rain-X Wiper Blades 01",
+      "handle": "rain-x-wiper-blades-01",
+      "description": "The Rain-X Wiper Blades 01 fits many vehicles. OEM-grade wiper blades.",
+      "descriptionHtml": "<p>The Rain-X Wiper Blades 01 fits a wide range of vehicles.</p><ul><li>OEM-grade wiper blades</li><li>Backed by Rain-X</li></ul>",
+      "productType": "Wiper Blades",
+      "vendor": "Rain-X",
+      "tags": [
+        "exterior",
+        "wipers"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": "pagefly",
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/rain-x-wiper-blades-01",
+      "seo": {
+        "title": "Rain-X Wiper Blades 01 | Fixture Auto Parts",
+        "description": "Buy the Rain-X Wiper Blades 01 \u2014 genuine Rain-X quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3060"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3060",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p006_0.jpg",
+                "altText": "Product 6 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3061",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p006_1.jpg",
+                "altText": "Product 6 image 2"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3062",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p006_2.jpg",
+                "altText": "Product 6 image 3"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2060",
+              "sku": "FP-006-0",
+              "barcode": "0700000000060",
+              "price": "67.99",
+              "compareAtPrice": "77.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 30,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4060",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4061",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4062",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1007",
+      "title": "Bilstein Shock Absorbers 01",
+      "handle": "bilstein-shock-absorbers-01",
+      "description": "The Bilstein Shock Absorbers 01 fits many vehicles. OEM-grade shock absorbers.",
+      "descriptionHtml": "<p>The Bilstein Shock Absorbers 01 fits a wide range of vehicles.</p><ul><li>OEM-grade shock absorbers</li><li>Backed by Bilstein</li></ul>",
+      "productType": "Shock Absorbers",
+      "vendor": "Bilstein",
+      "tags": [],
+      "status": "ACTIVE",
+      "templateSuffix": null,
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/bilstein-shock-absorbers-01",
+      "seo": {
+        "title": "Bilstein Shock Absorbers 01 | Fixture Auto Parts",
+        "description": "Buy the Bilstein Shock Absorbers 01 \u2014 genuine Bilstein quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3070"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3070",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p007_0.jpg",
+                "altText": "Product 7 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3071",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p007_1.jpg",
+                "altText": "Product 7 image 2"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2070",
+              "sku": "FP-007-0",
+              "barcode": "0700000000070",
+              "price": "75.99",
+              "compareAtPrice": "85.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 20,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4070",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4071",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4072",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1008",
+      "title": "Denso Alternators 01",
+      "handle": "denso-alternators-01",
+      "description": "The Denso Alternators 01 fits many vehicles. OEM-grade alternators.",
+      "descriptionHtml": "<p>The Denso Alternators 01 fits a wide range of vehicles.</p><ul><li>OEM-grade alternators</li><li>Backed by Denso</li></ul>",
+      "productType": "Alternators",
+      "vendor": "Denso",
+      "tags": [
+        "electrical",
+        "charging"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": "pagefly",
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/denso-alternators-01",
+      "seo": {
+        "title": "Denso Alternators 01 | Fixture Auto Parts",
+        "description": "Buy the Denso Alternators 01 \u2014 genuine Denso quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3080"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3080",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p008_0.jpg",
+                "altText": "Product 8 image 1"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2080",
+              "sku": "FP-008-0",
+              "barcode": "0700000000080",
+              "price": "83.99",
+              "compareAtPrice": "93.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 50,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4080",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4081",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4082",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1009",
+      "title": "Spectra Radiators 01",
+      "handle": "spectra-radiators-01",
+      "description": "The Spectra Radiators 01 fits many vehicles. OEM-grade radiators.",
+      "descriptionHtml": "<p>The Spectra Radiators 01 fits a wide range of vehicles.</p><ul><li>OEM-grade radiators</li><li>Backed by Spectra</li></ul>",
+      "productType": "Radiators",
+      "vendor": "Spectra",
+      "tags": [
+        "cooling",
+        "radiator"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": null,
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/spectra-radiators-01",
+      "seo": {
+        "title": "Spectra Radiators 01 | Fixture Auto Parts",
+        "description": "Buy the Spectra Radiators 01 \u2014 genuine Spectra quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3090"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3090",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p009_0.jpg",
+                "altText": "Product 9 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3091",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p009_1.jpg",
+                "altText": "Product 9 image 2"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3092",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p009_2.jpg",
+                "altText": "Product 9 image 3"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2090",
+              "sku": "FP-009-0",
+              "barcode": "0700000000090",
+              "price": "91.99",
+              "compareAtPrice": "101.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 40,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2091",
+              "sku": "FP-009-1",
+              "barcode": "0700000000091",
+              "price": "96.99",
+              "compareAtPrice": null,
+              "title": "Variant 2",
+              "position": 2,
+              "inventoryQuantity": 39,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "V2"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4090",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4091",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4092",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1010",
+      "title": "Bosch Brake Pads 02",
+      "handle": "bosch-brake-pads-02",
+      "description": "The Bosch Brake Pads 02 fits many vehicles. OEM-grade brake pads.",
+      "descriptionHtml": "<p>The Bosch Brake Pads 02 fits a wide range of vehicles.</p><ul><li>OEM-grade brake pads</li><li>Backed by Bosch</li></ul>",
+      "productType": "Brake Pads",
+      "vendor": "Bosch",
+      "tags": [
+        "brakes",
+        "ceramic"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": "pagefly",
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/bosch-brake-pads-02",
+      "seo": {
+        "title": "Bosch Brake Pads 02 | Fixture Auto Parts",
+        "description": "Buy the Bosch Brake Pads 02 \u2014 genuine Bosch quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3100"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3100",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p010_0.jpg",
+                "altText": "Product 10 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3101",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p010_1.jpg",
+                "altText": "Product 10 image 2"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2100",
+              "sku": "FP-010-0",
+              "barcode": "0700000000100",
+              "price": "19.99",
+              "compareAtPrice": "29.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 30,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4100",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4101",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4102",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1011",
+      "title": "Brembo Brake Rotors 02",
+      "handle": "brembo-brake-rotors-02",
+      "description": "The Brembo Brake Rotors 02 fits many vehicles. OEM-grade brake rotors.",
+      "descriptionHtml": "<p>The Brembo Brake Rotors 02 fits a wide range of vehicles.</p><ul><li>OEM-grade brake rotors</li><li>Backed by Brembo</li></ul>",
+      "productType": "Brake Rotors",
+      "vendor": "Brembo",
+      "tags": [
+        "brakes",
+        "rotor"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": null,
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/brembo-brake-rotors-02",
+      "seo": {
+        "title": "Brembo Brake Rotors 02 | Fixture Auto Parts",
+        "description": "Buy the Brembo Brake Rotors 02 \u2014 genuine Brembo quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3110"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3110",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p011_0.jpg",
+                "altText": "Product 11 image 1"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2110",
+              "sku": "FP-011-0",
+              "barcode": "0700000000110",
+              "price": "27.99",
+              "compareAtPrice": "37.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 20,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4110",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4111",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4112",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1012",
+      "title": "Fram Oil Filters 02",
+      "handle": "fram-oil-filters-02",
+      "description": "The Fram Oil Filters 02 fits many vehicles. OEM-grade oil filters.",
+      "descriptionHtml": "<p>The Fram Oil Filters 02 fits a wide range of vehicles.</p><ul><li>OEM-grade oil filters</li><li>Backed by Fram</li></ul>",
+      "productType": "Oil Filters",
+      "vendor": "Fram",
+      "tags": [
+        "filters",
+        "oil",
+        "maintenance"
+      ],
+      "status": "DRAFT",
+      "templateSuffix": "pagefly",
+      "onlineStoreUrl": null,
+      "seo": {
+        "title": "Fram Oil Filters 02 | Fixture Auto Parts",
+        "description": "Buy the Fram Oil Filters 02 \u2014 genuine Fram quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3120"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3120",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p012_0.jpg",
+                "altText": "Product 12 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3121",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p012_1.jpg",
+                "altText": "Product 12 image 2"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3122",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p012_2.jpg",
+                "altText": "Product 12 image 3"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2120",
+              "sku": "FP-012-0",
+              "barcode": "0700000000120",
+              "price": "35.99",
+              "compareAtPrice": "45.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 50,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": []
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1013",
+      "title": "K&N Air Filters 02",
+      "handle": "kandn-air-filters-02",
+      "description": "The K&N Air Filters 02 fits many vehicles. OEM-grade air filters.",
+      "descriptionHtml": "<p>The K&N Air Filters 02 fits a wide range of vehicles.</p><ul><li>OEM-grade air filters</li><li>Backed by K&N</li></ul>",
+      "productType": "Air Filters",
+      "vendor": "K&N",
+      "tags": [
+        "filters",
+        "air",
+        "performance"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": null,
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/kandn-air-filters-02",
+      "seo": {
+        "title": "K&N Air Filters 02 | Fixture Auto Parts",
+        "description": "Buy the K&N Air Filters 02 \u2014 genuine K&N quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3130"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3130",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p013_0.jpg",
+                "altText": "Product 13 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3131",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p013_1.jpg",
+                "altText": "Product 13 image 2"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2130",
+              "sku": "FP-013-0",
+              "barcode": "0700000000130",
+              "price": "43.99",
+              "compareAtPrice": "53.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 40,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4130",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4131",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4132",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1014",
+      "title": "NGK Spark Plugs 02",
+      "handle": "ngk-spark-plugs-02",
+      "description": "The NGK Spark Plugs 02 fits many vehicles. OEM-grade spark plugs.",
+      "descriptionHtml": "<p>The NGK Spark Plugs 02 fits a wide range of vehicles.</p><ul><li>OEM-grade spark plugs</li><li>Backed by NGK</li></ul>",
+      "productType": "Spark Plugs",
+      "vendor": "NGK",
+      "tags": [
+        "ignition",
+        "spark-plug"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": "pagefly",
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/ngk-spark-plugs-02",
+      "seo": {
+        "title": "NGK Spark Plugs 02 | Fixture Auto Parts",
+        "description": "Buy the NGK Spark Plugs 02 \u2014 genuine NGK quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3140"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3140",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p014_0.jpg",
+                "altText": "Product 14 image 1"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2140",
+              "sku": "FP-014-0",
+              "barcode": "0700000000140",
+              "price": "51.99",
+              "compareAtPrice": "61.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 30,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2141",
+              "sku": "FP-014-1",
+              "barcode": "0700000000141",
+              "price": "56.99",
+              "compareAtPrice": null,
+              "title": "Variant 2",
+              "position": 2,
+              "inventoryQuantity": 29,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "V2"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4140",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4141",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4142",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1015",
+      "title": "Optima Batteries 02",
+      "handle": "optima-batteries-02",
+      "description": "The Optima Batteries 02 fits many vehicles. OEM-grade batteries.",
+      "descriptionHtml": "<p>The Optima Batteries 02 fits a wide range of vehicles.</p><ul><li>OEM-grade batteries</li><li>Backed by Optima</li></ul>",
+      "productType": "Batteries",
+      "vendor": "Optima",
+      "tags": [
+        "electrical",
+        "battery"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": null,
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/optima-batteries-02",
+      "seo": {
+        "title": "Optima Batteries 02 | Fixture Auto Parts",
+        "description": "Buy the Optima Batteries 02 \u2014 genuine Optima quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3150"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3150",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p015_0.jpg",
+                "altText": "Product 15 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3151",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p015_1.jpg",
+                "altText": "Product 15 image 2"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3152",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p015_2.jpg",
+                "altText": "Product 15 image 3"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2150",
+              "sku": "FP-015-0",
+              "barcode": "0700000000150",
+              "price": "59.99",
+              "compareAtPrice": "69.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 20,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4150",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4151",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4152",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1016",
+      "title": "Rain-X Wiper Blades 02",
+      "handle": "rain-x-wiper-blades-02",
+      "description": "The Rain-X Wiper Blades 02 fits many vehicles. OEM-grade wiper blades.",
+      "descriptionHtml": "<p>The Rain-X Wiper Blades 02 fits a wide range of vehicles.</p><ul><li>OEM-grade wiper blades</li><li>Backed by Rain-X</li></ul>",
+      "productType": "Wiper Blades",
+      "vendor": "Rain-X",
+      "tags": [
+        "exterior",
+        "wipers"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": "pagefly",
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/rain-x-wiper-blades-02",
+      "seo": {
+        "title": "Rain-X Wiper Blades 02 | Fixture Auto Parts",
+        "description": "Buy the Rain-X Wiper Blades 02 \u2014 genuine Rain-X quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3160"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3160",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p016_0.jpg",
+                "altText": "Product 16 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3161",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p016_1.jpg",
+                "altText": "Product 16 image 2"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2160",
+              "sku": "FP-016-0",
+              "barcode": "0700000000160",
+              "price": "67.99",
+              "compareAtPrice": "77.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 50,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4160",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4161",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4162",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1017",
+      "title": "Bilstein Shock Absorbers 02",
+      "handle": "bilstein-shock-absorbers-02",
+      "description": "The Bilstein Shock Absorbers 02 fits many vehicles. OEM-grade shock absorbers.",
+      "descriptionHtml": "<p>The Bilstein Shock Absorbers 02 fits a wide range of vehicles.</p><ul><li>OEM-grade shock absorbers</li><li>Backed by Bilstein</li></ul>",
+      "productType": "Shock Absorbers",
+      "vendor": "Bilstein",
+      "tags": [
+        "suspension",
+        "ride"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": null,
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/bilstein-shock-absorbers-02",
+      "seo": {
+        "title": "Bilstein Shock Absorbers 02 | Fixture Auto Parts",
+        "description": "Buy the Bilstein Shock Absorbers 02 \u2014 genuine Bilstein quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3170"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3170",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p017_0.jpg",
+                "altText": "Product 17 image 1"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2170",
+              "sku": "FP-017-0",
+              "barcode": "0700000000170",
+              "price": "75.99",
+              "compareAtPrice": "85.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 40,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4170",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4171",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4172",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1018",
+      "title": "Denso Alternators 02",
+      "handle": "denso-alternators-02",
+      "description": "The Denso Alternators 02 fits many vehicles. OEM-grade alternators.",
+      "descriptionHtml": "<p>The Denso Alternators 02 fits a wide range of vehicles.</p><ul><li>OEM-grade alternators</li><li>Backed by Denso</li></ul>",
+      "productType": "Alternators",
+      "vendor": "Denso",
+      "tags": [
+        "electrical",
+        "charging"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": "pagefly",
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/denso-alternators-02",
+      "seo": {
+        "title": "Denso Alternators 02 | Fixture Auto Parts",
+        "description": "Buy the Denso Alternators 02 \u2014 genuine Denso quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3180"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3180",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p018_0.jpg",
+                "altText": "Product 18 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3181",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p018_1.jpg",
+                "altText": "Product 18 image 2"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3182",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p018_2.jpg",
+                "altText": "Product 18 image 3"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2180",
+              "sku": "FP-018-0",
+              "barcode": "0700000000180",
+              "price": "83.99",
+              "compareAtPrice": "93.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 30,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4180",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4181",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4182",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1019",
+      "title": "Spectra Radiators 02",
+      "handle": "spectra-radiators-02",
+      "description": "The Spectra Radiators 02 fits many vehicles. OEM-grade radiators.",
+      "descriptionHtml": "<p>The Spectra Radiators 02 fits a wide range of vehicles.</p><ul><li>OEM-grade radiators</li><li>Backed by Spectra</li></ul>",
+      "productType": "Radiators",
+      "vendor": "Spectra",
+      "tags": [],
+      "status": "ACTIVE",
+      "templateSuffix": null,
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/spectra-radiators-02",
+      "seo": {
+        "title": "Spectra Radiators 02 | Fixture Auto Parts",
+        "description": "Buy the Spectra Radiators 02 \u2014 genuine Spectra quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3190"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3190",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p019_0.jpg",
+                "altText": "Product 19 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3191",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p019_1.jpg",
+                "altText": "Product 19 image 2"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2190",
+              "sku": "FP-019-0",
+              "barcode": "0700000000190",
+              "price": "91.99",
+              "compareAtPrice": "101.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 20,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": []
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1020",
+      "title": "Bosch Brake Pads 03",
+      "handle": "bosch-brake-pads-03",
+      "description": "The Bosch Brake Pads 03 fits many vehicles. OEM-grade brake pads.",
+      "descriptionHtml": "<p>The Bosch Brake Pads 03 fits a wide range of vehicles.</p><ul><li>OEM-grade brake pads</li><li>Backed by Bosch</li></ul>",
+      "productType": "Brake Pads",
+      "vendor": "Bosch",
+      "tags": [
+        "brakes",
+        "ceramic"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": "pagefly",
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/bosch-brake-pads-03",
+      "seo": {
+        "title": "Bosch Brake Pads 03 | Fixture Auto Parts",
+        "description": "Buy the Bosch Brake Pads 03 \u2014 genuine Bosch quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3200"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3200",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p020_0.jpg",
+                "altText": "Product 20 image 1"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2200",
+              "sku": "FP-020-0",
+              "barcode": "0700000000200",
+              "price": "19.99",
+              "compareAtPrice": "29.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 50,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4200",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4201",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4202",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1021",
+      "title": "Brembo Brake Rotors 03",
+      "handle": "brembo-brake-rotors-03",
+      "description": "The Brembo Brake Rotors 03 fits many vehicles. OEM-grade brake rotors.",
+      "descriptionHtml": "<p>The Brembo Brake Rotors 03 fits a wide range of vehicles.</p><ul><li>OEM-grade brake rotors</li><li>Backed by Brembo</li></ul>",
+      "productType": "Brake Rotors",
+      "vendor": "Brembo",
+      "tags": [
+        "brakes",
+        "rotor"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": null,
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/brembo-brake-rotors-03",
+      "seo": {
+        "title": "Brembo Brake Rotors 03 | Fixture Auto Parts",
+        "description": "Buy the Brembo Brake Rotors 03 \u2014 genuine Brembo quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3210"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3210",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p021_0.jpg",
+                "altText": "Product 21 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3211",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p021_1.jpg",
+                "altText": "Product 21 image 2"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3212",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p021_2.jpg",
+                "altText": "Product 21 image 3"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2210",
+              "sku": "FP-021-0",
+              "barcode": "0700000000210",
+              "price": "27.99",
+              "compareAtPrice": "37.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 40,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4210",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4211",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4212",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1022",
+      "title": "Fram Oil Filters 03",
+      "handle": "fram-oil-filters-03",
+      "description": "The Fram Oil Filters 03 fits many vehicles. OEM-grade oil filters.",
+      "descriptionHtml": "<p>The Fram Oil Filters 03 fits a wide range of vehicles.</p><ul><li>OEM-grade oil filters</li><li>Backed by Fram</li></ul>",
+      "productType": "Oil Filters",
+      "vendor": "Fram",
+      "tags": [
+        "filters",
+        "oil",
+        "maintenance"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": "pagefly",
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/fram-oil-filters-03",
+      "seo": {
+        "title": "Fram Oil Filters 03 | Fixture Auto Parts",
+        "description": "Buy the Fram Oil Filters 03 \u2014 genuine Fram quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3220"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3220",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p022_0.jpg",
+                "altText": "Product 22 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3221",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p022_1.jpg",
+                "altText": "Product 22 image 2"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2220",
+              "sku": "FP-022-0",
+              "barcode": "0700000000220",
+              "price": "35.99",
+              "compareAtPrice": "45.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 30,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2221",
+              "sku": "FP-022-1",
+              "barcode": "0700000000221",
+              "price": "40.99",
+              "compareAtPrice": null,
+              "title": "Variant 2",
+              "position": 2,
+              "inventoryQuantity": 29,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "V2"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4220",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4221",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4222",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1023",
+      "title": "K&N Air Filters 03",
+      "handle": "kandn-air-filters-03",
+      "description": "The K&N Air Filters 03 fits many vehicles. OEM-grade air filters.",
+      "descriptionHtml": "<p>The K&N Air Filters 03 fits a wide range of vehicles.</p><ul><li>OEM-grade air filters</li><li>Backed by K&N</li></ul>",
+      "productType": "Air Filters",
+      "vendor": "K&N",
+      "tags": [
+        "filters",
+        "air",
+        "performance"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": null,
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/kandn-air-filters-03",
+      "seo": {
+        "title": "K&N Air Filters 03 | Fixture Auto Parts",
+        "description": "Buy the K&N Air Filters 03 \u2014 genuine K&N quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3230"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3230",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p023_0.jpg",
+                "altText": "Product 23 image 1"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2230",
+              "sku": "FP-023-0",
+              "barcode": "0700000000230",
+              "price": "43.99",
+              "compareAtPrice": "53.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 20,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4230",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4231",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4232",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1024",
+      "title": "NGK Spark Plugs 03",
+      "handle": "ngk-spark-plugs-03",
+      "description": "The NGK Spark Plugs 03 fits many vehicles. OEM-grade spark plugs.",
+      "descriptionHtml": "<p>The NGK Spark Plugs 03 fits a wide range of vehicles.</p><ul><li>OEM-grade spark plugs</li><li>Backed by NGK</li></ul>",
+      "productType": "Spark Plugs",
+      "vendor": "NGK",
+      "tags": [
+        "ignition",
+        "spark-plug"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": "pagefly",
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/ngk-spark-plugs-03",
+      "seo": {
+        "title": "NGK Spark Plugs 03 | Fixture Auto Parts",
+        "description": "Buy the NGK Spark Plugs 03 \u2014 genuine NGK quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3240"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3240",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p024_0.jpg",
+                "altText": "Product 24 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3241",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p024_1.jpg",
+                "altText": "Product 24 image 2"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3242",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p024_2.jpg",
+                "altText": "Product 24 image 3"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2240",
+              "sku": "FP-024-0",
+              "barcode": "0700000000240",
+              "price": "51.99",
+              "compareAtPrice": "61.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 50,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4240",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4241",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4242",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1025",
+      "title": "Optima Batteries 03",
+      "handle": "optima-batteries-03",
+      "description": "The Optima Batteries 03 fits many vehicles. OEM-grade batteries.",
+      "descriptionHtml": "<p>The Optima Batteries 03 fits a wide range of vehicles.</p><ul><li>OEM-grade batteries</li><li>Backed by Optima</li></ul>",
+      "productType": "Batteries",
+      "vendor": "Optima",
+      "tags": [
+        "electrical",
+        "battery"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": null,
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/optima-batteries-03",
+      "seo": {
+        "title": "Optima Batteries 03 | Fixture Auto Parts",
+        "description": "Buy the Optima Batteries 03 \u2014 genuine Optima quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3250"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3250",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p025_0.jpg",
+                "altText": "Product 25 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3251",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p025_1.jpg",
+                "altText": "Product 25 image 2"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2250",
+              "sku": "FP-025-0",
+              "barcode": "0700000000250",
+              "price": "59.99",
+              "compareAtPrice": "69.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 40,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4250",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4251",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4252",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1026",
+      "title": "Rain-X Wiper Blades 03",
+      "handle": "rain-x-wiper-blades-03",
+      "description": "The Rain-X Wiper Blades 03 fits many vehicles. OEM-grade wiper blades.",
+      "descriptionHtml": "<p>The Rain-X Wiper Blades 03 fits a wide range of vehicles.</p><ul><li>OEM-grade wiper blades</li><li>Backed by Rain-X</li></ul>",
+      "productType": "Wiper Blades",
+      "vendor": "Rain-X",
+      "tags": [
+        "exterior",
+        "wipers"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": "pagefly",
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/rain-x-wiper-blades-03",
+      "seo": {
+        "title": "Rain-X Wiper Blades 03 | Fixture Auto Parts",
+        "description": "Buy the Rain-X Wiper Blades 03 \u2014 genuine Rain-X quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3260"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3260",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p026_0.jpg",
+                "altText": "Product 26 image 1"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2260",
+              "sku": "FP-026-0",
+              "barcode": "0700000000260",
+              "price": "67.99",
+              "compareAtPrice": "77.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 30,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4260",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4261",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4262",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1027",
+      "title": "Bilstein Shock Absorbers 03",
+      "handle": "bilstein-shock-absorbers-03",
+      "description": "The Bilstein Shock Absorbers 03 fits many vehicles. OEM-grade shock absorbers.",
+      "descriptionHtml": "<p>The Bilstein Shock Absorbers 03 fits a wide range of vehicles.</p><ul><li>OEM-grade shock absorbers</li><li>Backed by Bilstein</li></ul>",
+      "productType": "Shock Absorbers",
+      "vendor": "Bilstein",
+      "tags": [
+        "suspension",
+        "ride"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": null,
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/bilstein-shock-absorbers-03",
+      "seo": {
+        "title": "Bilstein Shock Absorbers 03 | Fixture Auto Parts",
+        "description": "Buy the Bilstein Shock Absorbers 03 \u2014 genuine Bilstein quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3270"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3270",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p027_0.jpg",
+                "altText": "Product 27 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3271",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p027_1.jpg",
+                "altText": "Product 27 image 2"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3272",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p027_2.jpg",
+                "altText": "Product 27 image 3"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2270",
+              "sku": "FP-027-0",
+              "barcode": "0700000000270",
+              "price": "75.99",
+              "compareAtPrice": "85.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 20,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2271",
+              "sku": "FP-027-1",
+              "barcode": "0700000000271",
+              "price": "80.99",
+              "compareAtPrice": null,
+              "title": "Variant 2",
+              "position": 2,
+              "inventoryQuantity": 19,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "V2"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4270",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4271",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4272",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1028",
+      "title": "Denso Alternators 03",
+      "handle": "denso-alternators-03",
+      "description": "The Denso Alternators 03 fits many vehicles. OEM-grade alternators.",
+      "descriptionHtml": "<p>The Denso Alternators 03 fits a wide range of vehicles.</p><ul><li>OEM-grade alternators</li><li>Backed by Denso</li></ul>",
+      "productType": "Alternators",
+      "vendor": "Denso",
+      "tags": [
+        "electrical",
+        "charging"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": "pagefly",
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/denso-alternators-03",
+      "seo": {
+        "title": "Denso Alternators 03 | Fixture Auto Parts",
+        "description": "Buy the Denso Alternators 03 \u2014 genuine Denso quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3280"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3280",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p028_0.jpg",
+                "altText": "Product 28 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3281",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p028_1.jpg",
+                "altText": "Product 28 image 2"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2280",
+              "sku": "FP-028-0",
+              "barcode": "0700000000280",
+              "price": "83.99",
+              "compareAtPrice": "93.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 50,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4280",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4281",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4282",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1029",
+      "title": "Spectra Radiators 03",
+      "handle": "spectra-radiators-03",
+      "description": "The Spectra Radiators 03 fits many vehicles. OEM-grade radiators.",
+      "descriptionHtml": "<p>The Spectra Radiators 03 fits a wide range of vehicles.</p><ul><li>OEM-grade radiators</li><li>Backed by Spectra</li></ul>",
+      "productType": "Radiators",
+      "vendor": "Spectra",
+      "tags": [
+        "cooling",
+        "radiator"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": null,
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/spectra-radiators-03",
+      "seo": {
+        "title": "Spectra Radiators 03 | Fixture Auto Parts",
+        "description": "Buy the Spectra Radiators 03 \u2014 genuine Spectra quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3290"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3290",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p029_0.jpg",
+                "altText": "Product 29 image 1"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2290",
+              "sku": "FP-029-0",
+              "barcode": "0700000000290",
+              "price": "91.99",
+              "compareAtPrice": "101.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 40,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4290",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4291",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4292",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1030",
+      "title": "Bosch Brake Pads 04",
+      "handle": "bosch-brake-pads-04",
+      "description": "The Bosch Brake Pads 04 fits many vehicles. OEM-grade brake pads.",
+      "descriptionHtml": "<p>The Bosch Brake Pads 04 fits a wide range of vehicles.</p><ul><li>OEM-grade brake pads</li><li>Backed by Bosch</li></ul>",
+      "productType": "Brake Pads",
+      "vendor": "Bosch",
+      "tags": [
+        "brakes",
+        "ceramic"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": "pagefly",
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/bosch-brake-pads-04",
+      "seo": {
+        "title": "Bosch Brake Pads 04 | Fixture Auto Parts",
+        "description": "Buy the Bosch Brake Pads 04 \u2014 genuine Bosch quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3300"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3300",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p030_0.jpg",
+                "altText": "Product 30 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3301",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p030_1.jpg",
+                "altText": "Product 30 image 2"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3302",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p030_2.jpg",
+                "altText": "Product 30 image 3"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2300",
+              "sku": "FP-030-0",
+              "barcode": "0700000000300",
+              "price": "19.99",
+              "compareAtPrice": "29.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 30,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4300",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4301",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4302",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1031",
+      "title": "Brembo Brake Rotors 04",
+      "handle": "brembo-brake-rotors-04",
+      "description": "The Brembo Brake Rotors 04 fits many vehicles. OEM-grade brake rotors.",
+      "descriptionHtml": "<p>The Brembo Brake Rotors 04 fits a wide range of vehicles.</p><ul><li>OEM-grade brake rotors</li><li>Backed by Brembo</li></ul>",
+      "productType": "Brake Rotors",
+      "vendor": "Brembo",
+      "tags": [
+        "brakes",
+        "rotor"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": null,
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/brembo-brake-rotors-04",
+      "seo": {
+        "title": "Brembo Brake Rotors 04 | Fixture Auto Parts",
+        "description": "Buy the Brembo Brake Rotors 04 \u2014 genuine Brembo quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3310"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3310",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p031_0.jpg",
+                "altText": "Product 31 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3311",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p031_1.jpg",
+                "altText": "Product 31 image 2"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2310",
+              "sku": "FP-031-0",
+              "barcode": "0700000000310",
+              "price": "27.99",
+              "compareAtPrice": "37.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 20,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4310",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4311",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4312",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1032",
+      "title": "Fram Oil Filters 04",
+      "handle": "fram-oil-filters-04",
+      "description": "The Fram Oil Filters 04 fits many vehicles. OEM-grade oil filters.",
+      "descriptionHtml": "<p>The Fram Oil Filters 04 fits a wide range of vehicles.</p><ul><li>OEM-grade oil filters</li><li>Backed by Fram</li></ul>",
+      "productType": "Oil Filters",
+      "vendor": "Fram",
+      "tags": [
+        "filters",
+        "oil",
+        "maintenance"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": "pagefly",
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/fram-oil-filters-04",
+      "seo": {
+        "title": "Fram Oil Filters 04 | Fixture Auto Parts",
+        "description": "Buy the Fram Oil Filters 04 \u2014 genuine Fram quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3320"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3320",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p032_0.jpg",
+                "altText": "Product 32 image 1"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2320",
+              "sku": "FP-032-0",
+              "barcode": "0700000000320",
+              "price": "35.99",
+              "compareAtPrice": "45.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 50,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4320",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4321",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4322",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gid://shopify/Product/1033",
+      "title": "K&N Air Filters 04",
+      "handle": "kandn-air-filters-04",
+      "description": "The K&N Air Filters 04 fits many vehicles. OEM-grade air filters.",
+      "descriptionHtml": "<p>The K&N Air Filters 04 fits a wide range of vehicles.</p><ul><li>OEM-grade air filters</li><li>Backed by K&N</li></ul>",
+      "productType": "Air Filters",
+      "vendor": "K&N",
+      "tags": [
+        "filters",
+        "air",
+        "performance"
+      ],
+      "status": "ACTIVE",
+      "templateSuffix": null,
+      "onlineStoreUrl": "https://fixture-parts.example.com/products/kandn-air-filters-04",
+      "seo": {
+        "title": "K&N Air Filters 04 | Fixture Auto Parts",
+        "description": "Buy the K&N Air Filters 04 \u2014 genuine K&N quality."
+      },
+      "featuredMedia": {
+        "id": "gid://shopify/MediaImage/3330"
+      },
+      "media": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3330",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p033_0.jpg",
+                "altText": "Product 33 image 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3331",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p033_1.jpg",
+                "altText": "Product 33 image 2"
+              }
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/MediaImage/3332",
+              "mediaContentType": "IMAGE",
+              "image": {
+                "url": "https://fixture-parts.example.com/cdn/shop/products/p033_2.jpg",
+                "altText": "Product 33 image 3"
+              }
+            }
+          }
+        ]
+      },
+      "variants": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/ProductVariant/2330",
+              "sku": "FP-033-0",
+              "barcode": "0700000000330",
+              "price": "43.99",
+              "compareAtPrice": "53.99",
+              "title": "Default Title",
+              "position": 1,
+              "inventoryQuantity": 40,
+              "selectedOptions": [
+                {
+                  "name": "Title",
+                  "value": "Default Title"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "metafields": {
+        "edges": [
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4330",
+              "namespace": "specs",
+              "key": "material",
+              "value": "Ceramic composite",
+              "type": "single_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4331",
+              "namespace": "specs",
+              "key": "warranty_months",
+              "value": "24",
+              "type": "number_integer",
+              "ownerType": "PRODUCT"
+            }
+          },
+          {
+            "node": {
+              "id": "gid://shopify/Metafield/4332",
+              "namespace": "custom",
+              "key": "long_description",
+              "value": "<p>Extended copy.</p>",
+              "type": "multi_line_text_field",
+              "ownerType": "PRODUCT"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "themeStylesheets": [
+    "/* fixture theme base.css */\n.product { font-family: system-ui, sans-serif; }\n.product__title { font-size: 1.5rem; font-weight: 600; }\n.product__description { line-height: 1.6; color: #222; }\n",
+    "/* fixture theme components.css */\n.pdp-gallery img { max-width: 100%; }\n.pdp-bullets li { margin: 0.25rem 0; }\n"
+  ],
+  "reports": {
+    "30d": {
+      "FP-001-0": {
+        "revenue": {
+          "amount": "55.98",
+          "currencyCode": "USD"
+        },
+        "units": 2,
+        "sessions": 42,
+        "conversionRate": 0.0476
+      },
+      "FP-001-1": {
+        "revenue": {
+          "amount": "98.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "sessions": 53,
+        "conversionRate": 0.0566
+      },
+      "FP-002-0": {
+        "revenue": {
+          "amount": "143.96",
+          "currencyCode": "USD"
+        },
+        "units": 4,
+        "sessions": 64,
+        "conversionRate": 0.0625
+      },
+      "FP-003-0": {
+        "revenue": {
+          "amount": "219.95",
+          "currencyCode": "USD"
+        },
+        "units": 5,
+        "sessions": 75,
+        "conversionRate": 0.0667
+      },
+      "FP-004-0": {
+        "revenue": {
+          "amount": "311.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "sessions": 86,
+        "conversionRate": 0.0698
+      },
+      "FP-005-0": {
+        "revenue": {
+          "amount": "419.93",
+          "currencyCode": "USD"
+        },
+        "units": 7,
+        "sessions": 97,
+        "conversionRate": 0.0722
+      },
+      "FP-005-1": {
+        "revenue": {
+          "amount": "64.99",
+          "currencyCode": "USD"
+        },
+        "units": 1,
+        "sessions": 31,
+        "conversionRate": 0.0323
+      },
+      "FP-006-0": {
+        "revenue": {
+          "amount": "135.98",
+          "currencyCode": "USD"
+        },
+        "units": 2,
+        "sessions": 42,
+        "conversionRate": 0.0476
+      },
+      "FP-008-0": {
+        "revenue": {
+          "amount": "335.96",
+          "currencyCode": "USD"
+        },
+        "units": 4,
+        "sessions": 64,
+        "conversionRate": 0.0625
+      },
+      "FP-009-0": {
+        "revenue": {
+          "amount": "459.95",
+          "currencyCode": "USD"
+        },
+        "units": 5,
+        "sessions": 75,
+        "conversionRate": 0.0667
+      },
+      "FP-009-1": {
+        "revenue": {
+          "amount": "581.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "sessions": 86,
+        "conversionRate": 0.0698
+      },
+      "FP-010-0": {
+        "revenue": {
+          "amount": "139.93",
+          "currencyCode": "USD"
+        },
+        "units": 7,
+        "sessions": 97,
+        "conversionRate": 0.0722
+      },
+      "FP-011-0": {
+        "revenue": {
+          "amount": "27.99",
+          "currencyCode": "USD"
+        },
+        "units": 1,
+        "sessions": 31,
+        "conversionRate": 0.0323
+      },
+      "FP-012-0": {
+        "revenue": {
+          "amount": "71.98",
+          "currencyCode": "USD"
+        },
+        "units": 2,
+        "sessions": 42,
+        "conversionRate": 0.0476
+      },
+      "FP-013-0": {
+        "revenue": {
+          "amount": "131.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "sessions": 53,
+        "conversionRate": 0.0566
+      },
+      "FP-014-0": {
+        "revenue": {
+          "amount": "207.96",
+          "currencyCode": "USD"
+        },
+        "units": 4,
+        "sessions": 64,
+        "conversionRate": 0.0625
+      },
+      "FP-015-0": {
+        "revenue": {
+          "amount": "359.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "sessions": 86,
+        "conversionRate": 0.0698
+      },
+      "FP-016-0": {
+        "revenue": {
+          "amount": "475.93",
+          "currencyCode": "USD"
+        },
+        "units": 7,
+        "sessions": 97,
+        "conversionRate": 0.0722
+      },
+      "FP-017-0": {
+        "revenue": {
+          "amount": "75.99",
+          "currencyCode": "USD"
+        },
+        "units": 1,
+        "sessions": 31,
+        "conversionRate": 0.0323
+      },
+      "FP-018-0": {
+        "revenue": {
+          "amount": "167.98",
+          "currencyCode": "USD"
+        },
+        "units": 2,
+        "sessions": 42,
+        "conversionRate": 0.0476
+      },
+      "FP-019-0": {
+        "revenue": {
+          "amount": "275.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "sessions": 53,
+        "conversionRate": 0.0566
+      },
+      "FP-020-0": {
+        "revenue": {
+          "amount": "79.96",
+          "currencyCode": "USD"
+        },
+        "units": 4,
+        "sessions": 64,
+        "conversionRate": 0.0625
+      },
+      "FP-021-0": {
+        "revenue": {
+          "amount": "139.95",
+          "currencyCode": "USD"
+        },
+        "units": 5,
+        "sessions": 75,
+        "conversionRate": 0.0667
+      },
+      "FP-022-0": {
+        "revenue": {
+          "amount": "215.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "sessions": 86,
+        "conversionRate": 0.0698
+      },
+      "FP-023-0": {
+        "revenue": {
+          "amount": "43.99",
+          "currencyCode": "USD"
+        },
+        "units": 1,
+        "sessions": 31,
+        "conversionRate": 0.0323
+      },
+      "FP-024-0": {
+        "revenue": {
+          "amount": "103.98",
+          "currencyCode": "USD"
+        },
+        "units": 2,
+        "sessions": 42,
+        "conversionRate": 0.0476
+      },
+      "FP-025-0": {
+        "revenue": {
+          "amount": "179.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "sessions": 53,
+        "conversionRate": 0.0566
+      },
+      "FP-026-0": {
+        "revenue": {
+          "amount": "271.96",
+          "currencyCode": "USD"
+        },
+        "units": 4,
+        "sessions": 64,
+        "conversionRate": 0.0625
+      },
+      "FP-027-0": {
+        "revenue": {
+          "amount": "379.95",
+          "currencyCode": "USD"
+        },
+        "units": 5,
+        "sessions": 75,
+        "conversionRate": 0.0667
+      },
+      "FP-027-1": {
+        "revenue": {
+          "amount": "485.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "sessions": 86,
+        "conversionRate": 0.0698
+      },
+      "FP-028-0": {
+        "revenue": {
+          "amount": "587.93",
+          "currencyCode": "USD"
+        },
+        "units": 7,
+        "sessions": 97,
+        "conversionRate": 0.0722
+      },
+      "FP-029-0": {
+        "revenue": {
+          "amount": "91.99",
+          "currencyCode": "USD"
+        },
+        "units": 1,
+        "sessions": 31,
+        "conversionRate": 0.0323
+      },
+      "FP-031-0": {
+        "revenue": {
+          "amount": "83.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "sessions": 53,
+        "conversionRate": 0.0566
+      },
+      "FP-032-0": {
+        "revenue": {
+          "amount": "143.96",
+          "currencyCode": "USD"
+        },
+        "units": 4,
+        "sessions": 64,
+        "conversionRate": 0.0625
+      },
+      "FP-033-0": {
+        "revenue": {
+          "amount": "219.95",
+          "currencyCode": "USD"
+        },
+        "units": 5,
+        "sessions": 75,
+        "conversionRate": 0.0667
+      }
+    },
+    "90d": {
+      "FP-001-0": {
+        "revenue": {
+          "amount": "167.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "sessions": 86,
+        "conversionRate": 0.0698
+      },
+      "FP-001-1": {
+        "revenue": {
+          "amount": "296.91",
+          "currencyCode": "USD"
+        },
+        "units": 9,
+        "sessions": 119,
+        "conversionRate": 0.0756
+      },
+      "FP-002-0": {
+        "revenue": {
+          "amount": "431.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "sessions": 152,
+        "conversionRate": 0.0789
+      },
+      "FP-003-0": {
+        "revenue": {
+          "amount": "703.84",
+          "currencyCode": "USD"
+        },
+        "units": 16,
+        "sessions": 196,
+        "conversionRate": 0.0816
+      },
+      "FP-004-0": {
+        "revenue": {
+          "amount": "987.81",
+          "currencyCode": "USD"
+        },
+        "units": 19,
+        "sessions": 229,
+        "conversionRate": 0.083
+      },
+      "FP-005-0": {
+        "revenue": {
+          "amount": "1319.78",
+          "currencyCode": "USD"
+        },
+        "units": 22,
+        "sessions": 262,
+        "conversionRate": 0.084
+      },
+      "FP-005-1": {
+        "revenue": {
+          "amount": "194.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "sessions": 53,
+        "conversionRate": 0.0566
+      },
+      "FP-006-0": {
+        "revenue": {
+          "amount": "407.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "sessions": 86,
+        "conversionRate": 0.0698
+      },
+      "FP-008-0": {
+        "revenue": {
+          "amount": "1007.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "sessions": 152,
+        "conversionRate": 0.0789
+      },
+      "FP-009-0": {
+        "revenue": {
+          "amount": "1471.84",
+          "currencyCode": "USD"
+        },
+        "units": 16,
+        "sessions": 196,
+        "conversionRate": 0.0816
+      },
+      "FP-009-1": {
+        "revenue": {
+          "amount": "1842.81",
+          "currencyCode": "USD"
+        },
+        "units": 19,
+        "sessions": 229,
+        "conversionRate": 0.083
+      },
+      "FP-010-0": {
+        "revenue": {
+          "amount": "439.78",
+          "currencyCode": "USD"
+        },
+        "units": 22,
+        "sessions": 262,
+        "conversionRate": 0.084
+      },
+      "FP-011-0": {
+        "revenue": {
+          "amount": "83.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "sessions": 53,
+        "conversionRate": 0.0566
+      },
+      "FP-012-0": {
+        "revenue": {
+          "amount": "215.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "sessions": 86,
+        "conversionRate": 0.0698
+      },
+      "FP-013-0": {
+        "revenue": {
+          "amount": "395.91",
+          "currencyCode": "USD"
+        },
+        "units": 9,
+        "sessions": 119,
+        "conversionRate": 0.0756
+      },
+      "FP-014-0": {
+        "revenue": {
+          "amount": "623.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "sessions": 152,
+        "conversionRate": 0.0789
+      },
+      "FP-015-0": {
+        "revenue": {
+          "amount": "1139.81",
+          "currencyCode": "USD"
+        },
+        "units": 19,
+        "sessions": 229,
+        "conversionRate": 0.083
+      },
+      "FP-016-0": {
+        "revenue": {
+          "amount": "1495.78",
+          "currencyCode": "USD"
+        },
+        "units": 22,
+        "sessions": 262,
+        "conversionRate": 0.084
+      },
+      "FP-017-0": {
+        "revenue": {
+          "amount": "227.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "sessions": 53,
+        "conversionRate": 0.0566
+      },
+      "FP-018-0": {
+        "revenue": {
+          "amount": "503.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "sessions": 86,
+        "conversionRate": 0.0698
+      },
+      "FP-019-0": {
+        "revenue": {
+          "amount": "827.91",
+          "currencyCode": "USD"
+        },
+        "units": 9,
+        "sessions": 119,
+        "conversionRate": 0.0756
+      },
+      "FP-020-0": {
+        "revenue": {
+          "amount": "239.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "sessions": 152,
+        "conversionRate": 0.0789
+      },
+      "FP-021-0": {
+        "revenue": {
+          "amount": "447.84",
+          "currencyCode": "USD"
+        },
+        "units": 16,
+        "sessions": 196,
+        "conversionRate": 0.0816
+      },
+      "FP-022-0": {
+        "revenue": {
+          "amount": "683.81",
+          "currencyCode": "USD"
+        },
+        "units": 19,
+        "sessions": 229,
+        "conversionRate": 0.083
+      },
+      "FP-023-0": {
+        "revenue": {
+          "amount": "131.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "sessions": 53,
+        "conversionRate": 0.0566
+      },
+      "FP-024-0": {
+        "revenue": {
+          "amount": "311.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "sessions": 86,
+        "conversionRate": 0.0698
+      },
+      "FP-025-0": {
+        "revenue": {
+          "amount": "539.91",
+          "currencyCode": "USD"
+        },
+        "units": 9,
+        "sessions": 119,
+        "conversionRate": 0.0756
+      },
+      "FP-026-0": {
+        "revenue": {
+          "amount": "815.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "sessions": 152,
+        "conversionRate": 0.0789
+      },
+      "FP-027-0": {
+        "revenue": {
+          "amount": "1215.84",
+          "currencyCode": "USD"
+        },
+        "units": 16,
+        "sessions": 196,
+        "conversionRate": 0.0816
+      },
+      "FP-027-1": {
+        "revenue": {
+          "amount": "1538.81",
+          "currencyCode": "USD"
+        },
+        "units": 19,
+        "sessions": 229,
+        "conversionRate": 0.083
+      },
+      "FP-028-0": {
+        "revenue": {
+          "amount": "1847.78",
+          "currencyCode": "USD"
+        },
+        "units": 22,
+        "sessions": 262,
+        "conversionRate": 0.084
+      },
+      "FP-029-0": {
+        "revenue": {
+          "amount": "275.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "sessions": 53,
+        "conversionRate": 0.0566
+      },
+      "FP-031-0": {
+        "revenue": {
+          "amount": "251.91",
+          "currencyCode": "USD"
+        },
+        "units": 9,
+        "sessions": 119,
+        "conversionRate": 0.0756
+      },
+      "FP-032-0": {
+        "revenue": {
+          "amount": "431.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "sessions": 152,
+        "conversionRate": 0.0789
+      },
+      "FP-033-0": {
+        "revenue": {
+          "amount": "703.84",
+          "currencyCode": "USD"
+        },
+        "units": 16,
+        "sessions": 196,
+        "conversionRate": 0.0816
+      }
+    },
+    "365d": {
+      "FP-000-0": {
+        "revenue": {
+          "amount": "239.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "sessions": 152,
+        "conversionRate": 0.0789
+      },
+      "FP-001-0": {
+        "revenue": {
+          "amount": "699.75",
+          "currencyCode": "USD"
+        },
+        "units": 25,
+        "sessions": 295,
+        "conversionRate": 0.0847
+      },
+      "FP-001-1": {
+        "revenue": {
+          "amount": "1220.63",
+          "currencyCode": "USD"
+        },
+        "units": 37,
+        "sessions": 427,
+        "conversionRate": 0.0867
+      },
+      "FP-002-0": {
+        "revenue": {
+          "amount": "1799.50",
+          "currencyCode": "USD"
+        },
+        "units": 50,
+        "sessions": 570,
+        "conversionRate": 0.0877
+      },
+      "FP-003-0": {
+        "revenue": {
+          "amount": "2727.38",
+          "currencyCode": "USD"
+        },
+        "units": 62,
+        "sessions": 702,
+        "conversionRate": 0.0883
+      },
+      "FP-004-0": {
+        "revenue": {
+          "amount": "3899.25",
+          "currencyCode": "USD"
+        },
+        "units": 75,
+        "sessions": 845,
+        "conversionRate": 0.0888
+      },
+      "FP-005-0": {
+        "revenue": {
+          "amount": "5219.13",
+          "currencyCode": "USD"
+        },
+        "units": 87,
+        "sessions": 977,
+        "conversionRate": 0.089
+      },
+      "FP-005-1": {
+        "revenue": {
+          "amount": "779.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "sessions": 152,
+        "conversionRate": 0.0789
+      },
+      "FP-006-0": {
+        "revenue": {
+          "amount": "1699.75",
+          "currencyCode": "USD"
+        },
+        "units": 25,
+        "sessions": 295,
+        "conversionRate": 0.0847
+      },
+      "FP-007-0": {
+        "revenue": {
+          "amount": "2811.63",
+          "currencyCode": "USD"
+        },
+        "units": 37,
+        "sessions": 427,
+        "conversionRate": 0.0867
+      },
+      "FP-008-0": {
+        "revenue": {
+          "amount": "4199.50",
+          "currencyCode": "USD"
+        },
+        "units": 50,
+        "sessions": 570,
+        "conversionRate": 0.0877
+      },
+      "FP-009-0": {
+        "revenue": {
+          "amount": "5703.38",
+          "currencyCode": "USD"
+        },
+        "units": 62,
+        "sessions": 702,
+        "conversionRate": 0.0883
+      },
+      "FP-009-1": {
+        "revenue": {
+          "amount": "7274.25",
+          "currencyCode": "USD"
+        },
+        "units": 75,
+        "sessions": 845,
+        "conversionRate": 0.0888
+      },
+      "FP-010-0": {
+        "revenue": {
+          "amount": "1739.13",
+          "currencyCode": "USD"
+        },
+        "units": 87,
+        "sessions": 977,
+        "conversionRate": 0.089
+      },
+      "FP-011-0": {
+        "revenue": {
+          "amount": "335.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "sessions": 152,
+        "conversionRate": 0.0789
+      },
+      "FP-012-0": {
+        "revenue": {
+          "amount": "899.75",
+          "currencyCode": "USD"
+        },
+        "units": 25,
+        "sessions": 295,
+        "conversionRate": 0.0847
+      },
+      "FP-013-0": {
+        "revenue": {
+          "amount": "1627.63",
+          "currencyCode": "USD"
+        },
+        "units": 37,
+        "sessions": 427,
+        "conversionRate": 0.0867
+      },
+      "FP-014-0": {
+        "revenue": {
+          "amount": "2599.50",
+          "currencyCode": "USD"
+        },
+        "units": 50,
+        "sessions": 570,
+        "conversionRate": 0.0877
+      },
+      "FP-014-1": {
+        "revenue": {
+          "amount": "3533.38",
+          "currencyCode": "USD"
+        },
+        "units": 62,
+        "sessions": 702,
+        "conversionRate": 0.0883
+      },
+      "FP-015-0": {
+        "revenue": {
+          "amount": "4499.25",
+          "currencyCode": "USD"
+        },
+        "units": 75,
+        "sessions": 845,
+        "conversionRate": 0.0888
+      },
+      "FP-016-0": {
+        "revenue": {
+          "amount": "5915.13",
+          "currencyCode": "USD"
+        },
+        "units": 87,
+        "sessions": 977,
+        "conversionRate": 0.089
+      },
+      "FP-017-0": {
+        "revenue": {
+          "amount": "911.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "sessions": 152,
+        "conversionRate": 0.0789
+      },
+      "FP-018-0": {
+        "revenue": {
+          "amount": "2099.75",
+          "currencyCode": "USD"
+        },
+        "units": 25,
+        "sessions": 295,
+        "conversionRate": 0.0847
+      },
+      "FP-019-0": {
+        "revenue": {
+          "amount": "3403.63",
+          "currencyCode": "USD"
+        },
+        "units": 37,
+        "sessions": 427,
+        "conversionRate": 0.0867
+      },
+      "FP-020-0": {
+        "revenue": {
+          "amount": "999.50",
+          "currencyCode": "USD"
+        },
+        "units": 50,
+        "sessions": 570,
+        "conversionRate": 0.0877
+      },
+      "FP-021-0": {
+        "revenue": {
+          "amount": "1735.38",
+          "currencyCode": "USD"
+        },
+        "units": 62,
+        "sessions": 702,
+        "conversionRate": 0.0883
+      },
+      "FP-022-0": {
+        "revenue": {
+          "amount": "2699.25",
+          "currencyCode": "USD"
+        },
+        "units": 75,
+        "sessions": 845,
+        "conversionRate": 0.0888
+      },
+      "FP-022-1": {
+        "revenue": {
+          "amount": "3566.13",
+          "currencyCode": "USD"
+        },
+        "units": 87,
+        "sessions": 977,
+        "conversionRate": 0.089
+      },
+      "FP-023-0": {
+        "revenue": {
+          "amount": "527.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "sessions": 152,
+        "conversionRate": 0.0789
+      },
+      "FP-024-0": {
+        "revenue": {
+          "amount": "1299.75",
+          "currencyCode": "USD"
+        },
+        "units": 25,
+        "sessions": 295,
+        "conversionRate": 0.0847
+      },
+      "FP-025-0": {
+        "revenue": {
+          "amount": "2219.63",
+          "currencyCode": "USD"
+        },
+        "units": 37,
+        "sessions": 427,
+        "conversionRate": 0.0867
+      },
+      "FP-026-0": {
+        "revenue": {
+          "amount": "3399.50",
+          "currencyCode": "USD"
+        },
+        "units": 50,
+        "sessions": 570,
+        "conversionRate": 0.0877
+      },
+      "FP-027-0": {
+        "revenue": {
+          "amount": "4711.38",
+          "currencyCode": "USD"
+        },
+        "units": 62,
+        "sessions": 702,
+        "conversionRate": 0.0883
+      },
+      "FP-027-1": {
+        "revenue": {
+          "amount": "6074.25",
+          "currencyCode": "USD"
+        },
+        "units": 75,
+        "sessions": 845,
+        "conversionRate": 0.0888
+      },
+      "FP-028-0": {
+        "revenue": {
+          "amount": "7307.13",
+          "currencyCode": "USD"
+        },
+        "units": 87,
+        "sessions": 977,
+        "conversionRate": 0.089
+      },
+      "FP-029-0": {
+        "revenue": {
+          "amount": "1103.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "sessions": 152,
+        "conversionRate": 0.0789
+      },
+      "FP-030-0": {
+        "revenue": {
+          "amount": "499.75",
+          "currencyCode": "USD"
+        },
+        "units": 25,
+        "sessions": 295,
+        "conversionRate": 0.0847
+      },
+      "FP-031-0": {
+        "revenue": {
+          "amount": "1035.63",
+          "currencyCode": "USD"
+        },
+        "units": 37,
+        "sessions": 427,
+        "conversionRate": 0.0867
+      },
+      "FP-032-0": {
+        "revenue": {
+          "amount": "1799.50",
+          "currencyCode": "USD"
+        },
+        "units": 50,
+        "sessions": 570,
+        "conversionRate": 0.0877
+      },
+      "FP-033-0": {
+        "revenue": {
+          "amount": "2727.38",
+          "currencyCode": "USD"
+        },
+        "units": 62,
+        "sessions": 702,
+        "conversionRate": 0.0883
+      }
+    }
+  }
+}

@@ -69,6 +69,25 @@ the scannable one.
   built, no-ops gracefully when absent so the backend suite runs without a Node build); Vite
   dev proxy for local hot reload. CI gains a frontend job (npm ci, typecheck, vitest, build);
   vitest smoke tests cover the login form and the badge logic at both instance types. (#16)
+- **Platform adapter interface + mock Shopify adapter + conformance suite (M1 unit 1):** the
+  per-platform plugin layer (spec 04 §1-2, ADR 0001) under `backend/src/pdpd/adapters/`. One
+  `PlatformAdapter` interface with all twelve capabilities (`connect_read`/`connect_write`,
+  `list_catalog`, `read_product`, `read_public_page`, `read_theme_css`, `write_fields`,
+  `upload_media`, `read_reports`, `resolve_rule`, `webhooks`, `capabilities`), operating only
+  in normalized-model terms (`adapters/normalized.py` — the single currency crossing the
+  boundary). A template-method spine makes the **per-store rate budget** (`adapters/rate_budget.py`)
+  a structural guarantee — every platform call passes through it. The four hard constraints are
+  enforced at the interface: no page-create path, `title` is non-writable by construction, no
+  theme-write scope (refused at connect) and no theme-write method, and media upload is
+  append-only/never-primary. A **mock Shopify adapter** (`adapters/shopify/`) implements the full
+  interface over a synthetic, recorded-shape fixture store (`store_2026-07.json`: 34 products /
+  40 SKUs, 2 template variants, taxonomy-rich, with deliberate pathologies) whose shapes follow
+  the **pinned GraphQL Admin API version `2026-07`**; raw Shopify shapes are translated to the
+  normalized model in `adapters/shopify/mapping.py`, and the only platform-API surface lives in
+  `adapters/shopify/transport.py`. A **reusable conformance suite** (`tests/conformance/`)
+  asserts the interface semantics against the mock and is the base M9's BigCommerce adapter
+  reuses; a greppable **boundary test** proves nothing outside `pdpd/adapters/` touches a
+  platform API. (#22)
 
 ### Changed
 

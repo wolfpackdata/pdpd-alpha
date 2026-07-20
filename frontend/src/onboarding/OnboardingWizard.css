@@ -1,0 +1,223 @@
+/*
+ * Onboarding wizard (design 04 §A). Navy-dark, very basic steps, leaves nothing to
+ * assumption — the blocking first-login surface. Uses pdpd's own tokens only (design
+ * principle 1); no preview content lives here.
+ */
+
+.onboarding-wizard {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-5, 24px);
+}
+
+.wizard-panel {
+  width: 100%;
+  max-width: 640px;
+  padding: var(--space-5, 24px);
+}
+
+/* Step rail */
+.wizard-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+  list-style: none;
+  margin: 0 0 var(--space-5, 24px) 0;
+  padding: 0;
+}
+.wizard-step {
+  font-size: var(--fs-caption, 0.8rem);
+  color: var(--text-muted);
+  padding: var(--space-1, 4px) var(--space-3, 12px);
+  border-radius: var(--radius, 4px);
+  border: 1px solid var(--border);
+}
+.wizard-step.is-current {
+  color: var(--accent-text);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.wizard-step.is-done {
+  color: var(--text-secondary);
+  border-color: var(--hairline);
+}
+
+.wizard-body {
+  color: var(--text-primary);
+}
+
+.wizard-title {
+  font-family: var(--font-head);
+  font-weight: var(--fw-bold, 700);
+  font-size: var(--fs-h2, 1.4rem);
+  margin: 0 0 var(--space-3, 12px) 0;
+}
+.wizard-lead {
+  color: var(--text-secondary);
+  margin: 0 0 var(--space-4, 16px) 0;
+  line-height: 1.55;
+}
+.wizard-note {
+  color: var(--text-muted);
+  font-size: var(--fs-caption, 0.85rem);
+  margin: var(--space-2, 8px) 0;
+}
+.wizard-loading {
+  color: var(--text-secondary);
+}
+.wizard-error {
+  color: var(--caution);
+  margin: var(--space-3, 12px) 0;
+}
+
+.wizard-points {
+  margin: 0 0 var(--space-4, 16px) 0;
+  padding-left: var(--space-4, 18px);
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+.wizard-points li {
+  margin: var(--space-2, 8px) 0;
+}
+
+.wizard-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3, 12px);
+  margin-top: var(--space-4, 16px);
+  flex-wrap: wrap;
+}
+
+/* Ghost button — quieter than secondary, for the resumability / secondary paths. */
+.btn-ghost {
+  background: transparent;
+  color: var(--text-secondary);
+  border-color: transparent;
+}
+.btn-ghost:hover:not(:disabled) {
+  color: var(--text-primary);
+  background: var(--panel-bg-hover);
+}
+
+/* Platform choice */
+.platform-choices {
+  display: flex;
+  gap: var(--space-3, 12px);
+  margin-bottom: var(--space-4, 16px);
+  flex-wrap: wrap;
+}
+.platform-choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1, 4px);
+  min-width: 160px;
+  padding: var(--space-4, 16px);
+  border-radius: var(--radius, 4px);
+  border: 1px solid var(--border);
+  background: var(--panel-bg);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+}
+.platform-choice.is-selected {
+  border-color: var(--accent);
+}
+.platform-name {
+  font-family: var(--font-head);
+  font-weight: var(--fw-bold, 700);
+}
+.platform-tag {
+  font-size: var(--fs-caption, 0.75rem);
+  color: var(--accent);
+}
+
+/* Proof */
+.proof-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1, 4px);
+  padding: var(--space-4, 16px);
+  border-radius: var(--radius, 4px);
+  border: 1px solid var(--border);
+  background: var(--page-bg);
+  margin-bottom: var(--space-4, 16px);
+}
+.proof-product {
+  font-family: var(--font-head);
+  font-weight: var(--fw-bold, 700);
+  font-size: var(--fs-h3, 1.15rem);
+}
+.proof-sku {
+  color: var(--text-muted);
+  font-size: var(--fs-caption, 0.85rem);
+}
+.ingest-status {
+  margin: var(--space-4, 16px) 0;
+  padding: var(--space-3, 12px) var(--space-4, 16px);
+  border-left: 2px solid var(--accent);
+}
+.ingest-title {
+  font-size: var(--fs-body, 1rem);
+  margin: 0 0 var(--space-2, 8px) 0;
+}
+.ingest-line {
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+/* Mapping */
+.mapping-list {
+  list-style: none;
+  margin: 0 0 var(--space-4, 16px) 0;
+  padding: 0;
+}
+.mapping-row {
+  padding: var(--space-3, 12px) 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.mapping-row-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: var(--space-2, 8px);
+}
+.mapping-label {
+  font-family: var(--font-head);
+  font-weight: var(--fw-bold, 700);
+}
+.mapping-required {
+  color: var(--accent);
+  font-weight: normal;
+  font-size: var(--fs-caption, 0.8rem);
+}
+.mapping-readonly {
+  color: var(--text-muted);
+  font-weight: normal;
+  font-size: var(--fs-caption, 0.8rem);
+}
+.mapping-help {
+  color: var(--text-muted);
+  font-size: var(--fs-caption, 0.85rem);
+}
+.mapping-controls {
+  display: flex;
+  gap: var(--space-2, 8px);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.mapping-input {
+  flex: 1 1 260px;
+}
+.mapping-current {
+  margin: var(--space-2, 8px) 0 0 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-caption, 0.85rem);
+}
+.mapping-current code,
+.mapping-controls code {
+  color: var(--text-primary);
+}
+.mapping-gate-note {
+  color: var(--text-muted);
+  font-size: var(--fs-caption, 0.85rem);
+}

@@ -164,6 +164,26 @@ the scannable one.
   fields to enumerate. Tests cover the upload fallback (preview refused without a stylesheet),
   two-template-store variant detection, the dimensions output shape through the stub, and
   metafield discovery-not-use. (#25)
+- **Onboarding wizard, field mapping, and the M1 acceptance flow (M1 unit 5):** the blocking
+  first-login wizard (spec 01 §1, design 04 §A) and the no-defaults field-mapping surface.
+  Frontend `OnboardingWizard` under `frontend/src/onboarding/` — why-connect copy → pick
+  platform (Shopify · BigCommerce) → mock-OAuth read connect → **connection proof** (best-seller
+  PDP with F2-honest copy) + live ingestion progress → **field mapping** → land in the editor;
+  resumable (a denied OAuth / failed identity check keeps the wizard open with the reason
+  shown), and **blocking** — `AuthenticatedShell` shows the wizard until the account holds a
+  store seat. Backend **field-mapping CRUD** (`app/routers/mappings.py` + `stores/mapping.py`)
+  over the existing `field_mapping` table: store-scoped, admin-gated + CSRF-protected mutations,
+  one row per `(store, field)`. The contract is enforced end to end — **no default, ever** (an
+  unmapped field is absent from the `effective_mappings` read resolver, invisible to read/write
+  paths), **Title is required** and read-only by construction (`title_readonly` says where the
+  title is *read*, never written; the wizard cannot finish until it is mapped), and the writable
+  set is the v1.0.0 set (description, bullets, SEO description, tags, media — never the title).
+  Discovery *offers* the store's metafields as picker candidates through the adapter interface
+  (`read_product`), creating no mapping (ADR 0003). The **M1 acceptance test**
+  (`tests/acceptance/test_m1_onboarding.py`, CI-runnable) drives the milestone lens on a fresh
+  test instance + mock adapter: connect → ingestion completes → identifiers queryable + proof
+  displayed asserted hard, with the CSS/dimensions inputs asserted and their DB-persistence
+  facets guarded on unit 4's tables (they activate once that unit integrates). (#26)
 
 ### Changed
 

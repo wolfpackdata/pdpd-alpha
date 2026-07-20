@@ -1,0 +1,480 @@
+"""The judge's manifest — the identity-keyed inventory the subset assertion runs over.
+
+The preservation judge is not a diff (a diff of an intentional rewrite is all noise). It is an
+**inventory**: extract from the original an explicit manifest of load-bearing entities, extract
+it again from the candidate, and assert ``manifest(original) ⊆ manifest(candidate)`` — *is
+anything that mattered gone?* (judge research §1). Prose churn is invisible to this check
+because prose is not in the manifest.
+
+This module produces that manifest. It **reuses the M2 fence-and-mask extractors** — the same
+:func:`~pdpd.ai.fence_mask.fence_and_mask` that shields the editing agent — so the judge and the
+mask can never disagree about what is load-bearing. What masking records only as *counts*
+(scripts, iframes, comments…), the judge needs as *identities* (keyed on ``src`` / a hash of the
+normalized source / the byte-exact literal), so each masked entity's markup is re-classified into
+a stable **key**. Everything the mask leaves in place (hyperlinks, media links, ids, obligations,
+JSON-LD types) is read from the mask's own :class:`~pdpd.ai.fence_mask.Manifest`, plus one light
+parse for what masking does not touch: media links, the heading outline, tables, visible-text
+length, and the injection scan (``javascript:`` / ``on*``) that catches what the rewrite *gained*.
+
+The polarity is fail-closed: an entity the extractor cannot classify is *protected*, not ignored.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+
+import html5lib
+from bs4 import BeautifulSoup, Tag
+
+from pdpd.ai import fence_mask
+from pdpd.ai.fence_mask import (
+    TOKEN_RE,
+    FenceMaskError,
+    fence_and_mask,
+    is_tracker_img,
+    vendor_signal,
+    visible_prose,
+)
+
+__all__ = [
+    "Entity",
+    "JudgeManifest",
+    "ManifestError",
+    "extract_manifest",
+    "candidate_tree_error",
+    "introduced_executable",
+    "is_affiliate_link",
+    "HARD",
+    "SOFT",
+]
+
+# html5lib parse-error codes that are benign tokenizer noise, not structural breakage: an
+# unescaped ``&`` in a URL (``expected-named-entity``), stray codepoints, attribute-level quirks.
+# Browsers recover from these without moving anything — they are NOT the site-breakers the
+# malformed-tree check exists to catch (a dropped ``</div>`` that swallows the page, foster-
+# parented nesting, a stray end tag). Everything *not* in this set is treated as structural.
+_BENIGN_PARSE_CODES = frozenset(
+    {
+        "expected-named-entity",
+        "named-entity-without-semicolon",
+        "numeric-entity-without-semicolon",
+        "invalid-codepoint",
+        "invalid-numeric-entity",
+        "illegal-codepoint-for-numeric-entity",
+        "invalid-codepoint-in-attribute",
+        "duplicate-attribute",
+        "invalid-character-in-attribute-name",
+        "attributes-in-end-tag",
+        "self-closing-flag-on-end-tag",
+        "unexpected-character-after-solidus-in-tag",
+        "expected-doctype-but-got-chars",
+        "expected-doctype-but-got-start-tag",
+        "expected-doctype-but-got-eof",
+    }
+)
+
+# When an entity is lost, is that a hard fail (blocks) or a soft fail (warns)? Set at extraction
+# so original and candidate agree on the stakes of every key.
+HARD = "hard"
+SOFT = "soft"
+
+# The wrapper element fragments are parsed inside, mirroring fence_mask so a leading <script> or
+# other head-level element keeps document order instead of being foster-parented into <head>.
+_WRAP = "pdpdjudgeroot"
+
+# Media elements whose source URLs are the "media links" of the ruled remit (image/media links).
+# iframe/video/audio/object/embed are Tier-0 *entities* (masked, hard) — handled there, not here.
+_MEDIA_TAGS = ("img", "source", "picture")
+_MEDIA_URL_ATTRS = ("src", "srcset", "data-src", "poster")
+
+# Inline event-handler attributes and the javascript: scheme — executable surface the rewrite must
+# never *introduce* (the BigCommerce unescaped-description threat; risk research §3, §BigCommerce).
+_ON_HANDLER_RE = re.compile(r"^on[a-z]+$", re.IGNORECASE)
+_JS_SCHEME_RE = re.compile(r"^\s*javascript:", re.IGNORECASE)
+
+# A hyperlink that carries tracking or affiliate value — dropping it is directly lost revenue, so
+# its loss is a hard fail (unlike a plain outbound link, whose loss merely warns). Deliberately
+# specific tokens; over-matching a plain link into "affiliate" only over-protects (the safe way).
+_AFFILIATE_MARKERS = (
+    "utm_",
+    "?tag=",
+    "&tag=",
+    "affiliate",
+    "clickid",
+    "irclickid",
+    "cjevent",
+    "shareasale.com",
+    "awin1.com",
+    "go.skimresources",
+    "amzn.to",
+    "rstyle.me",
+    "sovrn",
+    "?ref=",
+    "&ref=",
+)
+
+
+class ManifestError(ValueError):
+    """The fragment cannot be analysed for a manifest (e.g. it carries a raw mask sentinel)."""
+
+
+@dataclass(frozen=True)
+class Entity:
+    """One load-bearing entity, keyed by a stable identity for the subset assertion.
+
+    ``key`` is what the subset compares on (identical key in original and candidate = survived).
+    ``kind`` is the taxonomy class (for the report's grouping and the golden set's assertions);
+    ``severity`` is :data:`HARD` / :data:`SOFT` when this entity is *lost*; ``detail`` is the
+    human-facing identity (a ``src``, a vendor marker, the shortcode literal).
+    """
+
+    key: str
+    kind: str
+    severity: str
+    detail: str
+    executable: bool = False
+
+
+@dataclass
+class JudgeManifest:
+    """The identity-keyed inventory of one PDP body (original or candidate)."""
+
+    entities: dict[str, Entity] = field(default_factory=dict)
+    ids: frozenset[str] = frozenset()
+    classes: frozenset[str] = frozenset()
+    reference_obligations: frozenset[str] = frozenset()
+    selector_obligations: frozenset[str] = frozenset()
+    jsonld_types: frozenset[str] = frozenset()
+    hyperlinks: frozenset[str] = frozenset()
+    media_links: frozenset[str] = frozenset()
+    heading_outline: tuple[str, ...] = ()
+    table_count: int = 0
+    visible_text_len: int = 0
+    has_new_executable_scan: bool = True
+
+    def resolvable_targets(self) -> set[str]:
+        """The set an intra-document reference can resolve against: ids and (``.class``) classes."""
+        targets: set[str] = set(self.ids)
+        targets |= {f".{c}" for c in self.classes}
+        targets |= {f"#{i}" for i in self.ids}
+        return targets
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()[:16]
+
+
+def _first_tag(markup: str) -> Tag | None:
+    soup = BeautifulSoup(f"<{_WRAP}>{markup}</{_WRAP}>", "html5lib")
+    root = soup.find(_WRAP)
+    return root.find(True) if root is not None else None
+
+
+def _vendor_name(marker: str) -> str:
+    """A merchant-recognisable brand name for a vendor marker (for the business consequence)."""
+    m = marker.lower()
+    table = {
+        "jdgm": "Judge.me",
+        "judgeme": "Judge.me",
+        "yotpo": "Yotpo",
+        "loox": "Loox",
+        "okendo": "Okendo",
+        "oke": "Okendo",
+        "stamped": "Stamped",
+        "spr-": "Shopify Product Reviews",
+        "klaviyo": "Klaviyo",
+        "rebuy": "Rebuy",
+        "rivyo": "Rivyo",
+        "growave": "Growave",
+        "junip": "Junip",
+        "fera": "Fera",
+        "elementor": "Elementor",
+    }
+    for prefix, name in table.items():
+        if m.startswith(prefix) or prefix in m:
+            return name
+    return marker
+
+
+def _tracker_name(src: str) -> str:
+    s = src.lower()
+    if "facebook" in s or "/tr?" in s or "fbevents" in s:
+        return "Meta (Facebook) tracking pixel"
+    if "google-analytics" in s or "googletagmanager" in s or "googleadservices" in s:
+        return "Google Analytics / Ads tag"
+    if "klaviyo" in s:
+        return "Klaviyo pixel"
+    if "criteo" in s:
+        return "Criteo tag"
+    if "hotjar" in s:
+        return "Hotjar tag"
+    if "tiktok" in s:
+        return "TikTok pixel"
+    if "pinterest" in s:
+        return "Pinterest tag"
+    if "bing" in s:
+        return "Microsoft (Bing) tag"
+    return "tracking pixel"
+
+
+def _classify_atomic_token(markup: str) -> Entity | None:
+    """Key a single masked entity's markup into a subset-comparable :class:`Entity`.
+
+    ``fence_and_mask`` masks every load-bearing entity to a token; this re-classifies the token's
+    verbatim markup — a comment, a shortcode/template literal, or a tag (script/iframe/pixel/…) —
+    into the taxonomy class and a stable key. Returns ``None`` for a JSON-LD script (its ``@type``
+    set is asserted from the mask manifest instead, so it is not double-counted here).
+    """
+    stripped = markup.strip()
+
+    # Tier 2 — non-HTML payloads that must survive byte-exact.
+    if stripped.startswith("<!--"):
+        inner = stripped[4:-3] if stripped.endswith("-->") else stripped[4:]
+        return Entity(
+            key=f"comment:{inner.strip()}",
+            kind="comment",
+            severity=HARD,
+            detail=inner.strip(),
+        )
+    if stripped.startswith("["):
+        return Entity(key=f"shortcode:{stripped}", kind="shortcode", severity=HARD, detail=stripped)
+    if stripped.startswith("{{") or stripped.startswith("%%"):
+        return Entity(
+            key=f"template:{stripped}", kind="template_token", severity=HARD, detail=stripped
+        )
+
+    tag = _first_tag(markup)
+    if tag is None:
+        # Unclassifiable masked content → fail closed: protect it as an opaque hard entity.
+        return Entity(key=f"opaque:{_sha(stripped)}", kind="unknown", severity=HARD, detail="")
+
+    name = tag.name
+
+    if name == "script":
+        script_type = str(tag.get("type") or "").lower()
+        if "ld+json" in script_type:
+            return None  # JSON-LD is asserted per @type from the mask manifest, not here.
+        src = str(tag.get("src") or "").strip()
+        if src:
+            return Entity(
+                key=f"script:src:{src}",
+                kind="script",
+                severity=HARD,
+                detail=src,
+                executable=True,
+            )
+        body = tag.string or tag.get_text() or ""
+        return Entity(
+            key=f"script:inline:{_sha(body)}",
+            kind="script",
+            severity=HARD,
+            detail="inline script",
+            executable=True,
+        )
+
+    if name == "noscript":
+        return Entity(
+            key=f"noscript:{_sha(markup)}",
+            kind="noscript",
+            severity=HARD,
+            detail="tracking-pixel fallback",
+            executable=True,
+        )
+
+    if is_tracker_img(tag):
+        src = str(tag.get("src") or "").strip()
+        key = f"tracker:{src}" if src else f"tracker:{_sha(markup)}"
+        return Entity(
+            key=key, kind="tracker_pixel", severity=HARD, detail=_tracker_name(src), executable=True
+        )
+
+    if name in ("iframe", "object", "embed", "video", "audio", "source"):
+        loc = str(tag.get("src") or tag.get("data") or "").strip()
+        key = f"{name}:{loc}" if loc else f"{name}:{_sha(markup)}"
+        return Entity(
+            key=key, kind=name, severity=HARD, detail=(loc or f"{name} embed"), executable=True
+        )
+
+    if name == "style":
+        return Entity(
+            key=f"style:{_sha(markup)}", kind="style", severity=HARD, detail="scoped <style> block"
+        )
+
+    marker = vendor_signal(tag)
+    if marker is not None:
+        return Entity(
+            key=f"vendor:{marker}",
+            kind="vendor_hook",
+            severity=HARD,
+            detail=_vendor_name(marker),
+        )
+
+    if "-" in name:  # custom element — cheap, exact, high-signal
+        return Entity(key=f"custom:{name}", kind="custom_element", severity=HARD, detail=name)
+
+    # An empty mount point carrying a JS hook (id / data-* / aria) but no prose.
+    hook = str(tag.get("id") or "")
+    if not hook:
+        for attr in tag.attrs:
+            if attr.startswith("data-") or attr.startswith("aria"):
+                hook = attr
+                break
+    detail = f"#{hook}" if tag.get("id") else hook
+    return Entity(
+        key=f"mount:{hook or _sha(markup)}",
+        kind="mount_point",
+        severity=HARD,
+        detail=detail or "app mount point",
+    )
+
+
+def is_affiliate_link(url: str) -> bool:
+    """Whether a hyperlink carries tracking/affiliate value (its loss is a hard fail)."""
+    low = url.lower()
+    return any(marker in low for marker in _AFFILIATE_MARKERS)
+
+
+def _parse_light(fragment: str) -> tuple[frozenset[str], tuple[str, ...], int, int, bool]:
+    """One extra parse for what masking does not record: media links, headings, tables, text len,
+    and whether the candidate introduced executable surface (a ``javascript:`` url or ``on*``)."""
+    soup = BeautifulSoup(f"<{_WRAP}>{fragment}</{_WRAP}>", "html5lib")
+    root = soup.find(_WRAP)
+
+    media: set[str] = set()
+    headings: list[str] = []
+    tables = 0
+    introduced_executable = False
+
+    for tag in root.find_all(True):
+        name = tag.name
+        # Media links — image/media source urls, excluding tracker pixels (Tier-0 entities).
+        if name in _MEDIA_TAGS and not is_tracker_img(tag):
+            for attr in _MEDIA_URL_ATTRS:
+                value = str(tag.get(attr) or "").strip()
+                if value:
+                    # srcset carries several comma-separated candidates.
+                    for part in value.split(","):
+                        url = part.strip().split(" ")[0]
+                        if url:
+                            media.add(url)
+        if name in ("h1", "h2", "h3", "h4", "h5", "h6"):
+            text = " ".join(tag.get_text().split())
+            if text:
+                headings.append(f"{name}:{text}")
+        if name == "table":
+            tables += 1
+        # Injection surface the rewrite must never gain (both-directions check).
+        for attr in tag.attrs:
+            if _ON_HANDLER_RE.match(attr):
+                introduced_executable = True
+            if attr in ("href", "src", "action", "formaction"):
+                if _JS_SCHEME_RE.match(str(tag.get(attr) or "")):
+                    introduced_executable = True
+
+    visible_len = len(visible_prose(root))
+    return frozenset(media), tuple(headings), tables, visible_len, introduced_executable
+
+
+def extract_manifest(fragment: str) -> JudgeManifest:
+    """Extract the identity-keyed load-bearing inventory of a PDP body.
+
+    Runs the M2 :func:`~pdpd.ai.fence_mask.fence_and_mask` extractor (so the taxonomy is shared),
+    keys every masked entity by identity, folds in the ids/obligations/JSON-LD/hyperlinks the mask
+    records in place, and does one light parse for media links, the heading outline, tables,
+    visible-text length, and the injection scan. Raises :class:`ManifestError` if the fragment
+    cannot be masked (e.g. it already carries a mask sentinel — itself a red flag, failed closed
+    by the caller).
+    """
+    if TOKEN_RE.search(fragment):
+        raise ManifestError("fragment carries a raw mask sentinel; cannot analyse safely")
+
+    try:
+        mask = fence_and_mask(fragment)
+    except FenceMaskError as exc:  # pragma: no cover - guarded by the check above
+        raise ManifestError(str(exc)) from exc
+
+    entities: dict[str, Entity] = {}
+    for markup in mask.tokens.values():
+        entity = _classify_atomic_token(markup)
+        if entity is not None:
+            entities[entity.key] = entity
+
+    # JSON-LD — asserted per @type (parsed, never string-compared; research Tier 3). Losing a
+    # Product/Offer/AggregateRating type is a silent SERP regression, so each type is a hard entity.
+    for jtype in mask.manifest.jsonld_types:
+        entities[f"jsonld:{jtype}"] = Entity(
+            key=f"jsonld:{jtype}", kind="jsonld_type", severity=HARD, detail=jtype
+        )
+
+    # Hyperlinks — the mask records a-hrefs (non-anchor) as links. Affiliate/tracking links are
+    # hard on loss (lost revenue); plain outbound links are soft.
+    hyperlinks = frozenset(mask.manifest.links)
+    for href in hyperlinks:
+        if is_affiliate_link(href):
+            entities[f"link:{href}"] = Entity(
+                key=f"link:{href}",
+                kind="affiliate_link",
+                severity=HARD,
+                detail=href,
+            )
+        else:
+            entities[f"link:{href}"] = Entity(
+                key=f"link:{href}", kind="hyperlink", severity=SOFT, detail=href
+            )
+
+    media_links, heading_outline, table_count, visible_len, _introduced = _parse_light(fragment)
+    for url in media_links:
+        entities[f"media:{url}"] = Entity(
+            key=f"media:{url}", kind="media_link", severity=SOFT, detail=url
+        )
+
+    return JudgeManifest(
+        entities=entities,
+        ids=frozenset(mask.manifest.ids),
+        classes=frozenset(mask.original_classes),
+        reference_obligations=frozenset(mask.manifest.reference_obligations),
+        selector_obligations=frozenset(mask.manifest.selector_obligations),
+        jsonld_types=frozenset(mask.manifest.jsonld_types),
+        hyperlinks=hyperlinks,
+        media_links=media_links,
+        heading_outline=heading_outline,
+        table_count=table_count,
+        visible_text_len=visible_len,
+    )
+
+
+def introduced_executable(fragment: str) -> bool:
+    """Whether ``fragment`` carries a ``javascript:`` url or an ``on*`` handler (injection scan)."""
+    _media, _headings, _tables, _len, executable = _parse_light(fragment)
+    return executable
+
+
+def candidate_tree_error(html: str) -> str | None:
+    """A reason string if ``html`` is *structurally* broken, else ``None``.
+
+    The site-breakers of research §3: unbalanced tags (a dropped ``</div>`` that swallows the rest
+    of the theme's page), invalid nesting that the parser foster-parents elsewhere, a stray end
+    tag, and duplicate ids (so ``getElementById`` returns the wrong node). Benign tokenizer noise
+    — an unescaped ``&`` in a URL, odd codepoints — is **not** malformed: browsers recover from it
+    without moving anything, so flagging it would hard-fail nearly every real store spuriously.
+    """
+    parser = html5lib.HTMLParser(strict=False)
+    tree = parser.parseFragment(html, container="div")
+    for position, code, _data in parser.errors:
+        if code not in _BENIGN_PARSE_CODES:
+            return f"malformed tree: {code} at {position}"
+
+    seen: set[str] = set()
+    for element in tree.iter():
+        element_id = element.get("id") if hasattr(element, "get") else None
+        if element_id:
+            if element_id in seen:
+                return f"duplicate id {element_id!r} in candidate tree"
+            seen.add(element_id)
+    return None
+
+
+# Kept importable for callers that want the raw fence-mask module (the judge's shared extractor).
+_fence_mask = fence_mask

@@ -12,6 +12,44 @@ the scannable one.
 
 ### Added
 
+- **Preservation judge tier 1 + hazard golden sets (M3 unit 1):** pdpd's provable guarantee that
+  a rewrite did not break the merchant's store — the deterministic publish veto (spec 01 §6, spec
+  05 §1/§4, spec 03 §3, the judge-technique + per-platform-risk research, issue #40). The judge is
+  an **inventory, not a diff**: `pdpd/judge/manifest.py` **reuses the M2 fence-and-mask
+  extractors** to build an identity-keyed manifest of every load-bearing entity (scripts/pixels/
+  noscript fallbacks/iframes/styles keyed on `src` or a normalized-source hash, vendor widget
+  mounts, custom elements, empty JS mount points, shortcodes/template tokens/HTML comments
+  byte-exact, JSON-LD `@type` sets, ids + intra-doc reference and inline-script **selector
+  obligations**, hyperlinks, media links), and `pdpd/judge/tier1.py` asserts
+  `manifest(original) ⊆ manifest(candidate)` — every load-bearing entity survives, every
+  obligation still **resolves** in the candidate tree (the app's JS can still find its mount
+  point), the tree still parses (unbalanced/misnested/duplicate-id = a site-breaker, while a
+  benign unescaped `&` in a URL is **not** malformed), **nothing executable was gained** (the
+  both-directions BigCommerce injection check), plus the **blank-destination / 2×-length /
+  link-count** heuristics. Outcomes are **pass / soft_fail / hard_fail** with the severity
+  asymmetry the research demands (a lost widget/pixel/shortcode/JSON-LD/affiliate link or an
+  unresolved mount = **hard**; a dropped plain link/image/table or a changed heading outline =
+  **soft**). **THE DETERMINISTIC VETO is a type**: `apply_tier2` folds a (future) model
+  classification in by **only adding findings** — it can protect more, never unprotect, and has
+  no channel to express a pass, so no model output can ever upgrade an outcome (unit-tested end to
+  end). The **Preservation Report** (`pdpd/judge/report.py`) groups findings **by cause** (one fix
+  per bulk cluster) and names the **business consequence** in merchant English ("your Judge.me
+  widget would disappear"; "conversions from this page would stop being attributed"), offering
+  fix / edit / skip and the deliberately-hostile per-product "publish anyway" — **never bulk,
+  never a default**. New migration `0009_judge_report` + `judge_report` table (spec 03 §3):
+  outcome, tier reached, the grouped `manifest_delta` (JSONB), and typed/attributed/logged
+  overrides; persisted via `pdpd/stores/judge.py`. The **hazard corpus** (`tests/golden/
+  hazard_corpus.py`) seeds real-shaped Shopify / WooCommerce / BigCommerce PDP bodies carrying
+  every load-bearing entity class from the risk research, each with a safe prose-only rewrite and
+  one hazard rewrite per class; the **golden-set regression suite** (`tests/golden/
+  test_judge_golden_set.py`, unit-marked so it runs in CI) is a **release gate from now on** —
+  **zero false negatives on hard-fail classes** (not one hazard is allowed to pass, and it must
+  fail for the right cause), with the safe rewrites tracked as the false-positive guard, never at
+  the gate's expense. The three public fence-and-mask predicates the judge reuses
+  (`is_tracker_img`, `vendor_signal`, `visible_prose`) are exported from `ai/fence_mask.py` so the
+  judge and the mask share one taxonomy and can never disagree about what is load-bearing. No LLM
+  and no platform egress: tier 1 is pure deterministic code at ~zero token cost. (#40)
+
 - **Draft PDP lifecycle + additive-only media (M2 unit 3):** draft economics and the media
   backend (spec 01 §4.3/§5, spec 03 §3, planning 01 §3 constraint 4, issue #34) — **fully
   sandboxed**: no editor or media route can reach a live store, and an upload lands in the

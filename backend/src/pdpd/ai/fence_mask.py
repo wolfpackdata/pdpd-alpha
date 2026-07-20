@@ -67,6 +67,12 @@ __all__ = [
     "extract_defined_classes",
     "extract_classes",
     "check_class_emission",
+    # Public re-exports for the M3 preservation judge — the extractors' second consumer (this
+    # module's docstring anticipates it). The judge classifies with the *same* predicates, so
+    # its manifest and the mask's manifest can never disagree about what is load-bearing.
+    "is_tracker_img",
+    "vendor_signal",
+    "visible_prose",
 ]
 
 # A private container element the fragment is parsed inside, so a leading <script> (or any
@@ -540,3 +546,22 @@ def check_class_emission(
     candidate_classes = extract_classes(candidate)
     violating = candidate_classes - set(allowed_classes) - set(original_classes)
     return EmissionCheck(ok=not violating, violating_classes=frozenset(violating))
+
+
+# --- public predicates for the M3 preservation judge -----------------------------------------
+# Thin public wrappers over the classification primitives above, so the judge reuses the exact
+# taxonomy (same tracker hosts, same vendor prefixes, same tree-validity parser) rather than
+# re-deriving a second, drifting copy.
+def is_tracker_img(tag: Tag) -> bool:
+    """Whether ``tag`` is a tracking pixel dressed as content (known host, or 1×1)."""
+    return _is_tracker_img(tag)
+
+
+def vendor_signal(tag: Tag) -> str | None:
+    """The vendor marker (class or attr) if ``tag`` is a vendor widget mount, else ``None``."""
+    return _vendor_signal(tag)
+
+
+def visible_prose(tag: Tag) -> str:
+    """The prose text under ``tag`` (script/style/template contents excluded)."""
+    return _visible_prose(tag)

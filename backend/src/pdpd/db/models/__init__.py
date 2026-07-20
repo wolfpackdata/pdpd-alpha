@@ -22,6 +22,7 @@ from pdpd.db.models.identity import (
     User,
 )
 from pdpd.db.models.jobs import Job
+from pdpd.db.models.judge import JudgeReport
 from pdpd.db.models.media import MediaItem
 from pdpd.db.models.session import Session
 from pdpd.db.models.versions import PdpVersion
@@ -43,6 +44,7 @@ __all__ = [
     "WipState",
     "PdpVersion",
     "MediaItem",
+    "JudgeReport",
     "Job",
     "AuditLog",
     "Session",

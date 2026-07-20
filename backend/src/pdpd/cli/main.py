@@ -63,12 +63,17 @@ def _do_run(config) -> int:
     import uvicorn
 
     from pdpd.app.factory import create_app
+    from pdpd.db.migrate import MigrationError
     from pdpd.runtime import bring_up, tear_down
 
     try:
         runtime = bring_up(config)
     except InstanceAlreadyRunning as exc:
         print(str(exc), file=sys.stderr)
+        return 1
+    except MigrationError as exc:
+        # Never serve a half-migrated instance — abort with a clear message.
+        print(f"startup aborted: {exc}", file=sys.stderr)
         return 1
 
     print(

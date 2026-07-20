@@ -12,6 +12,7 @@ from sqlalchemy import Engine, create_engine
 
 from pdpd.config import InstanceConfig
 from pdpd.db.cluster import PgCluster
+from pdpd.db.migrate import upgrade_to_head
 from pdpd.layout import first_init
 from pdpd.lockfile import InstanceLock
 from pdpd.seams import Seams, build_seams
@@ -35,23 +36,42 @@ class Runtime:
 
 
 def bring_up(config: InstanceConfig) -> Runtime:
-    """Acquire the lock, init the data dir, start the cluster, and open an engine.
+    """Acquire the lock, init the data dir, start the cluster, migrate, and open an engine.
+
+    Migrations are applied through :func:`pdpd.db.migrate.upgrade_to_head` *after* the
+    cluster starts and *before* the engine (and any app) serves, so an instance is never
+    exposed against a half-migrated cluster (issue #20). ``upgrade head`` is idempotent, so
+    this is a no-op on every boot after the first.
 
     Raises :class:`pdpd.lockfile.InstanceAlreadyRunning` if another live process already
-    owns this data directory.
+    owns this data directory, or :class:`pdpd.db.migrate.MigrationError` if migrations fail
+    (boot is aborted and the cluster stopped in that case).
     """
     lock = InstanceLock(config.lock_path)
     # ensure the dir exists so the lockfile has a home, then guard, then finish init.
     config.data_dir.mkdir(parents=True, exist_ok=True)
     lock.acquire()
+    cluster: PgCluster | None = None
+    engine: Engine | None = None
     try:
         first_init(config)
         seams = build_seams(config)
         cluster = PgCluster(config, seams.secrets)
         cluster.start()
+        password = seams.secrets.get_or_create("pg_superuser_password")
+        # Bring the schema to head before anything reads or writes it — never serve unmigrated.
+        upgrade_to_head(config, password)
         engine = make_engine(config, seams)
         return Runtime(config=config, seams=seams, cluster=cluster, lock=lock, engine=engine)
     except Exception:
+        # Unwind anything already started so a failed boot leaves no running cluster behind.
+        if engine is not None:
+            engine.dispose()
+        if cluster is not None:
+            try:
+                cluster.stop()
+            except Exception:  # noqa: BLE001 — best-effort cleanup; surface the original error
+                pass
         lock.release()
         raise
 

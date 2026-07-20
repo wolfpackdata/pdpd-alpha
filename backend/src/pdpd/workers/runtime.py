@@ -1,0 +1,195 @@
+"""The worker runtime: claim a job, dispatch by kind, drive it to completion (spec 02 §1-2).
+
+This is the "same codebase in worker mode" of the architecture diagram. A :class:`Worker`
+holds a session factory over one instance's engine and, on each tick, claims one job
+(``FOR UPDATE SKIP LOCKED``), builds the per-store adapter with a per-store rate budget, and
+hands the job to its kind's handler. The handler owns its own per-page transactions (see
+:mod:`pdpd.workers.ingest`); the worker owns claim durability and crash accounting.
+
+Worker mode **attaches** to an already-running instance's cluster (loopback TCP) — it does not
+take the instance lock or start a cluster, so a worker process runs alongside the API process
+against the same Postgres (:func:`attach`, :func:`run_worker`).
+"""
+
+from __future__ import annotations
+
+import threading
+import uuid
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session as DbSession
+from sqlalchemy.orm import sessionmaker
+
+from pdpd.adapters.interface import PlatformAdapter
+from pdpd.adapters.rate_budget import RateBudget, UnlimitedRateBudget
+from pdpd.adapters.registry import build_adapter
+from pdpd.config import InstanceConfig
+from pdpd.db.models.identity import Store
+from pdpd.db.models.jobs import Job
+from pdpd.db.session import build_sessionmaker
+from pdpd.workers import queue
+from pdpd.workers.ingest import run_ingest
+
+#: The job kinds this build's worker handles. Bulk / watch / metrics / digest land in later
+#: milestones and register their handlers here then.
+DEFAULT_KINDS: tuple[str, ...] = ("ingest",)
+
+#: Kind → handler. A handler is ``(db, job, adapter) -> object``; it owns its own commits.
+JobHandler = Callable[[DbSession, Job, PlatformAdapter], object]
+DEFAULT_HANDLERS: dict[str, JobHandler] = {"ingest": run_ingest}
+
+#: How an adapter is built for a job's store — ``(platform, budget) -> adapter``.
+AdapterFactory = Callable[[str, RateBudget], PlatformAdapter]
+#: How a per-store rate budget is minted for a job run.
+BudgetFactory = Callable[[], RateBudget]
+
+
+def _default_adapter_factory(platform: str, budget: RateBudget) -> PlatformAdapter:
+    return build_adapter(platform, budget=budget)
+
+
+class Worker:
+    """Consumes the job queue for one instance's engine.
+
+    ``adapter_factory`` / ``budget_factory`` are injectable so tests can drive a known adapter
+    and inspect a known rate budget; production uses the registry and an unlimited budget
+    (the real per-platform token bucket is a later tuning task at the same seam).
+    """
+
+    def __init__(
+        self,
+        engine: Engine,
+        *,
+        kinds: Sequence[str] = DEFAULT_KINDS,
+        handlers: dict[str, JobHandler] | None = None,
+        adapter_factory: AdapterFactory = _default_adapter_factory,
+        budget_factory: BudgetFactory = UnlimitedRateBudget,
+        lease_seconds: int = queue.DEFAULT_LEASE_SECONDS,
+        cooldown_seconds: int = queue.DEFAULT_COOLDOWN_SECONDS,
+        max_attempts: int = queue.DEFAULT_MAX_ATTEMPTS,
+    ) -> None:
+        self._maker: sessionmaker[DbSession] = build_sessionmaker(engine)
+        self._kinds = tuple(kinds)
+        self._handlers = handlers if handlers is not None else dict(DEFAULT_HANDLERS)
+        self._adapter_factory = adapter_factory
+        self._budget_factory = budget_factory
+        self._lease = lease_seconds
+        self._cooldown = cooldown_seconds
+        self._max_attempts = max_attempts
+        self._stop = threading.Event()
+
+    @property
+    def kinds(self) -> tuple[str, ...]:
+        """The job kinds this worker claims."""
+        return self._kinds
+
+    # --- one tick --------------------------------------------------------------------------
+    def run_once(self) -> bool:
+        """Claim and process at most one job. Returns ``True`` iff a job was claimed.
+
+        When nothing is claimable, any paused jobs past their cooldown are reactivated so a
+        rate-budget backoff eventually resumes.
+        """
+        with self._maker() as db:
+            job = queue.claim_job(db, kinds=self._kinds, lease_seconds=self._lease)
+            if job is None:
+                queue.reactivate_paused_jobs(db, kinds=self._kinds, cooldown_seconds=self._cooldown)
+                db.commit()
+                return False
+            db.commit()  # make the claim durable and release the FOR UPDATE row lock
+            job_id = job.id
+
+        with self._maker() as db:
+            job = db.get(Job, job_id)
+            if job is None:  # pragma: no cover - a claimed job cannot vanish
+                return True
+            try:
+                adapter = self._adapter_for(db, job)
+                self._handlers[job.kind](db, job, adapter)
+            except Exception as exc:  # noqa: BLE001 — a handler crash must not kill the worker
+                db.rollback()
+                self._account_failure(job_id, exc)
+        return True
+
+    def _adapter_for(self, db: DbSession, job: Job) -> PlatformAdapter:
+        store = db.get(Store, job.store_id)
+        if store is None:  # pragma: no cover - a job's store FK guarantees this
+            raise LookupError(f"job {job.id} references a missing store {job.store_id}")
+        return self._adapter_factory(store.platform, self._budget_factory())
+
+    def _account_failure(self, job_id: uuid.UUID, exc: Exception) -> None:
+        """A handler crashed: park the job as ``failed`` once attempts are exhausted, else leave
+        it ``running`` for the lease to reclaim (its last committed page is intact)."""
+        with self._maker() as db:
+            job = db.get(Job, job_id)
+            if job is None:  # pragma: no cover
+                return
+            if (job.attempts or 0) >= self._max_attempts:
+                queue.fail_job(db, job, error=f"{type(exc).__name__}: {exc}")
+            db.commit()
+
+    # --- loop ------------------------------------------------------------------------------
+    def run_forever(self, *, poll_interval: float = 1.0) -> None:  # pragma: no cover - loop
+        """Process jobs until :meth:`stop` is called, sleeping ``poll_interval`` when idle."""
+        while not self._stop.is_set():
+            did_work = self.run_once()
+            if not did_work:
+                self._stop.wait(poll_interval)
+
+    def stop(self) -> None:  # pragma: no cover - loop control
+        self._stop.set()
+
+
+# --- worker-mode entry (attach to a running instance) --------------------------------------
+@dataclass
+class WorkerAttachment:
+    """A worker's handle on a running instance: its engine (loopback TCP to the cluster)."""
+
+    config: InstanceConfig
+    engine: Engine
+
+
+def attach(config: InstanceConfig) -> WorkerAttachment:
+    """Attach to an already-running instance's cluster — no lock, no cluster start.
+
+    Worker mode does not own the instance (the API process does); it only needs a connection to
+    the same Postgres. The superuser password is read from the instance's keyring (under the
+    data dir), the same seam the owner uses.
+    """
+    from pdpd.runtime import make_engine
+    from pdpd.seams import build_seams
+
+    seams = build_seams(config)
+    engine = make_engine(config, seams)
+    return WorkerAttachment(config=config, engine=engine)
+
+
+def run_worker(config: InstanceConfig, *, poll_interval: float = 1.0) -> int:  # pragma: no cover
+    """Attach to the instance and run the worker loop until interrupted (the ``--worker`` mode)."""
+    attachment = attach(config)
+    worker = Worker(attachment.engine)
+    print(
+        f"pdpd worker attached: {config.data_dir}\n"
+        f"  db   {config.host}:{config.db_port}\n"
+        f"  handling: {', '.join(worker.kinds)}",
+        flush=True,
+    )
+    try:
+        worker.run_forever(poll_interval=poll_interval)
+    except KeyboardInterrupt:
+        worker.stop()
+    finally:
+        attachment.engine.dispose()
+    return 0
+
+
+__all__ = [
+    "DEFAULT_KINDS",
+    "DEFAULT_HANDLERS",
+    "Worker",
+    "WorkerAttachment",
+    "attach",
+    "run_worker",
+]

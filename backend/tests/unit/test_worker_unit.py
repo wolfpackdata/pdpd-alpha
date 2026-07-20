@@ -1,0 +1,53 @@
+"""Unit-level checks for the worker/webhook plumbing that need no Postgres.
+
+The queue and ingest behaviours are inherently database-shaped (SKIP LOCKED, transactions) and
+live in the component suite; what is genuinely unit-testable here is the webhook dedupe-key
+derivation and the worker's static dispatch wiring.
+"""
+
+from __future__ import annotations
+
+import hashlib
+
+import pytest
+
+from pdpd.webhooks.receipt import _dedupe_key
+from pdpd.workers.ingest import _progress, run_ingest
+from pdpd.workers.runtime import DEFAULT_HANDLERS, DEFAULT_KINDS
+
+pytestmark = pytest.mark.unit
+
+
+def test_dedupe_key_prefers_delivery_id() -> None:
+    assert _dedupe_key("delivery-123", b"whatever") == "delivery-123"
+
+
+def test_dedupe_key_falls_back_to_payload_hash() -> None:
+    payload = b'{"topic":"product.update"}'
+    key = _dedupe_key(None, payload)
+    assert key == "sha256:" + hashlib.sha256(payload).hexdigest()
+    # Empty string delivery id is treated as absent (falls back to the hash).
+    assert _dedupe_key("", payload) == key
+
+
+def test_dedupe_key_is_stable_and_distinguishes_payloads() -> None:
+    a = _dedupe_key(None, b"payload-a")
+    b = _dedupe_key(None, b"payload-b")
+    assert a != b
+    assert _dedupe_key(None, b"payload-a") == a  # deterministic
+
+
+def test_ingest_is_the_registered_handler_for_ingest_jobs() -> None:
+    assert DEFAULT_KINDS == ("ingest",)
+    assert DEFAULT_HANDLERS["ingest"] is run_ingest
+
+
+def test_progress_shape_carries_the_fields_the_status_endpoint_reads() -> None:
+    p = _progress("full", 12, 3, "paging", "30")
+    assert p == {
+        "mode": "full",
+        "items_upserted": 12,
+        "pages": 3,
+        "phase": "paging",
+        "next_cursor": "30",
+    }

@@ -126,6 +126,22 @@ DUPLICATE_MOUNT_BODY = (
     "<p>A low oak stool, hand-shaped and oiled, steady enough to stand on for years.</p>"
 )
 
+# Issue #53 — the **prose-bearing wrapper**. ``fence_and_mask`` only masks a hooked element when
+# it carries no visible prose, so a wrapper holding both a JS hook and visible copy produced zero
+# mask tokens and was keyed on nothing at all. Unlike every #51 face — which sat inside a masked
+# token the editing agent never saw — this one is *editable*, so an ordinary NL rewrite could drop
+# it and the judge returned ``pass``. Each row below is a silent pass on ``develop`` @ b4acc90.
+PROSE_WRAPPER_BODY = (
+    '<div data-widget="reviews" data-shop="acme">Customer reviews load here.</div>'
+    '<div data-size-chart="tee"><p>Measurements in inches.</p>'
+    "<table><tr><th>Size</th><th>Chest</th></tr><tr><td>S</td><td>36</td></tr></table></div>"
+    '<div data-section="sizing"><p>Runs small; size up.</p>'
+    '<span data-fit="true">Order one size up.</span></div>'
+    '<div aria-labelledby="care-hd" data-care-app="tee">Care instructions load here.</div>'
+    '<h2 id="care-hd">Care</h2>'
+    "<p>A low oak stool, hand-shaped and oiled, steady enough to stand on for years.</p>"
+)
+
 
 def _swap_prose(body: str) -> str:
     """A safe rewrite: churn only prose text, leaving every load-bearing entity byte-identical."""
@@ -512,6 +528,63 @@ def _build_cases() -> list[HazardCase]:
             expect_kinds=("attr_value",),
         )
     )
+    # --- Issue #53: the prose-bearing wrapper, the first *reachable* silent-pass class ----------
+    _PROSE_WRAPPER_FACES = [
+        (
+            # The whole hooked-and-visible block deleted — the shape an ordinary "tighten this
+            # page" turn produces, because the model can see and edit it.
+            "hooked_prose_wrapper_dropped",
+            '<div data-widget="reviews" data-shop="acme">Customer reviews load here.</div>',
+            "",
+        ),
+        (
+            # The copy is kept verbatim and only the hooks are stripped — a "clean up the markup"
+            # rewrite. Nothing visible changes; the reviews app silently stops mounting.
+            "hooked_prose_wrapper_hooks_stripped",
+            '<div data-widget="reviews" data-shop="acme">Customer reviews load here.</div>',
+            "<div>Customer reviews load here.</div>",
+        ),
+        (
+            # A hooked child *inside* a prose-bearing wrapper — neither is masked, so on develop
+            # the whole subtree was invisible to the subset assertion.
+            "nested_hooked_prose_child_dropped",
+            '<span data-fit="true">Order one size up.</span>',
+            "",
+        ),
+        (
+            # An aria-wired wrapper: aria-labelledby names another element, so losing it breaks
+            # the wiring as surely as losing a data-* hook.
+            "aria_wired_prose_wrapper_dropped",
+            '<div aria-labelledby="care-hd" data-care-app="tee">Care instructions load here.</div>',
+            "",
+        ),
+    ]
+    for face_id, marker, replacement in _PROSE_WRAPPER_FACES:
+        assert marker in PROSE_WRAPPER_BODY, f"marker not in body: {marker!r}"
+        cases.append(
+            HazardCase(
+                id=f"prose_wrapper:{face_id}",
+                platform="prose_wrapper",
+                entity_class="hooked_wrapper",
+                original=PROSE_WRAPPER_BODY,
+                candidate=PROSE_WRAPPER_BODY.replace(marker, replacement, 1),
+                expect_outcome="hard_fail",
+                expect_kinds=("hooked_wrapper",),
+            )
+        )
+    # The hook survives but its *value* is emptied — the wrapper is still there, the app it
+    # configures is not. Pins that the rule keys name=value, not merely the attribute's presence.
+    cases.append(
+        HazardCase(
+            id="prose_wrapper:hook_value_emptied",
+            platform="prose_wrapper",
+            entity_class="hooked_wrapper",
+            original=PROSE_WRAPPER_BODY,
+            candidate=_empty_attr(PROSE_WRAPPER_BODY, "data-shop"),
+            expect_outcome="hard_fail",
+            expect_kinds=("hooked_wrapper",),
+        )
+    )
     cases.append(
         HazardCase(
             id="bigcommerce:injection_js_url",
@@ -540,6 +613,24 @@ SAFE_REWRITES: list[tuple[str, str, str]] = [
     # an ordinary prose edit fail on a template-heavy or duplicate-mount page.
     ("template_mount", TEMPLATE_MOUNT_BODY, _swap_prose(TEMPLATE_MOUNT_BODY)),
     ("duplicate_mount", DUPLICATE_MOUNT_BODY, _swap_prose(DUPLICATE_MOUNT_BODY)),
+    # Issue #53 — the measured anti-over-protection guard. The #53 rule keys hooks on elements the
+    # model *can* edit, so the prose inside a hooked wrapper is exactly where a false positive
+    # would surface. This rewrite rephrases the visible copy of every hooked wrapper on the page
+    # and must still pass: the rule keys the hooks, never the contents.
+    (
+        "prose_wrapper",
+        PROSE_WRAPPER_BODY,
+        PROSE_WRAPPER_BODY.replace(
+            "Customer reviews load here.", "Read what other customers think."
+        )
+        .replace(
+            "<p>Measurements in inches.</p>",
+            "<p>All measurements are in inches, taken flat across the garment.</p>",
+        )
+        .replace("<p>Runs small; size up.</p>", "<p>This style runs small — size up.</p>")
+        .replace("Order one size up.", "We suggest going up one size.")
+        .replace("Care instructions load here.", "Full care instructions are below."),
+    ),
 ]
 
 # Every hard-fail class the corpus must exercise (the coverage assertion — no class silently
@@ -567,5 +658,9 @@ REQUIRED_HARD_FAIL_CLASSES = frozenset(
         # Issue #51 round 1 — the structural floor under a hooked wrapper, whose ``mount:<hook>``
         # key is content-insensitive: a subtree child that is neither atomic nor attribute-bearing.
         "nested_element",
+        # Issue #53 — a JS hook on an element the mask leaves in place because it carries visible
+        # prose. The first silent-pass class that was *reachable* by an ordinary rewrite, so it
+        # must never quietly drop out of the gate.
+        "hooked_wrapper",
     }
 )

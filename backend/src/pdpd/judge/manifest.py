@@ -105,6 +105,13 @@ _ATTR_VALUE_HASH_OVER = 120
 _MEDIA_TAGS = ("img", "source", "picture")
 _MEDIA_URL_ATTRS = ("src", "srcset", "data-src", "poster")
 
+# Non-``data-*`` attributes that act as a JS mount hook on an element the mask leaves in place
+# (issue #53). ``aria-labelledby`` names another element and is a real wiring attribute;
+# ``aria-label`` is deliberately **excluded** — it is a human-readable label that an ordinary
+# prose rewrite legitimately rephrases, so keying it would fail clean rewrites. ``id`` is
+# excluded for the reason given in :func:`_hook_entities`.
+_HOOK_ATTRS = ("aria-labelledby", "aria-controls")
+
 # Inline event-handler attributes and the javascript: scheme — executable surface the rewrite must
 # never *introduce* (the BigCommerce unescaped-description threat; risk research §3, §BigCommerce).
 _ON_HANDLER_RE = re.compile(r"^on[a-z]+$", re.IGNORECASE)
@@ -523,9 +530,59 @@ def is_affiliate_link(url: str) -> bool:
     return any(marker in low for marker in _AFFILIATE_MARKERS)
 
 
-def _parse_light(fragment: str) -> tuple[frozenset[str], tuple[str, ...], int, int, bool]:
+def _is_inside_atomic(tag: Tag, root: Tag) -> bool:
+    """Whether ``tag`` sits inside a subtree the mask takes wholesale (already keyed elsewhere)."""
+    parent = tag.parent
+    while parent is not None and parent is not root:
+        if isinstance(parent, Tag) and is_atomic(parent):
+            return True
+        parent = parent.parent
+    return False
+
+
+def _hook_entities(tag: Tag) -> list[Entity]:
+    """One hard entity per JS-hook attribute on an *unmasked* element (issue #53).
+
+    ``fence_and_mask`` only masks a hooked element when it carries **no visible prose** — a
+    wrapper that holds both a hook and prose is prose, and its contents are the rewriter's to
+    edit. That is the right masking boundary, but it left the element itself keyed on *nothing*:
+    it produced zero mask tokens, so the subset assertion never saw it, and stripping
+    ``data-widget="reviews"`` off a visible "Customer reviews load here." block — or deleting the
+    block outright — returned ``pass`` on a page whose app would no longer mount.
+
+    Unlike everything in :func:`_nested_entities`, this element is **editable**, so the rule is
+    deliberately the narrowest one that closes the hole: key the *hooks*, never the contents. A
+    rewrite may rephrase every word inside the wrapper and still hold the key; only dropping or
+    emptying the hook itself is a loss. ``id`` is excluded — an unreferenced id is not a mount
+    hook, ids that matter are already asserted through ``reference_obligations`` and
+    ``selector_obligations``, and heading ids churn legitimately in an ordinary rewrite.
+    """
+    entities: list[Entity] = []
+    for name, raw in tag.attrs.items():
+        if not (name.startswith("data-") or name in _HOOK_ATTRS):
+            continue
+        value = " ".join(raw) if isinstance(raw, list) else str(raw)
+        value = value.strip()
+        if not value:
+            continue
+        keyed = value if len(value) <= _ATTR_VALUE_HASH_OVER else f"sha256:{_sha(value)}"
+        entities.append(
+            Entity(
+                key=f"hook:{name}={keyed}",
+                kind="hooked_wrapper",
+                severity=HARD,
+                detail=f'{name}="{keyed}"',
+            )
+        )
+    return entities
+
+
+def _parse_light(
+    fragment: str,
+) -> tuple[frozenset[str], tuple[str, ...], int, int, bool, list[Entity]]:
     """One extra parse for what masking does not record: media links, headings, tables, text len,
-    and whether the candidate introduced executable surface (a ``javascript:`` url or ``on*``)."""
+    whether the candidate introduced executable surface (a ``javascript:`` url or ``on*``), and
+    the JS hooks carried by elements the mask leaves in place (issue #53)."""
     soup = BeautifulSoup(f"<{_WRAP}>{fragment}</{_WRAP}>", "html5lib")
     root = soup.find(_WRAP)
 
@@ -533,9 +590,15 @@ def _parse_light(fragment: str) -> tuple[frozenset[str], tuple[str, ...], int, i
     headings: list[str] = []
     tables = 0
     introduced_executable = False
+    hooks: list[Entity] = []
 
     for tag in root.find_all(True):
         name = tag.name
+        # Hooks on unmasked elements. Atomic elements and everything inside an atomic subtree are
+        # already keyed by the token walk (``mount:`` / ``attrval:`` / ``nested:``), so this is
+        # the exact complement of that walk — no key is emitted twice.
+        if not is_atomic(tag) and not _is_inside_atomic(tag, root):
+            hooks.extend(_hook_entities(tag))
         # Media links — image/media source urls, excluding tracker pixels (Tier-0 entities).
         if name in _MEDIA_TAGS and not is_tracker_img(tag):
             for attr in _MEDIA_URL_ATTRS:
@@ -561,7 +624,7 @@ def _parse_light(fragment: str) -> tuple[frozenset[str], tuple[str, ...], int, i
                     introduced_executable = True
 
     visible_len = len(visible_prose(root))
-    return frozenset(media), tuple(headings), tables, visible_len, introduced_executable
+    return frozenset(media), tuple(headings), tables, visible_len, introduced_executable, hooks
 
 
 def extract_manifest(fragment: str) -> JudgeManifest:
@@ -614,7 +677,17 @@ def extract_manifest(fragment: str) -> JudgeManifest:
                 key=f"link:{href}", kind="hyperlink", severity=SOFT, detail=href
             )
 
-    media_links, heading_outline, table_count, visible_len, _introduced = _parse_light(fragment)
+    media_links, heading_outline, table_count, visible_len, _introduced, hooks = _parse_light(
+        fragment
+    )
+
+    # Issue #53 — JS hooks on elements the mask leaves in place (a wrapper carrying both a hook
+    # and visible prose). Counted like the token-sourced entities, so two wrappers sharing one
+    # hook value are two obligations and dropping one of them is a loss.
+    for entity in hooks:
+        entities[entity.key] = entity
+        counts[entity.key] = counts.get(entity.key, 0) + 1
+
     for url in media_links:
         entities[f"media:{url}"] = Entity(
             key=f"media:{url}", kind="media_link", severity=SOFT, detail=url
@@ -643,7 +716,7 @@ def extract_manifest(fragment: str) -> JudgeManifest:
 
 def introduced_executable(fragment: str) -> bool:
     """Whether ``fragment`` carries a ``javascript:`` url or an ``on*`` handler (injection scan)."""
-    _media, _headings, _tables, _len, executable = _parse_light(fragment)
+    _media, _headings, _tables, _len, executable, _hooks = _parse_light(fragment)
     return executable
 
 

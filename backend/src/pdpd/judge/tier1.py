@@ -65,7 +65,7 @@ def _cause(kind: str, detail: str) -> str:
         # Grouped on the outermost element of the lost path — "every product lost the same piece of
         # the same widget" is one fix, whatever depth it sat at.
         return f"widget-internals:{detail.split('>', 1)[0]}"
-    if kind == "attr_value":
+    if kind in ("attr_value", "hooked_wrapper"):
         # Grouped on the attribute name — "every product lost its data-config" is one fix.
         return f"attribute:{detail.split('=', 1)[0]}"
     if kind in ("tracker_pixel", "noscript"):

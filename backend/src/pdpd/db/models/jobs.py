@@ -17,7 +17,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from pdpd.db.base import Base
 from pdpd.db.models._common import created_at, uuid_pk
 
-JOB_KIND = sa.Enum("ingest", "bulk", "watch", "metrics", "digest", name="job_kind")
+JOB_KIND = sa.Enum("ingest", "bulk", "watch", "metrics", "digest", "lifetime", name="job_kind")
 JOB_STATE = sa.Enum("pending", "running", "paused", "succeeded", "failed", name="job_state")
 
 

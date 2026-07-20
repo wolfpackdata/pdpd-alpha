@@ -89,11 +89,29 @@ class UndoOut(BaseModel):
     message: str | None
 
 
+class DraftRequest(BaseModel):
+    # When the 10-draft cap is hit, the caller re-submits naming a draft to discard first
+    # (the oldest is the one-click default). Absent on a normal save.
+    discard_version_id: str | None = None
+
+
 class DraftOut(BaseModel):
     version_id: str
     kind: str
     content_hash: str
     turn_count: int
+
+
+class DraftSummaryOut(BaseModel):
+    version_id: str
+    content_hash: str
+    created_at: str
+
+
+class DraftsOut(BaseModel):
+    cap: int
+    count: int
+    drafts: list[DraftSummaryOut]
 
 
 # --- helpers ---------------------------------------------------------------------------------
@@ -239,23 +257,85 @@ def undo_turn(
     )
 
 
+@router.get("/{store_id}/editor/pdps/{pdp_id}/drafts", response_model=DraftsOut)
+def list_drafts(
+    store_id: uuid.UUID,
+    pdp_id: uuid.UUID,
+    _ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    db: DbSession = Depends(get_db),
+) -> DraftsOut:
+    """This PDP's draft PDPs, oldest first — the draft economics view (spec 01 §4.3)."""
+    drafts = editing_service.list_drafts(db, store_id=store_id, pdp_id=pdp_id)
+    return DraftsOut(
+        cap=editing_service.DRAFT_CAP,
+        count=len(drafts),
+        drafts=[
+            DraftSummaryOut(
+                version_id=str(d.version_id),
+                content_hash=d.content_hash,
+                created_at=d.created_at.isoformat(),
+            )
+            for d in drafts
+        ],
+    )
+
+
 @router.post("/{store_id}/editor/pdps/{pdp_id}/draft", response_model=DraftOut)
 def save_draft(
     store_id: uuid.UUID,
     pdp_id: uuid.UUID,
+    payload: DraftRequest | None = None,
     ctx: AuthContext = Depends(current_session),
     _membership: StoreUser = Depends(require_membership),
     _csrf: AuthContext = Depends(require_csrf),
     db: DbSession = Depends(get_db),
     seams: Seams = Depends(get_seams),
 ) -> DraftOut:
-    """Save the current WIP as a draft PDP — a ``pdp_version`` fork, ``kind=draft`` (spec 01 §4)."""
+    """Save the current WIP as a draft PDP — a ``pdp_version`` fork, ``kind=draft`` (spec 01 §4).
+
+    At the 10-draft cap the save is refused **409** with the discard prompt (the drafts and the
+    oldest as the one-click default); re-submit with ``discard_version_id`` to discard one first.
+    """
+    discard_id = None
+    if payload is not None and payload.discard_version_id is not None:
+        discard_id = uuid.UUID(payload.discard_version_id)
     try:
         saved = editing_service.save_as_draft(
-            db, store_id=store_id, pdp_id=pdp_id, user_id=ctx.user.id, blobs=seams.blobs
+            db,
+            store_id=store_id,
+            pdp_id=pdp_id,
+            user_id=ctx.user.id,
+            blobs=seams.blobs,
+            discard_version_id=discard_id,
         )
     except editing_service.NoLoadableVersionError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except editing_service.DraftNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except editing_service.DraftCapReached as exc:
+        # The discard prompt shape: the current drafts + the oldest as the one-click default.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "reason": "draft_cap_reached",
+                "message": str(exc),
+                "cap": exc.cap,
+                "default_discard_version_id": (
+                    str(exc.default_discard_version_id)
+                    if exc.default_discard_version_id is not None
+                    else None
+                ),
+                "drafts": [
+                    {
+                        "version_id": str(d.version_id),
+                        "content_hash": d.content_hash,
+                        "created_at": d.created_at.isoformat(),
+                    }
+                    for d in exc.drafts
+                ],
+            },
+        ) from exc
 
     return DraftOut(
         version_id=str(saved.version.id),
@@ -263,3 +343,23 @@ def save_draft(
         content_hash=saved.version.content_hash,
         turn_count=saved.turn_count,
     )
+
+
+@router.delete(
+    "/{store_id}/editor/pdps/{pdp_id}/drafts/{version_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def discard_draft(
+    store_id: uuid.UUID,
+    pdp_id: uuid.UUID,
+    version_id: uuid.UUID,
+    _ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    _csrf: AuthContext = Depends(require_csrf),
+    db: DbSession = Depends(get_db),
+) -> None:
+    """Discard a draft PDP — its draft media cascades away with it (spec 01 §5). 204 on success."""
+    try:
+        editing_service.discard_draft(db, store_id=store_id, pdp_id=pdp_id, version_id=version_id)
+    except editing_service.DraftNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc

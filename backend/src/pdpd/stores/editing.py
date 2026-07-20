@@ -39,21 +39,30 @@ from pdpd.stores import context as context_service
 
 __all__ = [
     "UNDO_DEPTH",
+    "DRAFT_CAP",
     "NoLoadableVersionError",
+    "DraftCapReached",
+    "DraftNotFoundError",
     "LoadedCss",
     "LoadedSession",
     "TurnApplied",
     "UndoOutcome",
     "DraftSaved",
+    "DraftSummary",
     "load_pdp",
     "apply_turn",
     "undo",
     "save_as_draft",
+    "list_drafts",
+    "discard_draft",
 ]
 
 # Server-side undo depth — "last N turns" (accepted assumption, spec 02 §3). The client mirrors a
 # deeper history; this is the durable floor.
 UNDO_DEPTH = 20
+
+# Draft economics: up to 10 draft PDPs per PDP; an 11th prompts a discard (spec 01 §4.3).
+DRAFT_CAP = 10
 
 # The one load-bearing field the editing agent rewrites; the WIP body lives here.
 _BODY_FIELD = "description"
@@ -61,6 +70,37 @@ _BODY_FIELD = "description"
 
 class NoLoadableVersionError(Exception):
     """The PDP has no pristine/live version to load (nothing has been captured for it yet)."""
+
+
+class DraftNotFoundError(Exception):
+    """The referenced draft does not exist as a draft version of this PDP in this store."""
+
+
+@dataclass(frozen=True)
+class DraftSummary:
+    """One draft PDP, for the cap's discard prompt and draft management (spec 01 §4.3)."""
+
+    version_id: uuid.UUID
+    content_hash: str
+    created_at: dt.datetime
+
+
+class DraftCapReached(Exception):
+    """Saving would exceed the 10-draft cap; the caller must prompt a discard (spec 01 §4.3).
+
+    Carries the discard prompt's shape: the current drafts oldest-first and the **oldest** as the
+    one-click default discard candidate.
+    """
+
+    def __init__(self, drafts: list[DraftSummary]) -> None:
+        self.drafts = drafts
+        self.cap = DRAFT_CAP
+        # Oldest is the one-click default (spec 01 §4.3).
+        self.default_discard_version_id = drafts[0].version_id if drafts else None
+        super().__init__(
+            f"this PDP already has {len(drafts)} draft PDPs (the cap is {DRAFT_CAP}); "
+            "discard one to save another"
+        )
 
 
 @dataclass(frozen=True)
@@ -373,6 +413,43 @@ def undo(
 
 
 # --- save as draft ---------------------------------------------------------------------------
+def list_drafts(db: DbSession, *, store_id: uuid.UUID, pdp_id: uuid.UUID) -> list[DraftSummary]:
+    """This PDP's current draft PDPs, **oldest first** (the discard prompt's ordering)."""
+    rows = db.scalars(
+        select(PdpVersion)
+        .where(
+            PdpVersion.store_id == store_id,
+            PdpVersion.pdp_id == pdp_id,
+            PdpVersion.kind == "draft",
+        )
+        .order_by(PdpVersion.created_at.asc(), PdpVersion.id.asc())
+    )
+    return [
+        DraftSummary(version_id=r.id, content_hash=r.content_hash, created_at=r.created_at)
+        for r in rows
+    ]
+
+
+def discard_draft(
+    db: DbSession, *, store_id: uuid.UUID, pdp_id: uuid.UUID, version_id: uuid.UUID
+) -> None:
+    """Discard (delete) a draft PDP. Its draft media cascades away with it (spec 01 §5).
+
+    Only a ``kind=draft`` version of this PDP is deletable (the DB triggers already forbid
+    deleting a ``baseline``/``published`` row); a discarded draft is unrecoverable.
+    """
+    draft = db.get(PdpVersion, version_id)
+    if (
+        draft is None
+        or draft.store_id != store_id
+        or draft.pdp_id != pdp_id
+        or draft.kind != "draft"
+    ):
+        raise DraftNotFoundError(f"no draft {version_id} on this PDP")
+    db.delete(draft)  # ON DELETE CASCADE removes the draft's media (spec 01 §5)
+    db.flush()
+
+
 def save_as_draft(
     db: DbSession,
     *,
@@ -380,16 +457,28 @@ def save_as_draft(
     pdp_id: uuid.UUID,
     user_id: uuid.UUID,
     blobs: BlobStore,
+    discard_version_id: uuid.UUID | None = None,
 ) -> DraftSaved:
     """Fork the current WIP into a ``pdp_version`` (``kind=draft``) — keeping a direction.
 
     The WIP itself never enters version history; this is the explicit fork (spec 01 §4.2). The
     draft's content is content-addressed and its body spills to the blob seam over the threshold,
-    exactly like any version. The 10-per-PDP cap and the 30-day lifetime are unit 3's rules.
+    exactly like any version.
+
+    **The 10-draft cap (spec 01 §4.3):** at the cap, the save is refused with
+    :class:`DraftCapReached` (carrying the discard prompt) unless ``discard_version_id`` names a
+    draft to discard first — the oldest being the one-click default the caller offers.
     """
     wip = _load_wip(db, store_id, pdp_id, user_id)
     if wip is None:
         raise NoLoadableVersionError("no editing session is loaded for this PDP")
+
+    if discard_version_id is not None:
+        discard_draft(db, store_id=store_id, pdp_id=pdp_id, version_id=discard_version_id)
+
+    drafts = list_drafts(db, store_id=store_id, pdp_id=pdp_id)
+    if len(drafts) >= DRAFT_CAP:
+        raise DraftCapReached(drafts)
 
     logical_fields = dict(wip.current_fields)
     digest = content_hash(logical_fields)

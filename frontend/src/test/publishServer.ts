@@ -104,16 +104,25 @@ export function publishResult(over: Partial<PublishResult> = {}): PublishResult 
 }
 
 export function checkResult(over: Partial<CheckResult> = {}): CheckResult {
-  return {
+  const merged: CheckResult = {
     status: "verified",
     message:
       "Found it — your live page is showing the new description. It's recorded as this page's " +
       "current published version, and tracking starts from now.",
     verified: true,
+    settled: true,
     ratio: 1,
     version_id: "version-2",
     diff_ref: "blob:diff-2",
     ...over,
+  };
+  // Derive `settled` from the status the way the server does, so a fixture that overrides the
+  // status can't silently drift from the rule the panel branches on.
+  return {
+    ...merged,
+    settled:
+      over.settled ??
+      (merged.status === "verified" || merged.status === "already_published"),
   };
 }
 

@@ -337,3 +337,175 @@ def test_clean_pages_cost_zero_model_calls(migrated_instance):
 
     assert result.status == free.VERIFIED
     assert gateway.calls == 0, "tier 1 decided a clean page — no escalation should have happened"
+
+
+# --- regression: verification must measure the merchant's *delta* (round-1 F1) ------------------
+# A ~800-character body, which is what a real product description looks like. At this length a
+# small edit is a rounding error to whole-value containment — an untouched page still "contains"
+# ~95% of the candidate — so containment alone reported `verified` and committed a published
+# version for a page the merchant had never pasted into. The short (~125 char) fixtures above
+# missed it entirely: on those, a one-phrase edit happens to land just under the threshold, so
+# the assertion passed on an artifact of fixture length rather than on behaviour.
+REALISTIC_BASELINE = (
+    "<p>The Nordic wool throw is woven from long-staple Gotland wool on a shuttle loom in a mill "
+    "that has run since 1892. It weighs 2.4 kilograms, which is heavy enough to sit still on a "
+    "sofa and warm enough to sleep under in an unheated room. The weave is a four-shaft twill, "
+    "tight enough that it sheds a spilled drink before it soaks, and the selvedge is finished by "
+    "hand so it will not unravel where a machine-locked edge would. Wash it cold on wool cycle "
+    "or, better, air it outside on a frosty morning and let the cold do the work. It will felt "
+    "very slightly over the first year and then stop, which is the point at which most owners "
+    "say it became theirs. Every throw carries a small woven tag with the loom number and the "
+    "year, and the colour is undyed: the greys and browns are the fleece.</p>"
+)
+REALISTIC_CANDIDATE = REALISTIC_BASELINE.replace(
+    "heavy enough to sit still", "weighty enough to stay put"
+)
+
+
+def _kinds(engine, pdp_id):
+    with build_sessionmaker(engine)() as db:
+        return [
+            v.kind
+            for v in db.scalars(
+                select(PdpVersion)
+                .where(PdpVersion.pdp_id == pdp_id)
+                .order_by(PdpVersion.live_from.asc())
+            )
+        ]
+
+
+def test_a_realistic_edit_that_was_never_pasted_is_never_verified(migrated_instance):
+    """The round-1 blocking defect, end to end: edited, live page untouched, nothing recorded.
+
+    The merchant copied, went away, and never pasted. The honest answer is "we couldn't find it"
+    — never a published version, and never "your live page is showing the new description."
+    """
+    fx = _seed(migrated_instance.engine, baseline=REALISTIC_BASELINE, candidate=REALISTIC_CANDIDATE)
+    adapter = MockShopifyAdapter()
+    _paste(adapter, REALISTIC_BASELINE)  # the live page shows the OLD copy, unchanged
+    _prepare(migrated_instance, fx)
+
+    result = _check(migrated_instance, fx, adapter)
+
+    assert result.status == free.NOT_FOUND_ON_PAGE, (
+        f"an unpasted edit reported {result.status!r} — the false success is back"
+    )
+    assert result.verified is False and result.version is None
+    assert "couldn't find the new description" in result.message
+    assert _kinds(migrated_instance.engine, fx.pdp_id) == ["baseline"]
+
+
+def test_the_same_realistic_edit_verifies_once_it_is_actually_pasted(migrated_instance):
+    """The true-positive arm — the fix must not buy its honesty with false refusals."""
+    fx = _seed(migrated_instance.engine, baseline=REALISTIC_BASELINE, candidate=REALISTIC_CANDIDATE)
+    adapter = MockShopifyAdapter()
+    _paste(adapter, REALISTIC_BASELINE)
+    _prepare(migrated_instance, fx)
+    _paste(adapter, REALISTIC_CANDIDATE)  # now the merchant really does it
+
+    result = _check(migrated_instance, fx, adapter)
+
+    assert result.status == free.VERIFIED, result.message
+    assert result.version is not None
+    assert _kinds(migrated_instance.engine, fx.pdp_id) == ["baseline", "published"]
+
+
+def test_a_truncated_paste_is_not_verified(migrated_instance):
+    """A paste missing its last 10% still scores ~0.90 on whole-value containment — and drops the
+    tail, which is exactly where the review widget and the structured data live."""
+    fx = _seed(migrated_instance.engine, baseline=REALISTIC_BASELINE, candidate=REALISTIC_CANDIDATE)
+    adapter = MockShopifyAdapter()
+    _prepare(migrated_instance, fx)
+    _paste(adapter, REALISTIC_CANDIDATE[: int(len(REALISTIC_CANDIDATE) * 0.9)])
+
+    result = _check(migrated_instance, fx, adapter)
+
+    assert result.status == free.NOT_FOUND_ON_PAGE, result.message
+    assert _kinds(migrated_instance.engine, fx.pdp_id) == ["baseline"]
+
+
+def test_a_deletion_the_merchant_never_made_is_not_verified(migrated_instance):
+    """An edit that only *removes* copy adds no new wording, so only the removed half catches it."""
+    shortened = REALISTIC_BASELINE.replace(
+        "Every throw carries a small woven tag with the loom number and the year, and the "
+        "colour is undyed: the greys and browns are the fleece.",
+        "",
+    )
+    fx = _seed(migrated_instance.engine, baseline=REALISTIC_BASELINE, candidate=shortened)
+    adapter = MockShopifyAdapter()
+    _paste(adapter, REALISTIC_BASELINE)  # the copy the merchant meant to delete is still live
+    _prepare(migrated_instance, fx)
+
+    result = _check(migrated_instance, fx, adapter)
+
+    assert result.status == free.NOT_FOUND_ON_PAGE, result.message
+    assert _kinds(migrated_instance.engine, fx.pdp_id) == ["baseline"]
+
+
+def test_an_edit_no_page_read_can_see_is_cannot_verify_not_verified(migrated_instance):
+    """A markup-only change leaves nothing observable on the rendered page.
+
+    Whole-value containment would have "verified" it against a page nobody touched. The honest
+    answer is that pdpd cannot confirm it — and, per the ruled distinction, that is *not* the
+    merchant being told their paste failed.
+    """
+    restyled = REALISTIC_BASELINE.replace("<p>", '<p class="lede">')
+    fx = _seed(migrated_instance.engine, baseline=REALISTIC_BASELINE, candidate=restyled)
+    adapter = MockShopifyAdapter()
+    _paste(adapter, REALISTIC_BASELINE)
+    _prepare(migrated_instance, fx)
+
+    result = _check(migrated_instance, fx, adapter)
+
+    assert result.status == free.CANNOT_VERIFY
+    assert "may well have worked" in result.message  # never blamed on the merchant
+    assert result.version is None
+    assert _kinds(migrated_instance.engine, fx.pdp_id) == ["baseline"]
+
+
+# --- regression: a repeat check is not a repeat publish (round-1 F2) ----------------------------
+def test_repeat_checks_never_pile_up_duplicate_published_versions(migrated_instance):
+    """Every successful check used to append another published row, close the previous one, and
+    file an empty diff of the body against itself — four checks, four rows. Now: one row, and an
+    honest "already recorded" for every check after the first."""
+    fx = _seed(migrated_instance.engine, baseline=REALISTIC_BASELINE, candidate=REALISTIC_CANDIDATE)
+    adapter = MockShopifyAdapter()
+    _prepare(migrated_instance, fx)
+    _paste(adapter, REALISTIC_CANDIDATE)
+
+    first = _check(migrated_instance, fx, adapter)
+    assert first.status == free.VERIFIED
+
+    for _ in range(3):
+        again = _check(migrated_instance, fx, adapter)
+        assert again.status == free.ALREADY_PUBLISHED, again.message
+        assert again.verified is False  # nothing new was recorded...
+        assert again.settled is True  # ...but the change *is* live and on record
+        assert "nothing new to record" in again.message
+
+    assert _kinds(migrated_instance.engine, fx.pdp_id) == ["baseline", "published"]
+
+    with build_sessionmaker(migrated_instance.engine)() as db:
+        meters = list(
+            db.scalars(
+                select(UsageEvent).where(
+                    UsageEvent.store_id == fx.store_id, UsageEvent.kind == "publish"
+                )
+            )
+        )
+        assert len(meters) == 1, "a repeat check billed a second publish"
+
+
+def test_checking_a_version_that_is_already_the_live_baseline_records_nothing(migrated_instance):
+    """The merchant checks without having changed anything — an answer, not a published row."""
+    fx = _seed(migrated_instance.engine, baseline=REALISTIC_BASELINE, candidate=REALISTIC_BASELINE)
+    adapter = MockShopifyAdapter()
+    _paste(adapter, REALISTIC_BASELINE)
+    _prepare(migrated_instance, fx)
+
+    result = _check(migrated_instance, fx, adapter)
+
+    assert result.status == free.ALREADY_PUBLISHED
+    assert result.version is None  # a baseline is not a published version
+    assert "Change something first" in result.message
+    assert _kinds(migrated_instance.engine, fx.pdp_id) == ["baseline"]

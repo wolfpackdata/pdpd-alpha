@@ -78,7 +78,11 @@ class PrepareOut(BaseModel):
 class CheckOut(BaseModel):
     status: str
     message: str
+    #: This check verified a paste and recorded a new version. Strict on purpose — a repeat check
+    #: on an already-recorded page is ``settled`` but not ``verified``: nothing new was recorded.
     verified: bool
+    #: The change is on the page and in history; there is nothing left for the merchant to retry.
+    settled: bool
     ratio: float
     version_id: str | None = None
     diff_ref: str | None = None
@@ -146,7 +150,9 @@ def check(
     """*"I pasted and launched, now check"* — read the live page and decide, honestly.
 
     Every outcome is a **200**: a paste that didn't land is information the merchant asked for,
-    not a server error. Only :data:`~pdpd.stores.free_publish.VERIFIED` carries a ``version_id``.
+    not a server error. Only :data:`~pdpd.stores.free_publish.VERIFIED` records a version — a
+    repeat check answers :data:`~pdpd.stores.free_publish.ALREADY_PUBLISHED` and records nothing,
+    so calling this twice can never put two published rows in history.
     """
     store = _store(db, store_id)
     try:
@@ -173,6 +179,7 @@ def check(
         status=result.status,
         message=result.message,
         verified=result.verified,
+        settled=result.settled,
         ratio=result.ratio,
         version_id=str(result.version.id) if result.version is not None else None,
         diff_ref=result.diff_ref,

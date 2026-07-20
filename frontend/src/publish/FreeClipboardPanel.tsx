@@ -141,10 +141,12 @@ export function FreeClipboardPanel({
       {check && (
         <div
           className={`free-check free-check-${check.status}`}
-          role={check.verified ? undefined : "alert"}
+          role={check.settled ? undefined : "alert"}
         >
           <p className="publish-body">{check.message}</p>
-          {!check.verified && (
+          {/* Retry only where retrying could change the answer. A settled check — the paste
+              landed, or it had already landed and been recorded — is done, not an alert. */}
+          {!check.settled && (
             <div className="free-actions">
               <button type="button" className="btn btn-secondary" onClick={keepWorking}>
                 {handoff.keep_working_label}

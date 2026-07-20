@@ -12,6 +12,38 @@ the scannable one.
 
 ### Fixed
 
+- **The free path no longer reports "verified" for a page the merchant never pasted into (M3 unit
+  5):** free-tier paste verification measured plain **containment of the candidate** in the live
+  page. That is the right question on the paid read-back — pdpd wrote the exact bytes and only
+  needs to absorb the platform's normalization — but the wrong one here, and it failed **open**: a
+  normal edit is a small delta on a large body, so an **untouched** page already contains ~95% of
+  the candidate. A realistic 800-character description with a three-word edit and **nothing
+  pasted** scored 0.95, reported `verified`, committed a `kind=published` /
+  `provenance=verified_paste` row, closed its predecessor, and told the merchant *"your live page
+  is showing the new description."* That contradicts the module's own "never a false success"
+  contract and spec 01 §8b (a verified paste is the **only** way a free version reaches history and
+  metrics), and it minted "edited" SKUs that were never edited on the live store. Verification now
+  measures the merchant's **change**: two new primitives, `delta_containment` (what the edit added
+  must be present, what it removed must be gone — both halves load-bearing, since `added` alone
+  misses a deletion-only edit and `removed` alone misses a pure append) and `tail_containment` (a
+  clipboard paste fails at the *end*, and a paste missing its last 15% still scored 0.85 whole-value
+  while dropping the review widget, the size-chart shortcode and the JSON-LD that live there), plus
+  an **entity-delta** check that every load-bearing entity the edit introduced is on the page. An
+  edit that changes no visible text and no entity is now an honest `cannot_verify` rather than a
+  verify — unknown is never verified. Truncated pastes are rejected from 50% through 95%. (#44)
+
+- **A repeat "now check" no longer publishes a second time (M3 unit 5):** `_commit_verified_paste`
+  had no already-published guard, so every successful check appended another `kind=published` row,
+  closed the previous one, filed an empty diff of the body against itself, and billed another
+  publish meter event — four checks produced four published versions. The panel hid the button
+  after a verified result, but a refresh, a re-entry into the flow, or any non-UI caller
+  duplicated. A check whose candidate already matches the current live version's content hash now
+  answers with the new `already_published` status and records nothing, mirroring the paid path's
+  `NothingToPublishError` guard as an answer rather than an error — asking "did my paste land?"
+  twice is a fair question with a true answer. The API carries `settled` alongside `verified` so
+  the UI can present a settled repeat check as done rather than as an alert with a retry button.
+  (#44)
+
 - **Auto-revert now restores every written field, not just the description (M3 unit 4):** the
   rollback / auto-revert path decided what to write back from a **second, hand-maintained address
   allowlist** that had drifted out of step with the pre-read capture — it omitted `tags`. A publish

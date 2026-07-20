@@ -230,6 +230,7 @@ export async function fetchClipboardHandoff(
 
 export type CheckStatus =
   | "verified"
+  | "already_published"
   | "not_found_on_page"
   | "page_unreadable"
   | "cannot_verify";
@@ -237,7 +238,10 @@ export type CheckStatus =
 export interface CheckResult {
   status: CheckStatus;
   message: string;
+  /** This check recorded a new version. Strict: a repeat check is `settled` but not `verified`. */
   verified: boolean;
+  /** The change is live and recorded — present it as done, with nothing to retry. */
+  settled: boolean;
   ratio: number;
   version_id: string | null;
   diff_ref: string | null;

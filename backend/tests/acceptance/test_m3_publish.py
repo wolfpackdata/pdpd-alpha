@@ -178,6 +178,38 @@ def _clean_rewrite(gid: str, storefront: Storefront) -> str:
     return live.replace("fits a wide range of vehicles", "fits a genuinely wide range of vehicles")
 
 
+# The free path's assertions only mean something at a realistic description length. The catalogue
+# fixtures run ~125 characters, and at that length a one-phrase edit lands just under the
+# containment threshold by accident — so a "bad paste fails" assertion passes on fixture length
+# rather than on behaviour, and the round-1 false-success defect hid underneath it. This lengthens
+# the live description to what a real merchant's looks like before the free path is exercised.
+_REALISTIC_TAIL = (
+    "<p>The housing is machined from 6061-T6 billet rather than cast, which is why it can be "
+    "run without the heat shield that cast units need in tight engine bays. The bearing is a "
+    "sealed double-row unit rated to 40,000 hours, and the seal is a double-lip nitrile that "
+    "tolerates the brake dust and road salt a wheel well actually sees. Torque the mounting "
+    "bolts to 45 Nm in a cross pattern and re-check them after the first 100 miles, because the "
+    "gasket takes a set. The connector is keyed and will only seat one way; if it does not drop "
+    "in with light thumb pressure, it is the wrong orientation and forcing it will break the "
+    "locking tab. Fitment is listed by year and trim on the compatibility tab.</p>"
+)
+
+
+def _lengthen(storefront: Storefront, gid: str) -> str:
+    """Give a product a realistic-length live description, written the way a merchant would."""
+    live = storefront.adapter().read_product(gid).description_html or ""
+    body = live + _REALISTIC_TAIL
+    storefront.adapter().write_fields(
+        gid,
+        (
+            MappedFieldWrite(
+                field=PdpField.DESCRIPTION, platform_address="descriptionHtml", value=body
+            ),
+        ),
+    )
+    return body
+
+
 def _versions(engine, pdp_id: str) -> list[PdpVersion]:
     with build_sessionmaker(engine)() as db:
         return list(
@@ -350,7 +382,13 @@ def test_m3_acceptance_flow(wired_app, migrated_instance, monkeypatch):
         assert clean_report.outcome == "pass"
 
     # === FREE: the clipboard hand-off =========================================================
-    free_candidate = _clean_rewrite(FREE_GID, storefront)
+    # Realistic length first — see `_lengthen`: at fixture length the free path's assertions
+    # measure the fixture, not the behaviour.
+    free_live = _lengthen(storefront, FREE_GID)
+    free_candidate = free_live.replace(
+        "fits a wide range of vehicles", "fits a genuinely wide range of vehicles"
+    )
+    assert free_candidate != free_live and len(free_live) > 700
     free_pdp = _seed_pdp(engine, store_id, storefront, FREE_GID, free_candidate)
 
     clip = client.post(
@@ -400,8 +438,29 @@ def test_m3_acceptance_flow(wired_app, migrated_instance, monkeypatch):
     assert pasted.live_until is None and free_versions[0].live_until is not None
     assert pasted.diff_ref is not None
 
+    # === FREE: a repeat check is not a repeat publish =========================================
+    # Asking "did it land?" twice must answer, not append a second published row and bill a
+    # second publish. Checked here rather than in isolation because the duplicate only shows up
+    # against a version that really did commit.
+    again = client.post(
+        f"/stores/{store_id}/free-publish/pdps/{free_pdp}/check", headers={"X-CSRF-Token": csrf}
+    )
+    assert again.status_code == 200, again.text
+    ag = again.json()
+    assert ag["status"] == "already_published"
+    assert ag["verified"] is False  # nothing new was recorded...
+    assert ag["settled"] is True  # ...but the merchant's change is live and on record
+    assert [v.kind for v in _versions(engine, free_pdp)] == ["baseline", "published"]
+
     # === FREE: a bad paste fails honestly, and history stays clean ============================
-    bad_candidate = _clean_rewrite(FREE_BAD_GID, storefront)
+    # The load-bearing free-path assertion. At a realistic description length a small edit is a
+    # rounding error to whole-value containment — an untouched page still "contains" ~95% of the
+    # candidate — so this only holds if verification measures the merchant's *delta*.
+    bad_live = _lengthen(storefront, FREE_BAD_GID)
+    bad_candidate = bad_live.replace(
+        "fits a wide range of vehicles", "fits a genuinely wide range of vehicles"
+    )
+    assert bad_candidate != bad_live and len(bad_live) > 700
     bad_pdp = _seed_pdp(engine, store_id, storefront, FREE_BAD_GID, bad_candidate)
     client.post(
         f"/stores/{store_id}/free-publish/pdps/{bad_pdp}/clipboard",
@@ -427,6 +486,7 @@ def test_m3_acceptance_flow(wired_app, migrated_instance, monkeypatch):
         cb["headline"],
         *cb["clipboard"]["instructions"],
         ck["message"],
+        ag["message"],
         bc["message"],
     ]
     for text in surfaces:

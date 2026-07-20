@@ -108,6 +108,44 @@ describe("FreeClipboardPanel — the free path (spec 01 §8b, design 04 §B5)", 
     expect(verified).toEqual(["version-2"]);
   });
 
+  it("a repeat check reads as settled, not as an alert with a retry button", async () => {
+    // The server records nothing on a second check, so the panel must not present it as a
+    // failure to try again — `settled` is the branch, not `verified`.
+    const user = userEvent.setup();
+    const verified: string[] = [];
+    installPublishServer({
+      checkOutcomes: [
+        checkResult({
+          status: "already_published",
+          verified: false,
+          version_id: null,
+          diff_ref: null,
+          message:
+            "This description is already recorded as your page's current published version — " +
+            "pdpd checked it before, so there's nothing new to record.",
+        }),
+      ],
+    });
+    render(
+      <FreeClipboardPanel
+        storeId={STORE_ID}
+        pdpId={PDP_ID}
+        csrfToken="csrf-1"
+        onVerified={(r) => verified.push(r.version_id ?? "")}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /copy my description/i }));
+    await user.click(await screen.findByRole("button", { name: /i pasted and launched, now check/i }));
+
+    expect(await screen.findByText(/already recorded/i)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /i pasted and launched, now check/i }),
+    ).not.toBeInTheDocument();
+    expect(verified).toEqual([]); // nothing new was recorded, so nothing to react to
+  });
+
   it("a paste that didn't land fails honestly and offers another go", async () => {
     const user = userEvent.setup();
     installPublishServer({

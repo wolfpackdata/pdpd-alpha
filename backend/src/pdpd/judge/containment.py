@@ -43,9 +43,12 @@ __all__ = [
     "Determination",
     "ContainmentResult",
     "ContainmentAssessment",
+    "DeltaResult",
     "normalize_text",
     "visible_text",
     "text_containment",
+    "tail_containment",
+    "delta_containment",
     "is_headless",
     "assess_publish_containment",
 ]
@@ -81,6 +84,13 @@ class ContainmentConfig:
     #: At pre-publish, this much *other* visible prose (with our text absent) means someone else
     #: owns the body — a builder refusal even when no named signature matched.
     other_copy_floor: int = 80
+    #: The share of a value's shingles :func:`tail_containment` measures on their own. A clipboard
+    #: paste fails at the *end*, and a loss whole-value containment shrugs off is a large miss once
+    #: only the tail is in view.
+    tail_fraction: float = 0.25
+    #: A value with fewer shingles than this has no meaningful tail — whole-value containment
+    #: already covers it, so :func:`tail_containment` falls back rather than measure noise.
+    min_tail_shingles: int = 8
     strip_punctuation: bool = True
 
 
@@ -193,6 +203,113 @@ def text_containment(
     ratio = matched / len(needle_shingles)
     return ContainmentResult(
         contained=ratio >= config.match_threshold, ratio=ratio, needle_len=len(needle_norm)
+    )
+
+
+def tail_containment(
+    candidate: str, haystack: str, config: ContainmentConfig = DEFAULT_CONFIG
+) -> ContainmentResult:
+    """Containment measured over the **end** of a value — the truncated-paste check.
+
+    A clipboard paste fails at the end: the merchant selects, copies, and drops the tail. Whole-
+    value containment barely notices — a paste missing its last 15% still scores 0.85 and passes
+    — yet the tail of a product description is exactly where the review widget, the size-chart
+    shortcode and the structured data normally sit, i.e. precisely the entities the safety check
+    promised to preserve.
+
+    Measuring only the final :attr:`ContainmentConfig.tail_fraction` of the value turns that 15%
+    whole-value loss into a ~60% miss, which the *same* threshold then catches. Measuring a
+    fraction rather than the last few shingles is deliberate: it stays robust to a handful of
+    trailing tokens that legitimately do not survive rendering (a shortcode the platform expands).
+    """
+    tokens = _normalized_tokens(candidate or "", config)
+    shingles = _shingles(tokens, config.shingle_size)
+    if len(shingles) < config.min_tail_shingles:
+        # No meaningful tail to isolate — whole-value containment is already the whole answer.
+        return text_containment(candidate, haystack, config)
+
+    keep = max(config.min_tail_shingles, int(len(shingles) * config.tail_fraction))
+    tail = shingles[-keep:]
+    page_shingles = set(_shingles(_normalized_tokens(haystack or "", config), config.shingle_size))
+    matched = sum(1 for shingle in tail if shingle in page_shingles)
+    ratio = matched / len(tail)
+    return ContainmentResult(
+        contained=ratio >= config.match_threshold,
+        ratio=ratio,
+        needle_len=len(" ".join(tokens[-keep:])),
+    )
+
+
+# --- delta containment: did the *edit* land? ------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DeltaResult:
+    """Whether one *edit* — not a whole body — is visible on a page.
+
+    :func:`text_containment` answers *"is this text on the page"*. For the free path that is the
+    wrong question, and asking it there is a category error with a false-success failure mode: a
+    normal edit is a small delta on a large body, so a page **nobody has touched** already
+    contains ~97% of the candidate's shingles and containment passes before the merchant pastes
+    anything. The right question is whether *what changed* changed on the page — so this measures
+    the delta directly: the shingles the edit **added** have to be present, and the ones it
+    **removed** have to be gone.
+
+    Both halves are load-bearing. ``added_found`` alone would miss a deletion-only edit (removing
+    a paragraph adds no shingles); ``removed_present`` alone would miss a pure append.
+    """
+
+    landed: bool
+    #: Fraction of the shingles this edit added that are present on the page (1.0 if it added none).
+    added_found: float
+    #: Fraction of the shingles this edit removed that are *still* on the page (0.0 if none).
+    removed_present: float
+    added_total: int
+    removed_total: int
+
+    @property
+    def has_delta(self) -> bool:
+        """Whether the edit changed any visible text at all.
+
+        ``False`` for an edit that only rearranges markup or whitespace — a change no page read
+        can prove either way, because it does not survive into the rendered prose. Callers that
+        need a positive signal treat a delta-less edit as *unverifiable*, never as verified.
+        """
+        return bool(self.added_total or self.removed_total)
+
+
+def delta_containment(
+    previous: str,
+    candidate: str,
+    haystack: str,
+    config: ContainmentConfig = DEFAULT_CONFIG,
+) -> DeltaResult:
+    """Measure whether the change from ``previous`` to ``candidate`` is visible in ``haystack``.
+
+    All three sides are HTML-stripped and normalized on the same shingles
+    :func:`text_containment` uses, so the two checks share a currency and a threshold:
+    ``match_threshold`` of the added shingles must be found, and no more than
+    ``1 - match_threshold`` of the removed ones may remain.
+    """
+    prev_shingles = set(_shingles(_normalized_tokens(previous or "", config), config.shingle_size))
+    cand_shingles = set(_shingles(_normalized_tokens(candidate or "", config), config.shingle_size))
+    page_shingles = set(_shingles(_normalized_tokens(haystack or "", config), config.shingle_size))
+
+    added = cand_shingles - prev_shingles
+    removed = prev_shingles - cand_shingles
+
+    added_found = len(added & page_shingles) / len(added) if added else 1.0
+    removed_present = len(removed & page_shingles) / len(removed) if removed else 0.0
+
+    landed = (
+        added_found >= config.match_threshold and removed_present <= 1.0 - config.match_threshold
+    )
+    return DeltaResult(
+        landed=landed,
+        added_found=added_found,
+        removed_present=removed_present,
+        added_total=len(added),
+        removed_total=len(removed),
     )
 
 

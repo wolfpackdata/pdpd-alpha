@@ -61,6 +61,13 @@ def _cause(kind: str, detail: str) -> str:
         return f"element:{detail}"
     if kind in ("mount_point", "selector_obligation"):
         return f"mount:{detail}"
+    if kind == "nested_element":
+        # Grouped on the outermost element of the lost path — "every product lost the same piece of
+        # the same widget" is one fix, whatever depth it sat at.
+        return f"widget-internals:{detail.split('>', 1)[0]}"
+    if kind == "attr_value":
+        # Grouped on the attribute name — "every product lost its data-config" is one fix.
+        return f"attribute:{detail.split('=', 1)[0]}"
     if kind in ("tracker_pixel", "noscript"):
         return f"pixel:{detail}"
     if kind in ("iframe", "video", "audio", "object", "embed", "source"):
@@ -227,9 +234,13 @@ def judge_tier1(original: str, candidate: str) -> Verdict:
         findings.append(_finding("unknown", "hard", f"candidate unanalysable: {exc}"))
         return Verdict(outcome=HARD_FAIL, findings=tuple(findings), tier_reached=1)
 
-    # The subset assertion — every load-bearing entity in the original must survive in the output.
+    # The subset assertion — every load-bearing entity in the original must survive in the output,
+    # **as many times as it occurred**. A plain set subset collapsed identical keys, so a page with
+    # two mounts sharing one ``data-app`` value passed when one of them was emptied (issue #51):
+    # the surviving twin kept the key alive. Comparing counts makes each occurrence its own
+    # obligation, while an *added* occurrence still satisfies the check.
     for key, entity in original_manifest.entities.items():
-        if key not in candidate_manifest.entities:
+        if candidate_manifest.counts.get(key, 0) < original_manifest.counts.get(key, 1):
             findings.append(_loss_finding(entity))
 
     findings.extend(_obligation_findings(original_manifest, candidate_manifest))

@@ -206,3 +206,170 @@ def test_manifest_delta_is_serialisable_and_grouped():
     import json
 
     assert json.loads(json.dumps(delta)) == delta
+
+
+# --- issue #51: losses nested inside a masked mount wrapper -----------------------------------
+# ``fence_and_mask`` masks an empty hook element together with its whole subtree, so keying the
+# resulting token on the hook alone made everything inside it invisible to the subset assertion.
+# The manifest now recurses into masked tokens and manifests their attribute values, so the loss
+# is caught at any depth — and, critically, **without** the candidate having to come through
+# fence-and-mask at all (M4's revert judges stored versions, not freshly fenced proposals).
+
+_MOUNT_PROSE = "<p>A low oak stool, hand-shaped and oiled and steady enough to stand on.</p>"
+
+
+@pytest.mark.parametrize(
+    "case,nested,expect_kind",
+    [
+        ("script", '<script src="https://cdn.example/w.js"></script>', "script"),
+        ("iframe", '<iframe src="https://player.example/v/1"></iframe>', "iframe"),
+        ("vendor", '<div class="yotpo-main-widget" data-yotpo-pid="55"></div>', "vendor_hook"),
+        ("custom_element", "<okendo-widget></okendo-widget>", "custom_element"),
+        ("comment", "<!-- BEGIN SIZE CHART -->", "comment"),
+        (
+            "tracker",
+            '<img src="https://facebook.com/tr?id=9" width="1" height="1"/>',
+            "tracker_pixel",
+        ),
+    ],
+)
+def test_entity_nested_in_a_mount_wrapper_cannot_be_dropped_silently(case, nested, expect_kind):
+    """Dropping a load-bearing entity from inside a masked wrapper is a hard fail, not a pass."""
+    original = f'{_MOUNT_PROSE}<div id="app-root">{nested}</div>'
+    candidate = f'{_MOUNT_PROSE}<div id="app-root"></div>'
+    verdict = judge_tier1(original, candidate)
+    assert verdict.outcome == HARD_FAIL, f"{case}: nested loss returned {verdict.outcome}"
+    # The mount's hook survived, so this can only have been caught by the nested manifest members
+    # — and it must name the entity's own class, not merely "some attribute changed".
+    hard_kinds = {f.kind for f in verdict.hard_findings}
+    assert expect_kind in hard_kinds, f"{case}: hard findings were {sorted(hard_kinds)}"
+
+
+def test_emptying_a_mounts_own_attribute_value_is_a_hard_fail():
+    """The hook resolves, the tree parses, every obligation passes — only the *value* is gone."""
+    original = f'{_MOUNT_PROSE}<div id="app" data-config="prod-123"></div>'
+    candidate = f'{_MOUNT_PROSE}<div id="app" data-config=""></div>'
+    verdict = judge_tier1(original, candidate)
+    assert verdict.outcome == HARD_FAIL
+    attr = [f for f in verdict.hard_findings if f.kind == "attr_value"]
+    assert attr, [f.kind for f in verdict.findings]
+    assert "data-config" in attr[0].detail
+    assert attr[0].cause == "attribute:data-config"
+
+
+def test_nested_entities_are_first_class_manifest_members():
+    """The nested entity is keyed exactly as it would be at top level (identity, not position)."""
+    nested = extract_manifest(
+        '<div id="app"><script src="https://cdn.example/w.js"></script></div>'
+    )
+    top_level = extract_manifest('<script src="https://cdn.example/w.js"></script>')
+    key = "script:src:https://cdn.example/w.js"
+    assert key in nested.entities
+    assert key in top_level.entities
+    assert nested.entities[key].kind == top_level.entities[key].kind == "script"
+
+
+def test_a_mount_heavy_page_still_passes_an_ordinary_prose_rewrite():
+    """The false-positive guard: recursion must not fail a clean edit on a wrapper-heavy page."""
+    body = (
+        '<div id="reviews" data-app="okendo" data-config="prod-123">'
+        '<script src="https://cdn.example/w.js"></script>'
+        '<div class="yotpo-main-widget" data-yotpo-pid="55"></div>'
+        "</div>"
+        "<p>A low oak stool, hand-shaped and oiled, steady enough to stand on for years.</p>"
+    )
+    candidate = body.replace(
+        "A low oak stool, hand-shaped and oiled, steady enough to stand on for years.",
+        "A low, hand-shaped oak stool — oiled, and steady enough to stand on for years.",
+    )
+    assert judge_tier1(body, candidate).outcome == PASS
+
+
+# --- issue #51, independent-verification round 1: three surviving silent passes ----------------
+#
+# Each of these returned ``pass`` with an *empty* finding list after the first fix — an affirmative
+# proof of safety on a page that would ship broken, which is precisely what #51 exists to kill.
+
+
+@pytest.mark.parametrize(
+    ("case", "original_template", "emptied_template"),
+    [
+        (
+            "nested in a mount",
+            '<div id="pdp-app" data-config="prod-123">'
+            '<template id="row-tpl"><li>{{ product.title }}</li></template></div>',
+            '<div id="pdp-app" data-config="prod-123"><template id="row-tpl"></template></div>',
+        ),
+        (
+            "top level",
+            '<template id="size-tpl"><span>{{ variant.size }}</span></template>',
+            '<template id="size-tpl"></template>',
+        ),
+    ],
+)
+def test_emptying_a_template_body_is_a_hard_fail(case, original_template, emptied_template):
+    """``<template>`` is where Liquid/Handlebars row templates live — its body is load-bearing.
+
+    It is in the mask's own ``_ATOMIC_TAGS``, so the whole element is swallowed as one token keyed
+    on its hook. Skipping text under ``<template>`` (right for ``script``/``style``, backwards
+    here) made emptying it invisible at *any* depth, not only the nested case.
+    """
+    original = f"{_MOUNT_PROSE}{original_template}"
+    candidate = f"{_MOUNT_PROSE}{emptied_template}"
+    verdict = judge_tier1(original, candidate)
+    assert verdict.outcome == HARD_FAIL, f"{case}: returned {verdict.outcome}"
+    hard_kinds = {f.kind for f in verdict.hard_findings}
+    assert "template_token" in hard_kinds, f"{case}: hard findings were {sorted(hard_kinds)}"
+
+
+def test_dropping_an_attributeless_child_of_a_hooked_wrapper_is_a_hard_fail():
+    """A ``mount:<hook>`` key is content-insensitive, so the subtree needs a structural floor.
+
+    ``<circle/>`` is neither atomic nor attribute-bearing nor a text payload: before the floor,
+    deleting it left every manifest key intact.
+    """
+    original = (
+        f'{_MOUNT_PROSE}<div id="badge"><svg id="ico"><circle/><title>Rated</title></svg></div>'
+    )
+    candidate = f'{_MOUNT_PROSE}<div id="badge"><svg id="ico"><title>Rated</title></svg></div>'
+    verdict = judge_tier1(original, candidate)
+    assert verdict.outcome == HARD_FAIL
+    hard_kinds = {f.kind for f in verdict.hard_findings}
+    assert "nested_element" in hard_kinds, sorted(hard_kinds)
+
+
+def test_one_of_two_mounts_sharing_an_attribute_value_cannot_be_emptied_silently():
+    """Identical keys must not collapse: the surviving twin used to keep the lost key alive.
+
+    Two widget mounts sharing one vendor's config value is an ordinary PDP shape, and it was the
+    single case the ``attr_value`` rule was written for.
+    """
+    original = (
+        f'{_MOUNT_PROSE}<div id="reviews-mount" data-app="acme-widgets"></div>'
+        '<div id="sizing-mount" data-app="acme-widgets"></div>'
+    )
+    candidate = (
+        f'{_MOUNT_PROSE}<div id="reviews-mount" data-app=""></div>'
+        '<div id="sizing-mount" data-app="acme-widgets"></div>'
+    )
+    verdict = judge_tier1(original, candidate)
+    assert verdict.outcome == HARD_FAIL
+    attr = [f for f in verdict.hard_findings if f.kind == "attr_value"]
+    assert attr, [f.kind for f in verdict.findings]
+    assert "data-app" in attr[0].detail
+
+
+def test_the_manifest_counts_repeated_entity_occurrences():
+    """The multiplicity that makes the collision visible is recorded on the manifest itself."""
+    manifest = extract_manifest(
+        '<div id="a" data-app="acme"></div><div id="b" data-app="acme"></div>'
+    )
+    assert manifest.counts["attrval:data-app=acme"] == 2
+    assert manifest.counts["mount:a"] == 1
+
+
+def test_adding_content_inside_a_masked_subtree_still_passes():
+    """The floor asserts *loss*, not sameness — enriching a widget's own markup is not a loss."""
+    original = f'{_MOUNT_PROSE}<div id="badge"><svg id="ico"><circle/></svg></div>'
+    candidate = f'{_MOUNT_PROSE}<div id="badge"><svg id="ico"><circle/><rect/></svg></div>'
+    assert judge_tier1(original, candidate).outcome == PASS

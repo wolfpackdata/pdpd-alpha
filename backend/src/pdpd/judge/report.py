@@ -149,6 +149,10 @@ def business_consequence(kind: str, detail: str) -> str:
         return f"a link would be removed: {detail}"
     if kind == "media_link":
         return f"an image/media reference would be removed: {detail}"
+    if kind == "attr_value":
+        return f"a setting an app reads off this page would be lost or emptied ({detail})."
+    if kind == "nested_element":
+        return f"part of an app or widget's own markup would be missing (<{detail}>)."
     if kind == "selector_obligation":
         return f"an app's code can no longer find its element ({detail})."
     if kind == "reference_obligation":

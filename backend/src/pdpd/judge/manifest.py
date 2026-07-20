@@ -16,6 +16,15 @@ JSON-LD types) is read from the mask's own :class:`~pdpd.ai.fence_mask.Manifest`
 parse for what masking does not touch: media links, the heading outline, tables, visible-text
 length, and the injection scan (``javascript:`` / ``on*``) that catches what the rewrite *gained*.
 
+Masking draws its boundary at a *wrapper*: a mount point or vendor widget is masked together with
+its whole subtree, as one atomic token. The judge therefore **recurses inside every token** —
+nested scripts, iframes, vendor widgets, comments and shortcodes are first-class manifest members
+keyed exactly as they would be at top level, and every attribute *value* inside a masked entity is
+manifested too (issue #51). Without that, dropping a script nested in a mount wrapper, or emptying
+a mount's own attribute, left the subset assertion satisfied and returned ``pass`` on a page that
+would ship broken. The recursion is a property of the manifest, not of the fenced path, so it
+holds for candidates that never went through fence-and-mask (M4 judges stored versions on revert).
+
 The polarity is fail-closed: an entity the extractor cannot classify is *protected*, not ignored.
 """
 
@@ -26,14 +35,17 @@ import re
 from dataclasses import dataclass, field
 
 import html5lib
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 
 from pdpd.ai import fence_mask
 from pdpd.ai.fence_mask import (
+    TEXT_PAYLOAD_RE,
     TOKEN_RE,
     FenceMaskError,
     fence_and_mask,
+    is_atomic,
     is_tracker_img,
+    jsonld_types,
     vendor_signal,
     visible_prose,
 )
@@ -83,6 +95,10 @@ SOFT = "soft"
 # The wrapper element fragments are parsed inside, mirroring fence_mask so a leading <script> or
 # other head-level element keeps document order instead of being foster-parented into <head>.
 _WRAP = "pdpdjudgeroot"
+
+# An attribute value longer than this is keyed by hash rather than verbatim (inline JSON in a
+# ``data-*``, svg path data), so the manifest keys and the Preservation Report stay readable.
+_ATTR_VALUE_HASH_OVER = 120
 
 # Media elements whose source URLs are the "media links" of the ruled remit (image/media links).
 # iframe/video/audio/object/embed are Tier-0 *entities* (masked, hard) — handled there, not here.
@@ -142,6 +158,12 @@ class JudgeManifest:
     """The identity-keyed inventory of one PDP body (original or candidate)."""
 
     entities: dict[str, Entity] = field(default_factory=dict)
+    #: How many times each key occurs. The subset assertion is **multiplicity-aware** (issue #51):
+    #: two mounts sharing one ``data-app`` value share one key, so a plain set subset called
+    #: emptying *one* of them a pass. ``counts`` makes "two of these existed, one came back" a
+    #: detectable loss. Keys sourced from the mask's own sets (JSON-LD types, links, media) are
+    #: inherently set-valued and always count 1, so their behaviour is unchanged.
+    counts: dict[str, int] = field(default_factory=dict)
     ids: frozenset[str] = frozenset()
     classes: frozenset[str] = frozenset()
     reference_obligations: frozenset[str] = frozenset()
@@ -219,37 +241,12 @@ def _tracker_name(src: str) -> str:
     return "tracking pixel"
 
 
-def _classify_atomic_token(markup: str) -> Entity | None:
-    """Key a single masked entity's markup into a subset-comparable :class:`Entity`.
+def _classify_element(tag: Tag, markup: str) -> Entity | None:
+    """Key one load-bearing *element* into a subset-comparable :class:`Entity`.
 
-    ``fence_and_mask`` masks every load-bearing entity to a token; this re-classifies the token's
-    verbatim markup — a comment, a shortcode/template literal, or a tag (script/iframe/pixel/…) —
-    into the taxonomy class and a stable key. Returns ``None`` for a JSON-LD script (its ``@type``
-    set is asserted from the mask manifest instead, so it is not double-counted here).
+    Returns ``None`` for a JSON-LD script — its ``@type`` set is asserted per type instead (see
+    :func:`_jsonld_entities`), so the block is not double-counted on its serialized bytes.
     """
-    stripped = markup.strip()
-
-    # Tier 2 — non-HTML payloads that must survive byte-exact.
-    if stripped.startswith("<!--"):
-        inner = stripped[4:-3] if stripped.endswith("-->") else stripped[4:]
-        return Entity(
-            key=f"comment:{inner.strip()}",
-            kind="comment",
-            severity=HARD,
-            detail=inner.strip(),
-        )
-    if stripped.startswith("["):
-        return Entity(key=f"shortcode:{stripped}", kind="shortcode", severity=HARD, detail=stripped)
-    if stripped.startswith("{{") or stripped.startswith("%%"):
-        return Entity(
-            key=f"template:{stripped}", kind="template_token", severity=HARD, detail=stripped
-        )
-
-    tag = _first_tag(markup)
-    if tag is None:
-        # Unclassifiable masked content → fail closed: protect it as an opaque hard entity.
-        return Entity(key=f"opaque:{_sha(stripped)}", kind="unknown", severity=HARD, detail="")
-
     name = tag.name
 
     if name == "script":
@@ -330,6 +327,196 @@ def _classify_atomic_token(markup: str) -> Entity | None:
     )
 
 
+def _jsonld_entities(tag: Tag) -> list[Entity]:
+    """One hard entity per ``@type`` of a JSON-LD script (top-level *or* nested in a mount)."""
+    if tag.name != "script" or "ld+json" not in str(tag.get("type") or "").lower():
+        return []
+    text = tag.string or tag.get_text() or ""
+    return [
+        Entity(key=f"jsonld:{jtype}", kind="jsonld_type", severity=HARD, detail=jtype)
+        for jtype in jsonld_types(text)
+    ]
+
+
+def _text_payload_entities(text: str) -> list[Entity]:
+    """Shortcode / template-token entities found in a text node's literal content."""
+    entities: list[Entity] = []
+    for match in TEXT_PAYLOAD_RE.finditer(text):
+        literal = match.group(0)
+        if literal.startswith("["):
+            entities.append(
+                Entity(key=f"shortcode:{literal}", kind="shortcode", severity=HARD, detail=literal)
+            )
+        else:
+            entities.append(
+                Entity(
+                    key=f"template:{literal}",
+                    kind="template_token",
+                    severity=HARD,
+                    detail=literal,
+                )
+            )
+    return entities
+
+
+def _subtree_path(node: Tag, root: Tag) -> str:
+    """``node``'s tag-name path relative to the masked ``root`` (e.g. ``svg>circle``)."""
+    parts = [node.name]
+    parent = node.parent
+    while parent is not None and parent is not root:
+        parts.append(parent.name)
+        parent = parent.parent
+    return ">".join(reversed(parts))
+
+
+def _nested_entities(root: Tag) -> list[Entity]:
+    """Every load-bearing entity nested *inside* a masked entity's subtree (issue #51).
+
+    ``fence_and_mask`` masks a wrapper and its **whole subtree** as one atomic token, and the
+    judge used to key that token on the wrapper alone (a ``mount_point`` on its hook, a
+    ``vendor_hook`` on its marker). Anything nested inside — a script, an iframe, a second vendor
+    widget, a theme delimiter — was therefore invisible to ``manifest(original) ⊆ manifest(new)``,
+    so dropping it returned **pass** on a page that would ship broken.
+
+    This walk makes those nested entities **first-class manifest members**, keyed exactly as they
+    would be at top level, so the subset assertion catches their loss at any depth — and it does
+    so whether or not the candidate ever went through fence-and-mask (M4 judges stored versions).
+    """
+    entities: list[Entity] = []
+    for node in root.descendants:
+        if isinstance(node, Comment):
+            inner = str(node).strip()
+            entities.append(
+                Entity(key=f"comment:{inner}", kind="comment", severity=HARD, detail=inner)
+            )
+        elif isinstance(node, NavigableString):
+            # ``script``/``style`` bodies are keyed by their own hash already, and a ``{{`` inside
+            # minified JS is not a template token — manifesting it would only add noise.
+            #
+            # ``<template>`` is deliberately **not** in that skip list. It is in the mask's own
+            # ``_ATOMIC_TAGS``, and it is exactly where a theme's Liquid/Handlebars row templates
+            # live, so its body is the *most* template-token-dense place on a PDP. Skipping it made
+            # emptying a ``<template>`` body — nested in a mount or at top level — return ``pass``
+            # with an empty finding list.
+            if node.find_parent(("script", "style")) is None:
+                entities.extend(_text_payload_entities(str(node)))
+        elif isinstance(node, Tag):
+            entities.extend(_jsonld_entities(node))
+            # The mask's own boundary predicate, applied at depth — so the judge and the mask
+            # cannot disagree about what is load-bearing inside a wrapper.
+            if is_atomic(node):
+                entity = _classify_element(node, str(node))
+                if entity is not None:
+                    entities.append(entity)
+            # Structural floor. A wrapper that carries a hook is keyed ``mount:<hook>``, which is
+            # blind to its subtree, and the rules above only see nodes that are atomic, JSON-LD or
+            # a text payload. A child that is none of those — ``<circle/>`` in an inline ``<svg>``,
+            # a bare ``<tr>`` in a row template — could be deleted with every manifest key intact.
+            # One entity per descendant element, keyed on its tag-name path, closes that floor:
+            # a *dropped* subtree element loses its key, while an *added* one only adds a key (the
+            # subset stays satisfied), so enrichment inside a widget is still a pass.
+            path = _subtree_path(node, root)
+            entities.append(
+                Entity(
+                    key=f"nested:{path}",
+                    kind="nested_element",
+                    severity=HARD,
+                    detail=path,
+                )
+            )
+    return entities
+
+
+def _attr_value_entities(root: Tag) -> list[Entity]:
+    """One hard entity per non-empty attribute *value* inside a masked entity (issue #51).
+
+    Keying a mount on its hook alone made ``data-config="prod-123"`` → ``data-config=""`` a
+    **pass**: the hook survived, so the subset held, while the app it configures broke. Everything
+    inside a masked token is markup the mask guarantees comes back verbatim, so asserting its
+    attribute values is the narrowest rule that makes an emptied/rewritten value a detectable
+    loss. The rule is deliberately scoped to masked entities — attributes on ordinary prose
+    elements churn legitimately in a rewrite and are **not** manifested here.
+    """
+    entities: list[Entity] = []
+    tags = [root, *(d for d in root.descendants if isinstance(d, Tag))]
+    for tag in tags:
+        for name, raw in tag.attrs.items():
+            value = " ".join(raw) if isinstance(raw, list) else str(raw)
+            value = value.strip()
+            if not value:
+                continue
+            # A payload-length value (inline JSON in a data-*, an svg path) is keyed by hash so
+            # the manifest and the Preservation Report stay readable.
+            keyed = value if len(value) <= _ATTR_VALUE_HASH_OVER else f"sha256:{_sha(value)}"
+            entities.append(
+                Entity(
+                    key=f"attrval:{name}={keyed}",
+                    kind="attr_value",
+                    severity=HARD,
+                    detail=f'{name}="{keyed}"',
+                )
+            )
+    return entities
+
+
+def _token_parts(markup: str) -> tuple[Entity | None, Tag | None]:
+    """A masked token's own :class:`Entity` and its parsed root tag (``None`` for text payloads).
+
+    ``fence_and_mask`` masks a comment, a shortcode/template literal, or a tag; this keys the
+    token itself. The tag comes back so the caller can recurse into the subtree without a second
+    html5lib parse.
+    """
+    stripped = markup.strip()
+
+    # Tier 2 — non-HTML payloads that must survive byte-exact. No subtree to recurse into.
+    if stripped.startswith("<!--"):
+        inner = (stripped[4:-3] if stripped.endswith("-->") else stripped[4:]).strip()
+        return Entity(key=f"comment:{inner}", kind="comment", severity=HARD, detail=inner), None
+    if stripped.startswith("["):
+        entity = Entity(
+            key=f"shortcode:{stripped}", kind="shortcode", severity=HARD, detail=stripped
+        )
+        return entity, None
+    if stripped.startswith("{{") or stripped.startswith("%%"):
+        entity = Entity(
+            key=f"template:{stripped}", kind="template_token", severity=HARD, detail=stripped
+        )
+        return entity, None
+
+    tag = _first_tag(markup)
+    if tag is None:
+        # Unclassifiable masked content → fail closed: protect it as an opaque hard entity.
+        opaque = Entity(key=f"opaque:{_sha(stripped)}", kind="unknown", severity=HARD, detail="")
+        return opaque, None
+
+    return _classify_element(tag, markup), tag
+
+
+def _classify_atomic_token(markup: str) -> Entity | None:
+    """The single :class:`Entity` a masked token is keyed on (the wrapper, not its contents).
+
+    Kept as the tier-2 triage entry point, which fingerprints one token's markup at a time. The
+    subset assertion uses :func:`_entities_for_token` instead — it must also see what is *inside*.
+    """
+    return _token_parts(markup)[0]
+
+
+def _entities_for_token(markup: str) -> list[Entity]:
+    """Every manifest entity a single masked token stands for — the wrapper *and* its contents.
+
+    ``fence_and_mask`` hands back one token per load-bearing entity; this expands that token into
+    the full set of entities the subset assertion must see: the entity itself, its JSON-LD types,
+    every load-bearing thing nested inside its subtree, and every attribute value it carries.
+    """
+    root_entity, tag = _token_parts(markup)
+    entities: list[Entity] = [] if root_entity is None else [root_entity]
+    if tag is not None:
+        entities.extend(_jsonld_entities(tag))
+        entities.extend(_nested_entities(tag))
+        entities.extend(_attr_value_entities(tag))
+    return entities
+
+
 def is_affiliate_link(url: str) -> bool:
     """Whether a hyperlink carries tracking/affiliate value (its loss is a hard fail)."""
     low = url.lower()
@@ -396,10 +583,13 @@ def extract_manifest(fragment: str) -> JudgeManifest:
         raise ManifestError(str(exc)) from exc
 
     entities: dict[str, Entity] = {}
+    counts: dict[str, int] = {}
     for markup in mask.tokens.values():
-        entity = _classify_atomic_token(markup)
-        if entity is not None:
+        # One token can stand for many entities: the masked wrapper plus everything nested inside
+        # its subtree and every attribute value it carries (issue #51).
+        for entity in _entities_for_token(markup):
             entities[entity.key] = entity
+            counts[entity.key] = counts.get(entity.key, 0) + 1
 
     # JSON-LD — asserted per @type (parsed, never string-compared; research Tier 3). Losing a
     # Product/Offer/AggregateRating type is a silent SERP regression, so each type is a hard entity.
@@ -430,8 +620,14 @@ def extract_manifest(fragment: str) -> JudgeManifest:
             key=f"media:{url}", kind="media_link", severity=SOFT, detail=url
         )
 
+    # Set-sourced keys (JSON-LD types, links, media) are inherently single-valued: they arrive from
+    # the mask as sets, so their count is 1 and the multiplicity check degrades to the old subset.
+    for key in entities:
+        counts.setdefault(key, 1)
+
     return JudgeManifest(
         entities=entities,
+        counts=counts,
         ids=frozenset(mask.manifest.ids),
         classes=frozenset(mask.original_classes),
         reference_obligations=frozenset(mask.manifest.reference_obligations),

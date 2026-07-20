@@ -12,6 +12,54 @@ the scannable one.
 
 ### Added
 
+- **Paid publish pipeline: write consent, read-back, and auto-revert (M3 unit 4):** the universal
+  write-back sequence no adapter may shortcut, ending in an immutable version row (spec 01 §5/§8a,
+  spec 04 §5, spec 03 §3, spec 08 §1-2, issue #43). **Write consent (D-013)** —
+  `pdpd/stores/publish_consent.py`: the second, explicit authorization at first publish
+  (`connect_write` against the platform), enforcing the **same store-email identity as the read
+  connection**, refusing a theme-write scope, and writing the `store_connection` (`scope='write'`)
+  row with the token stored **by reference** in the secrets seam (never inlined); idempotent per
+  store (one row per scope). M7 owns the full free/paid boundary; this is the minimal seam publish
+  needs. **The publish sequence** — `pdpd/stores/publish.py`, the exact §8a / spec-04-§5 order:
+  **pre-read** the whole live page (product fields + rendered public page) and file the snapshot to
+  the **blob seam** (referenced on an append-only audit row) → **merchant-deleted-media
+  reconciliation** (a pdpd-published item gone from the live page is greyed out; publishing confirms
+  the removal → `confirmed_removed`) → **conflict detection**, the *your-page-changed* event, not an
+  error (live no longer matches the last-known version, blank destination, destination 2× the
+  proposal, more links in the destination → refuse and re-present) → **pre-publish containment**
+  (a builder-owned or headless live page is refused distinctly) → **the judge (tier 1 → tier 2)**,
+  a hard fail blocks (the deterministic veto is untouched; a per-product typed "publish anyway"
+  can pass it, recorded on the report — never bulk) → **field-scoped write of mapped fields only**
+  (never the title, never a page create, never theme/CSS — the four hard constraints are the
+  adapter's structural preconditions), driven field-by-field **ordered with rollback**: a partial
+  push failure re-writes the fields already written back to their pre-read originals, so a push
+  failure never leaves a half-published set → **read-back** (re-read the public page **and** the
+  platform-stored fields, re-run containment + the manifest check — the platform itself can mangle
+  what the API accepted) → **failure → auto-revert and report** (restore the pre-read originals,
+  audit it, commit nothing) → **version commit** (only on a verified read-back): an immutable
+  `pdp_version` (`kind=published`, `provenance=pdpd_push`, `live_from` now) **closing the
+  predecessor's `live_until`**, the diff filed to the blob seam, the `judge_report` linked via
+  `judge_report_ref` (pre-generated so the append-only version carries it at INSERT), the audit
+  row, and the **publish meter event** (`usage_event kind=publish`) — one transaction shape.
+  **Media publish**: draft media → `published` (appended positions, the primary slot untouched —
+  the adapter guarantees `upload_media` never returns a primary item), entering the store's
+  **Published Assets Library**. Endpoints (`app/routers/publish.py`, store-scoped, CSRF-guarded,
+  desktop-only): `POST …/publish/consent` (403 on a refusal, storing nothing) and
+  `POST …/publish/pdps/{pdp_id}` — a `published` outcome is 200; the write-consent gate is a
+  distinct 402; every other sequence outcome is **re-presented as a structured 409** (returned, not
+  raised, so the durable pre-read/greyed/auto-revert record commits rather than rolling back).
+  Platform: the **mock Shopify adapter only** (no network egress); LLM: the **stub gateway only**
+  (D-003). No new migration — the M0/M3 schema already carried every column and enum the pipeline
+  needs (write scope, `published`/`pdpd_push`, `judge_report_ref`/`diff_ref`/`live_until`,
+  `greyed_out`/`confirmed_removed`, `usage_event 'publish'`). Tests: the write-consent flow
+  (identity match, unaffiliated + wrong-identity + theme-write refusals, idempotency), every §8a
+  failure mode (judge block, mangle → auto-revert via the D-014 knob, your-page-changed refusal,
+  push-failure atomicity with rollback), the version-store temporal chain on commit, unmapped fields
+  untouched (**proven at the adapter boundary** — only mapped addresses ever cross it, never the
+  title), media publish + merchant-deletion reconciliation, and the endpoints over HTTP
+  (`tests/unit/test_publish_helpers.py`, `tests/component/test_write_consent.py`,
+  `tests/component/test_publish_pipeline.py`, `tests/component/test_publish_endpoints.py`). (#43)
+
 - **Judge tier 2 — model classification with a fingerprint triage cache (M3 unit 3):** the
   preservation judge's model tier — *a model call only for what tier 1 cannot classify, and never
   a gate* (spec 01 §6, spec 05 §1-2/§6, spec 10, research §5, issue #42). `pdpd/judge/tier2.py` is

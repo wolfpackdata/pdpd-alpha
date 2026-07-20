@@ -88,7 +88,7 @@ def test_migration_applies_and_schema_matches_metadata(migrated_instance):
     # The version is stamped at head.
     with migrated_instance.engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0011_version_queries"
+    assert version == "0012_changed_products_index"
 
 
 def test_append_only_triggers_installed(migrated_instance):

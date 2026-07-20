@@ -41,6 +41,46 @@ the scannable one.
 
 ### Added
 
+- **Free clipboard path, publish surfaces, and the M3 acceptance flow (M3 unit 5):** the second
+  publish path, the UI for both, and the milestone's end-to-end proof (spec 01 §6/§7/§8b, design 01
+  §4, design 04 §B5, issue #44). **The free clipboard path** — on free **the user is the publish
+  mechanism**, so pdpd cannot refuse a publish it isn't performing: `pdpd/clipboard.py` builds the
+  hand-off in **the format the connected platform's editor accepts** — the description's HTML
+  source, written to the clipboard as `text/plain` and paired with instructions that put the
+  merchant's editor into its HTML view first, because a rich-text copy would carry the words and
+  silently drop the scripts, shortcodes, structured data and anchor targets the safety check just
+  promised to preserve. `package_losses()` proves that rather than asserting it, re-extracting the
+  manifest from the package and reporting anything the original carried that it does not (a
+  rich-text hand-off of the same body fails this; the HTML-source package does not).
+  `pdpd/stores/free_publish.py` wires the flow: the safety check runs and its findings are shown
+  **first, as a warning that never gates** (a hard fail still hands over the copy), then the ruled
+  greyed-preview copy with *Keep working on this option* / *"I pasted and launched, now check"*.
+  The check reads the merchant's live public page through containment job 2 and is the **only** way
+  a free version reaches history — a verified paste commits an immutable `kind=published`,
+  **`provenance=verified_paste`** row closing the predecessor's `live_until`, with the diff filed,
+  the safety-check report linked and the meter event in the same transaction; every other outcome
+  commits nothing and says so plainly, keeping *we couldn't find your description on the page*
+  distinct from the headless *we can't verify this page at all*. **The publish surfaces** —
+  `GET /stores/{id}/publish/preflight` surfaces the §8 mapping precondition (an unmapped write
+  target blocks with a route to the mapping screen, never a silent skip) and the D-013 consent
+  state; the paid publish response now carries the **Preservation Report** (`pdpd/app/schemas.py`,
+  shared by both paths) so a block and a success render the same findings from the same shape.
+  Frontend `src/publish/`: the mapping-precondition block, the write-authorization prompt as its
+  own moment, the Preservation Report card (business consequence first, grouped by cause), the
+  hard-fail block with a per-product override that must be typed out in full and reasoned (never
+  bulk), the soft-fail one-click acknowledgement, the your-page-changed re-present, the filed diff
+  behind the user's own click, and the free path's greyed preview and two buttons. All copy is
+  merchant-native (design 01 §4) and enforced as a test: no "judge", "agent", "commit" or "deploy"
+  reaches a merchant's screen. **The M3 acceptance test**
+  (`backend/tests/acceptance/test_m3_publish.py`) drives the real app over HTTP against one pinned
+  mock storefront: mapping precondition → write consent → clean publish with read-back, closed
+  predecessor and filed diff → a hazard edit **blocked** and then let through only by the typed
+  override → the mangle knob → auto-revert with nothing committed → the free clipboard hand-off,
+  a simulated paste onto the mock's public page, "now check" → a `verified_paste` version → a bad
+  paste failing honestly. Plus the judge-cost claim the economics rest on, asserted rather than
+  assumed: the acceptance batch's clean pages are decided by **tier 1 alone — zero model-gateway
+  calls** (a counting gateway wraps the stub, and the committed report's `tier_reached` is 1).
+
 - **Paid publish pipeline: write consent, read-back, and auto-revert (M3 unit 4):** the universal
   write-back sequence no adapter may shortcut, ending in an immutable version row (spec 01 §5/§8a,
   spec 04 §5, spec 03 §3, spec 08 §1-2, issue #43). **Write consent (D-013)** —

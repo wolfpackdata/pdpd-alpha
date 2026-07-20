@@ -91,3 +91,24 @@ export const editorMediaReorderPath = (storeId: string, mediaId: string): string
 // settings; the store-user layer is edited in the chat drawer (self-only).
 export const userContextPath = (storeId: string): string => `${store(storeId)}/context/user`;
 export const storeContextPath = (storeId: string): string => `${store(storeId)}/context/store`;
+
+// --- Publish (M3) ------------------------------------------------------------------------------
+// The §8 precondition surface: which write targets are mapped, and whether write authorization
+// exists. The publish button reads this BEFORE it is offered — an unmapped target blocks with a
+// route to the mapping screen rather than failing at the push (spec 01 §8).
+export const publishPreflightPath = (storeId: string): string =>
+  `${store(storeId)}/publish/preflight`;
+
+// The second, explicit write authorization (D-013), requested at the first publish attempt.
+export const publishConsentPath = (storeId: string): string => `${store(storeId)}/publish/consent`;
+
+// The paid publish sequence over the approved WIP PDP (spec 01 §8a).
+export const publishPdpPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/publish/pdps/${encodeURIComponent(pdpId)}`;
+
+// The free clipboard path (spec 01 §8b): hand over the platform-format package, then verify the
+// merchant's own paste against their live page. pdpd writes nothing on either call.
+export const freeClipboardPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/free-publish/pdps/${encodeURIComponent(pdpId)}/clipboard`;
+export const freeCheckPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/free-publish/pdps/${encodeURIComponent(pdpId)}/check`;

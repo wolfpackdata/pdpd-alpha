@@ -73,6 +73,9 @@ __all__ = [
     "is_tracker_img",
     "vendor_signal",
     "visible_prose",
+    "is_atomic",
+    "jsonld_types",
+    "TEXT_PAYLOAD_RE",
 ]
 
 # A private container element the fragment is parsed inside, so a leading <script> (or any
@@ -565,3 +568,23 @@ def vendor_signal(tag: Tag) -> str | None:
 def visible_prose(tag: Tag) -> str:
     """The prose text under ``tag`` (script/style/template contents excluded)."""
     return _visible_prose(tag)
+
+
+def is_atomic(tag: Tag) -> bool:
+    """Whether ``tag`` is a load-bearing element the mask replaces wholesale with a token.
+
+    Public for the M3 judge, which must recurse *inside* a masked subtree with the same predicate
+    the mask used to draw its boundary (issue #51) — otherwise the two disagree about what is
+    load-bearing at exactly the depth where the disagreement is invisible.
+    """
+    return _is_atomic(tag)
+
+
+def jsonld_types(text: str) -> set[str]:
+    """The ``@type`` set of a JSON-LD block (parsed, never string-compared — research Tier 3)."""
+    return _jsonld_types(text)
+
+
+# The shortcode / template-token pattern, public so the judge can find these payloads nested
+# inside a masked subtree (where the mask never walked, because it masked the wrapper whole).
+TEXT_PAYLOAD_RE = _TEXT_PAYLOAD_RE

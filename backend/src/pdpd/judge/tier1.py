@@ -61,6 +61,9 @@ def _cause(kind: str, detail: str) -> str:
         return f"element:{detail}"
     if kind in ("mount_point", "selector_obligation"):
         return f"mount:{detail}"
+    if kind == "attr_value":
+        # Grouped on the attribute name — "every product lost its data-config" is one fix.
+        return f"attribute:{detail.split('=', 1)[0]}"
     if kind in ("tracker_pixel", "noscript"):
         return f"pixel:{detail}"
     if kind in ("iframe", "video", "audio", "object", "embed", "source"):

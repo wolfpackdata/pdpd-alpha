@@ -12,6 +12,32 @@ the scannable one.
 
 ### Fixed
 
+- **The preservation judge can now see inside a masked mount wrapper (M3 unit 6):** `fence_and_mask`
+  masks an empty hook element — a `<div id="reviews-root">`, a `data-*` mount — together with its
+  **whole subtree**, as one atomic token. Tier 1 keyed that token on the hook alone
+  (`mount:<id-or-attr>`), independent of the subtree's contents and of the mount's own attribute
+  *values*, so anything nested inside could be dropped while the hook survived and
+  `manifest(original) ⊆ manifest(candidate)` still held: **a dropped nested `<script>`, `<iframe>`,
+  vendor widget, theme delimiter, or nested JSON-LD block returned `pass`**, as did emptying the
+  mount's own `data-config="prod-123"` to `data-config=""`. Six of seven reproduced faces passed a
+  page that would ship broken. This was correctly judged non-blocking for #40 — on the fenced AI
+  path the model receives the wrapper as one verbatim token it cannot reach into — but M4's revert
+  judges **stored versions rather than freshly fenced proposals**, which is exactly the
+  "judge wired to a non-fenced candidate" condition the gap needs. The manifest now **recurses into
+  every masked token**: nested scripts, iframes, vendor hooks, custom elements, tracking pixels,
+  comments, shortcodes, template tokens and JSON-LD `@type`s become **first-class manifest members
+  keyed exactly as they would be at top level**, using the mask's own `is_atomic` boundary
+  predicate so judge and mask cannot disagree at depth. Every non-empty attribute **value** inside a
+  masked entity is manifested too (`attr_value`, hard), which is what makes an emptied or rewritten
+  mount configuration a detectable loss — scoped deliberately to masked entities, since attributes
+  on ordinary prose elements churn legitimately in a rewrite. The recursion is a property of the
+  manifest, not of the fenced path, so it holds regardless of how the candidate arrived. Golden-set
+  rows now cover each face (nested script, nested iframe, nested vendor widget, nested delimiter,
+  nested JSON-LD, an emptied mount attribute, an emptied template-token attribute, and the whole
+  subtree emptied with the hook intact) plus a mount-heavy safe rewrite, so the zero-false-negative
+  gate protects them permanently. Measured false-positive impact on the clean-rewrite corpus:
+  **0 → 0 of 11** (no tuning needed). (#51)
+
 - **The free path no longer verifies an append of text the theme already shows (M3 unit 5):** the
   delta check closed the general false-success case but kept measuring the edit by **set
   membership** — *are these shingles somewhere on the page* — never by position. A page read

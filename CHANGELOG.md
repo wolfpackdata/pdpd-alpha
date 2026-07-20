@@ -193,6 +193,41 @@ the scannable one.
 
 ### Added
 
+- **The Version Manager surface, and the M4 acceptance flow (M4 unit 4):** the desktop surface over
+  the version store (spec 01 §10, design 04 §D, design 05 §3/§4, issue #57). The list shows **only
+  products pdpd has changed**, and membership is decided by the *version store* rather than the
+  catalog — a page is on it because pdpd published something to it, so the screen can never claim a
+  change pdpd has no record of. A page pdpd merely read, or only ever drafted against, is absent;
+  a page whose single change was a **revert** is present, because a revert is a publish. Backed by
+  a new `GET /stores/{id}/changed-products` (search over SKU/title/URL, paged with a true total)
+  and a partial index on `(store_id, kind, pdp_id, live_from)` so the first screen a merchant sees
+  is not a sweep of every version the store holds. Per product, **always a dropdown**, always
+  including the **baseline** — the pristine page is what a worried merchant reaches for first, so
+  it is never hidden behind a "show original" affordance. Per version: **Preview**, which renders
+  *that version's* stored content in the merchant's own stylesheet in a new tab (never a link to
+  the live page, which is only that version for the one row that happens to be live); **Revert**
+  behind a confirmation, with the safety checks invisible on the way in and surfaced only when one
+  fires; and a **3-dot menu** carrying this product's numbers (an honest M5 placeholder rather than
+  a dead link) and **edit this version**, which loads the chosen version into the **WIP side** of
+  the editor's carousel while the live side keeps showing the storefront — the asymmetry is the
+  point, since that is the comparison that tells a merchant whether to put it back. History shows
+  kind, provenance, author and timestamp, the filed diff on request, **bulk-run grouping** as a
+  visible tag with the run-scope revert directly under it, and tags. The bulk revert runs as a
+  **job with progress on screen** (202 + poll), and asking twice never starts a second run over the
+  same live pages. All copy is merchant-native and asserted against a banned-term list, so "judge",
+  "agent", "commit" and "deploy" leaking into a user-facing string is a failing test rather than a
+  style note; a revert is described throughout as an **addition, never an erasure**. **The M4
+  acceptance test** lands on both sides: `backend/tests/acceptance/test_m4_versions.py` drives
+  edit → publish → edit → publish → history → diff → revert-to-baseline → bulk revert against a
+  real Postgres, the real publish pipeline and the real append-only triggers, and
+  `frontend/src/versions/VersionManagerPage.acceptance.test.tsx` drives the same flow through the
+  real surface. Both pin the four guarantees together — the live page matches the baseline, a
+  **new** row is appended with `revert_of` provenance, **zero** credit events, and pdpd-added media
+  still present — plus the temporal "what was live at T" query. "Exactly one live version at any
+  instant" is asserted as a property of the **whole chain** (the validity intervals must *tile* the
+  timeline: each row closes exactly where the next opens), not merely as "one row is open", which
+  would pass on a chain riddled with gaps and overlaps. Refs #57.
+
 - **Revert as a re-push, single and bulk-run (M4 unit 3):** revert (FR-5, spec 01 §11, issue #56)
   lands as what the spec rules it to be — **a re-push, never a mutation**. Reverting to a stored
   version does not rewind history and does not edit a row: it takes that version's content back

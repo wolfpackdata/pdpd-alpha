@@ -40,3 +40,54 @@ export const fieldMappingDiscoveryPath = (storeId: string): string =>
   `${fieldMappingsPath(storeId)}/discovery`;
 export const fieldMappingPath = (storeId: string, field: string): string =>
   `${fieldMappingsPath(storeId)}/${encodeURIComponent(field)}`;
+
+// --- The editor surface (M2) ----------------------------------------------------------------
+// Omnibox (spec 01 §3, issue #32 — landed): paste resolves a public URL, typed text searches
+// the ingested identifier index.
+const store = (storeId: string): string => `/stores/${encodeURIComponent(storeId)}`;
+export const omniboxResolvePath = (storeId: string, url: string): string =>
+  `${store(storeId)}/omnibox/resolve?url=${encodeURIComponent(url)}`;
+export const omniboxSearchPath = (storeId: string, q: string): string =>
+  `${store(storeId)}/omnibox/search?q=${encodeURIComponent(q)}`;
+
+// Editor session (spec 01 §4, issue #33 — landed): load a PDP, run an NL turn (SSE), undo,
+// save-as-draft. The core loop, sandboxed — no route here can reach a live store.
+export const editorLoadPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/editor/pdps/${encodeURIComponent(pdpId)}/load`;
+export const editorTurnPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/editor/pdps/${encodeURIComponent(pdpId)}/turn`;
+export const editorUndoPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/editor/pdps/${encodeURIComponent(pdpId)}/undo`;
+export const editorDraftPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/editor/pdps/${encodeURIComponent(pdpId)}/draft`;
+
+// Draft PDP lifecycle + media (spec 01 §4.3/§5, issue #34 — landed on develop). The
+// list/discard draft routes and the media endpoints below are the ACTUAL unit-3 contract
+// (backend routers/editor.py + routers/media.py), reconciled at integration.
+export const editorDraftsPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/editor/pdps/${encodeURIComponent(pdpId)}/drafts`;
+export const editorDraftItemPath = (storeId: string, pdpId: string, versionId: string): string =>
+  `${editorDraftsPath(storeId, pdpId)}/${encodeURIComponent(versionId)}`;
+
+// Media is additive-only, primary frozen (spec 01 §5). Unit 3 landed separate create routes
+// per kind (image bytes as base64 JSON, YouTube link as its own kind), a two-door placement
+// prompt, a per-PDP media list in carousel order, and reorder/delete keyed by media id — NOT a
+// single `/assets` endpoint. Media routes are store-scoped (`/editor/media/...`); the list is
+// PDP-scoped.
+export const editorMediaPlacementPath = (storeId: string): string =>
+  `${store(storeId)}/editor/media/placement`;
+export const editorMediaImagePath = (storeId: string): string =>
+  `${store(storeId)}/editor/media/image`;
+export const editorMediaYoutubePath = (storeId: string): string =>
+  `${store(storeId)}/editor/media/youtube`;
+export const editorPdpMediaPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/editor/pdps/${encodeURIComponent(pdpId)}/media`;
+export const editorMediaItemPath = (storeId: string, mediaId: string): string =>
+  `${store(storeId)}/editor/media/${encodeURIComponent(mediaId)}`;
+export const editorMediaReorderPath = (storeId: string, mediaId: string): string =>
+  `${editorMediaItemPath(storeId, mediaId)}/reorder`;
+
+// Store context memory (spec 01 §17, issue #32 — landed). Admin store-level lives in admin
+// settings; the store-user layer is edited in the chat drawer (self-only).
+export const userContextPath = (storeId: string): string => `${store(storeId)}/context/user`;
+export const storeContextPath = (storeId: string): string => `${store(storeId)}/context/store`;

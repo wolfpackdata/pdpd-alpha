@@ -12,6 +12,29 @@ the scannable one.
 
 ### Added
 
+- **Omnibox + store context memory (M2 unit 1):** the two pre-editor surfaces — finding the
+  page and remembering the store (spec 01 §3/§17, spec 03 §8, spec 05 §3, FR-10). **Omnibox**
+  (`catalog/omnibox.py`, `app/routers/omnibox.py`, store-scoped, read-only over the identifier
+  index): a pasted public URL resolves *no-click straight-to-load* when indexed in this store;
+  an un-indexed page on the store's own domain is "not in this store"; a URL on **another store
+  the caller has a seat on** offers the store-switch hint; a URL on a domain the caller hasn't
+  connected is **refused — the plagiarism gate** (pdpd never loads a page from a store the user
+  hasn't proven access to), domain ownership decided by the store's `public_base_url` host and
+  never a cross-tenant scan. Identifier **search** ranks matches over variant/parent/product id,
+  SKU, UPC, title, and URL — exact identifier > exact title > prefix > substring — store-scoped
+  and bounded. **Context memory** (`stores/context.py`, `app/routers/context.py`, migration
+  `0006_context_memory`): the two layers of spec 03 §8 — `store_context` (admin-only edit, one
+  per store, injected into every AI surface) and `store_user_context` (any user, their own only
+  by construction, per user+store) — with the **2,000-character cap enforced at both the API
+  (422 over cap) and the column (`CHECK`)**, a permission split (a regular member cannot write
+  the admin layer but can read it), and the **session-reminder flag** a non-blank user layer
+  raises (spec 01 §17). The **prompt-assembly helper** (`ai/prompt_assembly.py`, pure) encodes
+  the ruled precedence **hard constraints > admin context > user context > the turn's prompt**,
+  with the admin layer **appended last carrying the wins-on-conflict instruction** (ruled
+  2026-07-17); `assemble_session_prompt` loads both layers for a live session. No path reaches a
+  store (the sandbox guarantee holds); the model gateway is untouched. New migration adds only
+  the two spec 03 §8 tables (no M2+ tables leak). (#32)
+
 - Repository bootstrapped to the Wolfpack GitHub SOP: `main` + `develop`, PR and issue
   templates, label set, `.gitattributes`. (#1)
 - Documentation tree for the pre-planning → planning → specification workflow, with

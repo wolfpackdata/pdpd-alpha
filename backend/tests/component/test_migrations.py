@@ -15,7 +15,7 @@ from pdpd.db.base import Base
 
 pytestmark = pytest.mark.component
 
-# The full schema at migration head — the M0 core plus each landed M1 table (spec 03).
+# The full schema at migration head — the M0 core plus each landed M1/M2 table (spec 03).
 EXPECTED_TABLES = {
     "account",
     "user",
@@ -34,6 +34,9 @@ EXPECTED_TABLES = {
     # M1 unit 4 (style + dimensions): the editor's CSS and the catalog-dimensions store map.
     "css_template",
     "catalog_dimensions",
+    # M2 unit 1 (context memory): the two context-memory layers (spec 03 §8).
+    "store_context",
+    "store_user_context",
 }
 
 # M1+ tables that later migrations own — none may appear yet.
@@ -57,8 +60,6 @@ FORBIDDEN_TABLES = {
     "relevance_verdict",
     "watch",
     "watch_run",
-    "store_context",
-    "store_user_context",
     "notification",
 }
 
@@ -78,7 +79,7 @@ def test_migration_applies_and_schema_matches_metadata(migrated_instance):
     # The version is stamped at head.
     with migrated_instance.engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0005_css_dimensions"
+    assert version == "0006_context_memory"
 
 
 def test_append_only_triggers_installed(migrated_instance):

@@ -131,6 +131,8 @@ def product_to_normalized(product: dict) -> NormalizedProduct:
         seo_title=seo.get("title"),
         seo_description=seo.get("description"),
         tags=tuple(product.get("tags", [])),
+        product_type=product.get("productType"),
+        vendor=product.get("vendor"),
         template_signal=product.get("templateSuffix"),  # lossy edge: template_suffix → signal
         media=_media(product),
         discovered_metafields=_discovered_metafields(product),

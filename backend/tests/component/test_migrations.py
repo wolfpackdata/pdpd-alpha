@@ -31,12 +31,13 @@ EXPECTED_TABLES = {
     "connect_session",
     # M1 unit 3 (ingest): the inbound-webhook idempotency/replay anchor (spec 06 §4).
     "webhook_receipt",
+    # M1 unit 4 (style + dimensions): the editor's CSS and the catalog-dimensions store map.
+    "css_template",
+    "catalog_dimensions",
 }
 
-# M1+ tables that later migrations own — none may appear at M0.
+# M1+ tables that later migrations own — none may appear yet.
 FORBIDDEN_TABLES = {
-    "catalog_dimensions",
-    "css_template",
     "wip_state",
     "media_item",
     "judge_report",
@@ -77,7 +78,7 @@ def test_migration_applies_and_schema_matches_metadata(migrated_instance):
     # The version is stamped at head.
     with migrated_instance.engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0004_ingest_index"
+    assert version == "0005_css_dimensions"
 
 
 def test_append_only_triggers_installed(migrated_instance):

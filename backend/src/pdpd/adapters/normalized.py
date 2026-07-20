@@ -173,6 +173,10 @@ class NormalizedProduct:
     seo_title: str | None
     seo_description: str | None
     tags: tuple[str, ...]
+    # Taxonomy the catalog-dimensions agent enumerates (spec 01 §2.4, spec 03 §2) — product
+    # type and vendor/brand, normalized off the platform's own fields.
+    product_type: str | None
+    vendor: str | None
     template_signal: str | None  # e.g. Shopify ``template_suffix`` ("pagefly")
     media: tuple[NormalizedMedia, ...]
     discovered_metafields: tuple[DiscoveredMetafield, ...]

@@ -136,6 +136,34 @@ the scannable one.
   adapter **registry** (`adapters/registry.py`) is the one place a platform name becomes a
   concrete adapter; until go-live the mock adapter is the platform. Write authorization stays
   deliberately deferred to first publish (spec 01 §4 / §8). (#23)
+- **CSS ingestion + template detection + the catalog-dimensions agent (M1 unit 4):** the
+  style/dimensions steps of ingest (spec 01 §2.3-2.5, spec 03 §2) under
+  `backend/src/pdpd/catalog/`. **CSS ingestion** (`catalog/css.py`) reads the theme stylesheets
+  via the adapter's `read_theme_css` and stores the bundle content-hashed into the **blob seam**
+  (`css_template` row: `source=api`, `content_hash → blob`, whitespace-insensitive
+  `variant_signature`); when the read is unavailable it reports `upload_required` and writes
+  nothing, and the editor's `require_preview_css` gate **refuses a preview until a stylesheet
+  exists** — the **direct-upload fallback** (`source=upload`) restores it. Never written back
+  (hard constraint 3); a re-read of an unchanged theme upserts on `(store_id,
+  variant_signature)` rather than duplicating. **Template-variant detection**
+  (`catalog/templates.py`, `catalog/scan.py`) reads each product once and stamps every `pdp`
+  row's `template_ref` with its normalized template (null `template_suffix` → `default`),
+  yielding the template inventory. The **catalog-dimensions agent** (`catalog/dimensions.py`)
+  enumerates taxonomy (tags, collections, product types, vendors/brands) and the template
+  inventory and **proposes bulk-action buckets from URL / tags / brand**, routing the proposal
+  through the **model-gateway stub** (deterministic; real-model quality is a go-live item,
+  D-003) and upserting one `catalog_dimensions` snapshot per store. **Metafields are discovered
+  but never read into use** (`catalog/metafields.py`, ADR 0003): discovery aggregates the
+  adapter's offered metafields for the mapping picker, creates no `field_mapping`, and no
+  metafield value enters taxonomy or a bucket. A one-scan **style/dimensions phase**
+  (`catalog/style_dimensions.py`) orchestrates all three and is wired into the worker runtime,
+  which runs it after a `full`/`reconcile` ingest completes when given seams (fully isolated —
+  a phase failure never charges back to the succeeded ingest job). New migration
+  `0005_css_dimensions` adds `css_template` + `catalog_dimensions` (spec 03 §2 shapes, no M2+
+  tables); the normalized product gains `product_type` / `vendor` so the taxonomy has native
+  fields to enumerate. Tests cover the upload fallback (preview refused without a stylesheet),
+  two-template-store variant detection, the dimensions output shape through the stub, and
+  metafield discovery-not-use. (#25)
 
 ### Changed
 

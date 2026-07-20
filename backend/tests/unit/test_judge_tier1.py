@@ -373,3 +373,183 @@ def test_adding_content_inside_a_masked_subtree_still_passes():
     original = f'{_MOUNT_PROSE}<div id="badge"><svg id="ico"><circle/></svg></div>'
     candidate = f'{_MOUNT_PROSE}<div id="badge"><svg id="ico"><circle/><rect/></svg></div>'
     assert judge_tier1(original, candidate).outcome == PASS
+
+
+# --- issue #53: entities in prose-bearing wrappers -------------------------------------------
+#
+# ``fence_and_mask`` masks a hooked element only when it carries **no visible prose** (a wrapper
+# holding prose is prose, and its contents are the rewriter's to edit). That boundary is correct,
+# but it left the wrapper itself keyed on nothing: zero mask tokens, nothing in the manifest. And
+# unlike every #51 face — which lived inside a token the editing agent never saw — this one is
+# *editable*, so an ordinary NL turn could drop it and the judge returned ``pass``.
+
+_PROSE_WRAPPER = '<div data-widget="reviews" data-shop="acme">Customer reviews load here.</div>'
+
+
+def test_a_prose_bearing_wrapper_produces_no_mask_tokens():
+    """The premise of the bug, pinned: this is *not* a masking failure, it is a keying gap.
+
+    If this ever starts masking, the fix below becomes redundant rather than wrong — but the
+    editing agent would also lose the ability to rewrite the copy, which is why #53 was fixed in
+    the manifest and not by widening ``is_atomic``.
+    """
+    from pdpd.ai.fence_mask import fence_and_mask
+
+    assert fence_and_mask(_PROSE_WRAPPER).tokens == {}
+
+
+@pytest.mark.parametrize(
+    "case,candidate_wrapper",
+    [
+        ("whole wrapper dropped", ""),
+        ("hooks stripped, copy kept", "<div>Customer reviews load here.</div>"),
+        (
+            "hook value emptied",
+            '<div data-widget="reviews" data-shop="">Customer reviews load here.</div>',
+        ),
+        (
+            "one of two hooks dropped",
+            '<div data-widget="reviews">Customer reviews load here.</div>',
+        ),
+    ],
+)
+def test_losing_a_hook_on_a_prose_bearing_wrapper_is_a_hard_fail(case, candidate_wrapper):
+    original = f"{_MOUNT_PROSE}{_PROSE_WRAPPER}"
+    verdict = judge_tier1(original, f"{_MOUNT_PROSE}{candidate_wrapper}")
+    assert verdict.outcome == HARD_FAIL, f"{case}: returned {verdict.outcome}"
+    hard_kinds = {f.kind for f in verdict.hard_findings}
+    assert "hooked_wrapper" in hard_kinds, f"{case}: hard findings were {sorted(hard_kinds)}"
+
+
+@pytest.mark.parametrize(
+    "case,original_wrapper,candidate_wrapper",
+    [
+        (
+            "boolean hook stripped, copy kept",
+            "<div data-reviews>Customer reviews load here.</div>",
+            "<div>Customer reviews load here.</div>",
+        ),
+        (
+            "boolean-hooked wrapper dropped whole",
+            "<div data-reviews>Customer reviews load here.</div>",
+            "",
+        ),
+        (
+            "whitespace-only hook value stripped",
+            '<div data-reviews="   ">Customer reviews load here.</div>',
+            "<div>Customer reviews load here.</div>",
+        ),
+        (
+            "Dawn-style boolean hooks stripped",
+            "<details data-collapsible data-section-id><p>Ships in 2 days.</p></details>",
+            "<details><p>Ships in 2 days.</p></details>",
+        ),
+        (
+            "one of two boolean hooks dropped",
+            "<div data-reviews data-shop>Customer reviews load here.</div>",
+            "<div data-reviews>Customer reviews load here.</div>",
+        ),
+    ],
+)
+def test_losing_a_valueless_hook_on_a_prose_bearing_wrapper_is_a_hard_fail(
+    case, original_wrapper, candidate_wrapper
+):
+    """A presence-only mount hook is keyed on its presence, not on a value it never had.
+
+    ``[data-reviews]`` presence selectors and boolean theme attributes mount apps without a value.
+    Skipping empty values keyed these wrappers on *nothing*, so the #53 hole stayed open on
+    exactly this shape — and inconsistently: the identical hook on a **prose-free** wrapper
+    hard-fails through ``mount_point`` (pinned below), because that wrapper is masked. The
+    protection must not depend on whether the wrapper happens to carry copy.
+    """
+    original = f"{_MOUNT_PROSE}{original_wrapper}"
+    verdict = judge_tier1(original, f"{_MOUNT_PROSE}{candidate_wrapper}")
+    assert verdict.outcome == HARD_FAIL, f"{case}: returned {verdict.outcome}"
+    hard_kinds = {f.kind for f in verdict.hard_findings}
+    assert "hooked_wrapper" in hard_kinds, f"{case}: hard findings were {sorted(hard_kinds)}"
+
+
+def test_a_valueless_hook_is_keyed_on_presence_and_is_prose_insensitive():
+    """The complement of the hard fails: the key is presence, and the contents stay editable."""
+    manifest = extract_manifest(f"{_MOUNT_PROSE}<div data-reviews>Reviews load here.</div>")
+    assert "hook:data-reviews=<present>" in manifest.entities
+
+    # Rewriting the copy inside it is an ordinary edit and must still pass.
+    original = f"{_MOUNT_PROSE}<div data-reviews><p>Reviews load here.</p></div>"
+    rewritten = f"{_MOUNT_PROSE}<div data-reviews><p>Read what buyers think.</p></div>"
+    assert judge_tier1(original, rewritten).outcome == PASS
+
+    # Giving a valueless hook a value changes the key, so it fails closed — the safe direction.
+    valued = f'{_MOUNT_PROSE}<div data-reviews="acme"><p>Reviews load here.</p></div>'
+    assert judge_tier1(original, valued).outcome == HARD_FAIL
+
+    # The consistency pin: the *same* presence-only hook on a prose-FREE wrapper is masked, so it
+    # hard-fails through ``mount_point``. Both wrappers must be protected — the asymmetry between
+    # them was the bug.
+    bare = f"{_MOUNT_PROSE}<div data-reviews></div>"
+    bare_verdict = judge_tier1(bare, _MOUNT_PROSE)
+    assert bare_verdict.outcome == HARD_FAIL
+    assert "mount_point" in {f.kind for f in bare_verdict.hard_findings}
+
+
+def test_an_aria_wired_prose_wrapper_is_keyed_but_a_human_label_is_not():
+    """``aria-labelledby`` wires one element to another; ``aria-label`` is copy.
+
+    Keying the human-readable label would fail an ordinary rewrite, so the rule takes the wiring
+    attributes only — the narrowest cut that still catches the wiring loss.
+    """
+    wired = f'{_MOUNT_PROSE}<div aria-labelledby="hd" data-app="care">Care</div><h2 id="hd">C</h2>'
+    dropped = f'{_MOUNT_PROSE}<h2 id="hd">C</h2>'
+    assert judge_tier1(wired, dropped).outcome == HARD_FAIL
+
+    labelled = f'{_MOUNT_PROSE}<div aria-label="Size chart" data-app="sz">See below.</div>'
+    relabelled = f'{_MOUNT_PROSE}<div aria-label="Size guide" data-app="sz">See below.</div>'
+    assert judge_tier1(labelled, relabelled).outcome == PASS
+
+
+def test_rewriting_the_prose_inside_a_hooked_wrapper_still_passes():
+    """The anti-over-protection boundary: the rule keys the hooks, never the contents.
+
+    This wrapper is editable — it is the whole reason #53 was reachable — so the rewriter must
+    keep every ordinary freedom inside it: rephrasing, merging paragraphs, adding copy. A rule
+    that floored the wrapper's subtree structurally would catch more faces, but it hard-fails
+    merging two paragraphs, which is the most ordinary copy edit there is.
+    """
+    original = f'{_MOUNT_PROSE}<div data-section="desc"><p>Runs small.</p><p>Size up.</p></div>'
+    for candidate in (
+        # rephrased
+        f'{_MOUNT_PROSE}<div data-section="desc"><p>Fits snug.</p><p>Order larger.</p></div>',
+        # two paragraphs merged into one
+        f'{_MOUNT_PROSE}<div data-section="desc"><p>Runs small, so size up.</p></div>',
+        # copy added
+        f'{_MOUNT_PROSE}<div data-section="desc"><p>Runs small.</p><p>Size up.</p>'
+        "<p>Pre-shrunk.</p></div>",
+        # attributes reordered, a class added
+        f'{_MOUNT_PROSE}<div class="rte" data-section="desc"><p>Runs small.</p>'
+        "<p>Size up.</p></div>",
+    ):
+        assert judge_tier1(original, candidate).outcome == PASS, candidate
+
+
+def test_two_wrappers_sharing_a_hook_value_are_two_obligations():
+    """Multiplicity, as for ``attrval:`` — the surviving twin must not keep the lost key alive."""
+    original = (
+        f'{_MOUNT_PROSE}<div data-app="acme">Reviews here.</div>'
+        '<div data-app="acme">Sizing here.</div>'
+    )
+    candidate = f'{_MOUNT_PROSE}<div data-app="acme">Reviews here.</div><div>Sizing here.</div>'
+    verdict = judge_tier1(original, candidate)
+    assert verdict.outcome == HARD_FAIL
+    assert "hooked_wrapper" in {f.kind for f in verdict.hard_findings}
+    assert extract_manifest(original).counts["hook:data-app=acme"] == 2
+
+
+def test_a_hook_inside_a_masked_subtree_is_not_double_keyed():
+    """The #53 walk is the exact complement of the #51 token walk — no key emitted twice."""
+    manifest = extract_manifest(
+        f'{_MOUNT_PROSE}<div id="mount" data-app="acme"><span data-inner="x"></span></div>'
+    )
+    # The wrapper is prose-free, so it is masked: hooks are keyed ``attrval:``, never ``hook:``.
+    assert "attrval:data-app=acme" in manifest.entities
+    assert "hook:data-app=acme" not in manifest.entities
+    assert "hook:data-inner=x" not in manifest.entities

@@ -12,6 +12,32 @@ the scannable one.
 
 ### Fixed
 
+- **The preservation judge now keys entities in prose-bearing wrappers (M4 unit 1):**
+  `fence_and_mask` masks a hooked element only when it carries **no visible prose** — a wrapper
+  holding both a JS hook and visible copy is prose, and its contents are the rewriter's to edit.
+  That masking boundary is correct, but the judge keyed such a wrapper on **nothing at all**: it
+  produced zero mask tokens, so `manifest(original) ⊆ manifest(candidate)` never saw it. Deleting
+  a `<div data-widget="reviews" data-shop="acme">Customer reviews load here.</div>`, or stripping
+  its hooks while keeping the copy verbatim, returned **`pass`** on a page whose reviews app would
+  silently stop mounting. Unlike every #51 face — which sat inside a token the editing agent never
+  saw — **this one was reachable by an ordinary rewrite**, because an unmasked wrapper is exactly
+  what the model can edit. The manifest now emits one hard `hooked_wrapper` entity per JS-hook
+  attribute (`data-*`, `aria-labelledby`, `aria-controls`) on every element the mask leaves in
+  place, counted for multiplicity so two wrappers sharing a hook value are two obligations. The
+  rule keys the **hooks, never the contents**, so rephrasing, merging, splitting or adding copy
+  inside a hooked wrapper still passes; `aria-label` and `id` are deliberately excluded (a human
+  label churns in an ordinary rewrite, and ids that matter are already asserted through reference
+  and selector obligations). A **valueless** hook is keyed on its presence: `[data-reviews]`
+  presence selectors and boolean theme attributes (`<details data-collapsible data-section-id>`)
+  mount on the attribute alone, so keying them on their absent value would have left the same
+  hole open — and asymmetrically, since the identical hook on a *prose-free* wrapper is masked
+  and hard-fails through `mount_point`. Measured at **zero false-positive delta** across a
+  24-case clean-rewrite corpus. Seven golden-set hard-fail rows pin the faces, one safe-rewrite
+  row guards against over-protection, and `hooked_wrapper` joins
+  `REQUIRED_HARD_FAIL_CLASSES` so the class cannot quietly drop out of the gate. Nested
+  *atomic* entities (script / JSON-LD / iframe / vendor mount / custom element) were already
+  masked individually regardless of ancestor atomicity — verified, and unchanged. Refs #53.
+
 - **The preservation judge can now see inside a masked mount wrapper (M3 unit 6):** `fence_and_mask`
   masks an empty hook element — a `<div id="reviews-root">`, a `data-*` mount — together with its
   **whole subtree**, as one atomic token. Tier 1 keyed that token on the hook alone

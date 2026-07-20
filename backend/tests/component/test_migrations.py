@@ -47,6 +47,9 @@ EXPECTED_TABLES = {
     # (spec 03 §5, spec 05 §6).
     "usage_event",
     "entity_triage",
+    # M4 unit 2 (version store queries): tag semantics as a pointer table, because a version row
+    # is immutable and a tag is not (spec 01 §10).
+    "version_tag",
 }
 
 # M3+ tables that later migrations own — none may appear yet.
@@ -85,7 +88,7 @@ def test_migration_applies_and_schema_matches_metadata(migrated_instance):
     # The version is stamped at head.
     with migrated_instance.engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0010_usage_event_triage"
+    assert version == "0011_version_queries"
 
 
 def test_append_only_triggers_installed(migrated_instance):

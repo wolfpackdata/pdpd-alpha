@@ -30,7 +30,6 @@ Write consent (D-013) is the gate in front of all of it: :mod:`pdpd.stores.publi
 from __future__ import annotations
 
 import datetime as dt
-import difflib
 import json
 import uuid
 from dataclasses import dataclass, field
@@ -54,7 +53,7 @@ from pdpd.db.models.editing import WipState
 from pdpd.db.models.judge import JudgeReport
 from pdpd.db.models.media import MediaItem
 from pdpd.db.models.versions import PdpVersion
-from pdpd.db.version_store import content_hash, maybe_spill
+from pdpd.db.version_store import content_hash, maybe_spill, unified_diff_text
 from pdpd.judge import (
     Determination,
     Phase,
@@ -68,6 +67,7 @@ from pdpd.judge import (
 from pdpd.judge.report import PreservationReport
 from pdpd.seams.blobstore import BlobStore
 from pdpd.seams.model_gateway import ModelGateway
+from pdpd.stores import baseline as baseline_service
 from pdpd.stores import judge as judge_service
 from pdpd.stores import mapping as mapping_service
 from pdpd.stores import media as media_service
@@ -240,15 +240,13 @@ def detect_conflict(*, last_known_desc: str, live_desc: str, candidate_desc: str
 
 
 def make_diff(old_desc: str, new_desc: str) -> str:
-    """A unified text diff of the predecessor description vs the new one (filed to the blobs)."""
-    lines = difflib.unified_diff(
-        (old_desc or "").splitlines(),
-        (new_desc or "").splitlines(),
-        fromfile="predecessor",
-        tofile="published",
-        lineterm="",
-    )
-    return "\n".join(lines)
+    """A unified text diff of the predecessor description vs the new one (filed to the blobs).
+
+    Delegates to the version store's one diff primitive so the artifact filed here and the
+    version-pair diff re-derived later (:func:`pdpd.stores.versions.diff_versions`) are the same
+    bytes, not merely the same idea.
+    """
+    return unified_diff_text(old_desc, new_desc)
 
 
 # --- pre-read snapshot & media -------------------------------------------------------------
@@ -529,6 +527,19 @@ def publish_pdp(
         )
     )
     db.flush()
+
+    # 1b. Baseline capture — the pristine original, before a single field is written (issue #55).
+    # This read *is* the pristine page for a PDP pdpd has never touched, and it is the last
+    # moment it exists: step 5 overwrites the platform's copy. Idempotent, so a page whose
+    # baseline was captured at first edit just gets an indexed lookup here.
+    baseline_service.ensure_baseline_for_product(
+        db,
+        store_id=store_id,
+        pdp_id=pdp_id,
+        product=product,
+        blobs=blobs,
+        user_id=user_id,
+    )
 
     # 2. Merchant-deleted-media reconciliation (spec 01 §5): grey out pdpd-published media gone
     # from the live page. Doing nothing is safe; a successful publish below confirms the removal.

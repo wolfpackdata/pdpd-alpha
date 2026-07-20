@@ -10,7 +10,7 @@ are added by later migrations and later model modules.
 from __future__ import annotations
 
 from pdpd.db.models.audit import AuditLog
-from pdpd.db.models.catalog import FieldMapping, Pdp
+from pdpd.db.models.catalog import CatalogDimensions, CssTemplate, FieldMapping, Pdp
 from pdpd.db.models.connect import ConnectSession
 from pdpd.db.models.identity import (
     Account,
@@ -33,6 +33,8 @@ __all__ = [
     "ConnectSession",
     "Pdp",
     "FieldMapping",
+    "CssTemplate",
+    "CatalogDimensions",
     "PdpVersion",
     "Job",
     "AuditLog",

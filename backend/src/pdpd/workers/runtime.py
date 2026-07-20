@@ -29,8 +29,14 @@ from pdpd.config import InstanceConfig
 from pdpd.db.models.identity import Store
 from pdpd.db.models.jobs import Job
 from pdpd.db.session import build_sessionmaker
+from pdpd.seams import Seams
 from pdpd.workers import queue
 from pdpd.workers.ingest import run_ingest
+
+#: Ingest modes after which the style + dimensions phase re-learns the store map. A webhook
+#: ``refresh`` (one product) does not re-scan the whole catalog; the connect-time ``full`` and
+#: the daily ``reconcile`` do.
+_DIMENSIONS_LEARN_MODES: frozenset[str] = frozenset({"full", "reconcile"})
 
 #: The job kinds this build's worker handles. Bulk / watch / metrics / digest land in later
 #: milestones and register their handlers here then.
@@ -62,6 +68,7 @@ class Worker:
         self,
         engine: Engine,
         *,
+        seams: Seams | None = None,
         kinds: Sequence[str] = DEFAULT_KINDS,
         handlers: dict[str, JobHandler] | None = None,
         adapter_factory: AdapterFactory = _default_adapter_factory,
@@ -71,6 +78,7 @@ class Worker:
         max_attempts: int = queue.DEFAULT_MAX_ATTEMPTS,
     ) -> None:
         self._maker: sessionmaker[DbSession] = build_sessionmaker(engine)
+        self._seams = seams  # blobs + model for the style/dimensions phase; None → phase off
         self._kinds = tuple(kinds)
         self._handlers = handlers if handlers is not None else dict(DEFAULT_HANDLERS)
         self._adapter_factory = adapter_factory
@@ -101,17 +109,56 @@ class Worker:
             db.commit()  # make the claim durable and release the FOR UPDATE row lock
             job_id = job.id
 
+        outcome: object = None
+        kind: str | None = None
         with self._maker() as db:
             job = db.get(Job, job_id)
             if job is None:  # pragma: no cover - a claimed job cannot vanish
                 return True
+            kind = job.kind
             try:
                 adapter = self._adapter_for(db, job)
-                self._handlers[job.kind](db, job, adapter)
+                outcome = self._handlers[job.kind](db, job, adapter)
             except Exception as exc:  # noqa: BLE001 — a handler crash must not kill the worker
                 db.rollback()
                 self._account_failure(job_id, exc)
+        self._maybe_learn_dimensions(job_id, kind, outcome)
         return True
+
+    def _maybe_learn_dimensions(self, job_id: uuid.UUID, kind: str | None, outcome: object) -> None:
+        """After a completed catalog ingest, learn the store's CSS + template + dimensions map.
+
+        Runs only when the worker was given seams (blobs + model) and only for a ``succeeded``
+        ingest of a full/reconcile mode. Fully isolated from the ingest job's own accounting: it
+        runs in its own session and a failure here is logged, never charged back to the (already
+        committed, succeeded) ingest job.
+        """
+        if self._seams is None or kind != "ingest":
+            return
+        if getattr(outcome, "state", None) != "succeeded":
+            return
+        with self._maker() as db:
+            job = db.get(Job, job_id)
+            if job is None:  # pragma: no cover
+                return
+            mode = str((job.payload or {}).get("mode", "full"))
+            if mode not in _DIMENSIONS_LEARN_MODES:
+                return
+            try:
+                from pdpd.catalog.style_dimensions import run_style_and_dimensions
+
+                adapter = self._adapter_for(db, job)
+                run_style_and_dimensions(
+                    db, job.store_id, adapter, self._seams.blobs, self._seams.model
+                )
+                db.commit()
+            except Exception as exc:  # noqa: BLE001 — never corrupt a succeeded ingest
+                db.rollback()
+                print(
+                    f"pdpd worker: style/dimensions learn failed for job {job_id}: "
+                    f"{type(exc).__name__}: {exc}",
+                    flush=True,
+                )
 
     def _adapter_for(self, db: DbSession, job: Job) -> PlatformAdapter:
         store = db.get(Store, job.store_id)
@@ -145,10 +192,11 @@ class Worker:
 # --- worker-mode entry (attach to a running instance) --------------------------------------
 @dataclass
 class WorkerAttachment:
-    """A worker's handle on a running instance: its engine (loopback TCP to the cluster)."""
+    """A worker's handle on a running instance: its engine + seams (loopback TCP to the cluster)."""
 
     config: InstanceConfig
     engine: Engine
+    seams: Seams
 
 
 def attach(config: InstanceConfig) -> WorkerAttachment:
@@ -163,13 +211,13 @@ def attach(config: InstanceConfig) -> WorkerAttachment:
 
     seams = build_seams(config)
     engine = make_engine(config, seams)
-    return WorkerAttachment(config=config, engine=engine)
+    return WorkerAttachment(config=config, engine=engine, seams=seams)
 
 
 def run_worker(config: InstanceConfig, *, poll_interval: float = 1.0) -> int:  # pragma: no cover
     """Attach to the instance and run the worker loop until interrupted (the ``--worker`` mode)."""
     attachment = attach(config)
-    worker = Worker(attachment.engine)
+    worker = Worker(attachment.engine, seams=attachment.seams)
     print(
         f"pdpd worker attached: {config.data_dir}\n"
         f"  db   {config.host}:{config.db_port}\n"

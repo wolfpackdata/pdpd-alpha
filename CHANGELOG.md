@@ -12,6 +12,34 @@ the scannable one.
 
 ### Added
 
+- **Judge tier 2 — model classification with a fingerprint triage cache (M3 unit 3):** the
+  preservation judge's model tier — *a model call only for what tier 1 cannot classify, and never
+  a gate* (spec 01 §6, spec 05 §1-2/§6, spec 10, research §5, issue #42). `pdpd/judge/tier2.py` is
+  the **pure** logic: it re-runs the shared fence-and-mask extractor to find the entities tier 1
+  protects but cannot *name* in merchant terms (opaque payloads, bare custom elements, empty JS
+  mount points — a named vendor widget like Judge.me is deliberately excluded), fingerprints each
+  by a **SKU-invariant structural signature** (tag/class/attribute *names* only — text and values
+  dropped, digit-runs masked — so the same widget across 40,000 SKUs hashes identically), and turns
+  a model completion into a merchant-English **explanation + repair proposal**. Two invariants are
+  made *structural, not conventional*: `classification_to_finding` emits an **unconditionally hard**
+  protection-only finding (so a confident "this is harmless" still cannot unprotect an unknown), and
+  `parse_classification` **fails closed** — a response is trusted only if it is a complete, well-
+  typed JSON classification, so the deterministic stub's non-JSON digest (and any garbage) leaves
+  the entity protected. Tier-2 output reaches a verdict only through `apply_tier2`, which can only
+  *add* findings — **no model output can pass a page tier 1 failed**. `pdpd/stores/judge_tier2.py`
+  is the impure seam: one gateway call per *unseen* fingerprint, the answer cached in **`entity_triage`**
+  (keyed `(store_id, fingerprint)`, one call per widget not per SKU — spec 05 §6), and every real
+  call metered as an escalation into the new **`usage_event`** stream (spec 03 §5) — the raw data
+  behind the **tier-2 escalation rate**, the one number that silently breaks the token economics
+  (spec 10). The configured model tier (small / Haiku-class per spec 05 §2) is recorded on every
+  escalation, never chosen at call time. Migration `0010_usage_event_triage` lands both tables
+  (store-scoped, ADR 0002). LLM: the **stub gateway only** (D-003) — no real model, no network.
+  Tests: SKU-invariant fingerprinting, fail-closed parsing (stub + malformed JSON → protected),
+  the always-hard annotation finding, the veto invariant extended to tier 2 (unit); and over real
+  Postgres — escalation protects + meters, the same widget on a second SKU is a **cache hit with no
+  second call**, and a confident "harmless" model still cannot pass a hard fail
+  (`tests/unit/test_judge_tier2.py`, `tests/component/test_judge_tier2_escalation.py`). (#42)
+
 - **Containment primitive + page-builder / headless refusals (M3 unit 2):** the one mechanism
   behind three publish-path jobs (spec 01 §7, spec 04 §2/§5, spec 09 §3, summary 01 R5, issue
   #41) — *does the normalized mapped-field text appear in the normalized rendered public page?*

@@ -50,6 +50,19 @@ from pdpd.judge.report import (
     outcome_for,
 )
 from pdpd.judge.tier1 import apply_tier2, judge, judge_tier1
+from pdpd.judge.tier2 import (
+    TRIAGE_KINDS,
+    TRIAGE_MODEL_TIER,
+    Tier2Classification,
+    TriageTarget,
+    build_triage_prompt,
+    classification_to_finding,
+    collect_triage_targets,
+    entity_fingerprint,
+    lost_triage_targets,
+    normalized_signature,
+    parse_classification,
+)
 
 __all__ = [
     "PASS",
@@ -67,6 +80,18 @@ __all__ = [
     "judge_tier1",
     "apply_tier2",
     "judge",
+    # tier 2 — the model tier (spec 05 §1-2/§6)
+    "TRIAGE_KINDS",
+    "TRIAGE_MODEL_TIER",
+    "Tier2Classification",
+    "TriageTarget",
+    "normalized_signature",
+    "entity_fingerprint",
+    "collect_triage_targets",
+    "lost_triage_targets",
+    "build_triage_prompt",
+    "parse_classification",
+    "classification_to_finding",
     # containment primitive (spec 01 §7)
     "ContainmentConfig",
     "DEFAULT_CONFIG",

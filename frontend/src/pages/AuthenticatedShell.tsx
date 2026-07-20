@@ -4,6 +4,7 @@ import type { InstanceIdentity } from "../api/health";
 import { fetchStores, type StoreListing } from "../api/onboarding";
 import { AppShell } from "../components/AppShell";
 import { StoreSwitcher } from "../components/StoreSwitcher";
+import { EditorPage } from "../editor/EditorPage";
 import { OnboardingWizard } from "../onboarding/OnboardingWizard";
 import "./AuthenticatedShell.css";
 
@@ -59,15 +60,8 @@ export function AuthenticatedShell({ instance, onSignOut }: Props) {
 
       {state === "needed" && <OnboardingWizard onComplete={() => void refresh()} />}
 
-      {state === "complete" && (
-        <div className="authed-placeholder">
-          <h2 className="section-title">Workspace</h2>
-          <p className="placeholder-copy">
-            {stores.length === 1
-              ? `${stores[0]!.name} is connected. Paste any product's URL from your site to start.`
-              : "Your stores are connected. Paste any product's URL to start working on it."}
-          </p>
-        </div>
+      {state === "complete" && stores[0] && (
+        <EditorPage storeId={stores[0].store_id} storeName={stores[0].name} />
       )}
     </AppShell>
   );

@@ -44,6 +44,37 @@ the scannable one.
   every upload, and draft-media cascade with draft discard — plus the sandbox guarantee extended
   over the media path. (#34)
 
+- **Sandbox editor UI + previews + the M2 acceptance flow (M2 unit 4):** the editor surface —
+  pdpd's product thesis, where NL editing renders faithfully in the merchant's own CSS (issue #35,
+  design 01/03/04/05, spec 01 §3-5). The **desktop editor page** (`frontend/src/editor/`) opens on
+  the *page*, not a blank chat: a **topbar omnibox** (a pasted in-store URL is no-click
+  straight-to-load; typed text searches the identifier index; an unconnected store's page is
+  refused — the plagiarism gate, stated), a **preview** that owns the center rendered
+  **exactly-as-live** in the merchant's own stylesheet via a **Shadow DOM sandbox** (no pdpd token
+  leaks in, no annotation ever), and **Petey** as a chat drawer streaming NL turns over **SSE**
+  with a per-turn **undo**. **Compare** (`preview-mode.ts`, pure): the **carousel** default (two
+  states — your version ↔ live published), a **side-by-side** toggle with a fixed window and
+  **linked scrolling** that **resets to linked whenever the loaded WIP/draft changes**, and the
+  **mobile-width device toggle** (~390px phone frame; the content inside stays the merchant's CSS).
+  A **text diff on request** (`diff.ts`, word-level, added=green/removed=coral) appears as a **card
+  in the conversation** — never an overlay on the preview. **Drafts** (`DraftsTray`): save-as-draft,
+  the list, and the 10-cap **discard prompt** (oldest = one-click default; `drafts.ts`, pure).
+  **Assets** (`AssetUploader`): any file except **video** (refused with the YouTube alternative),
+  YouTube-link add, and the additive **placement prompt** (primary image stated as frozen). The
+  **store-user context editor** (self-only, 2,000-char counter) lives in the drawer, and the
+  **session reminder** (the ruled F3 copy) hovers, dismissibly, when the user context is non-blank.
+  All UI copy is **merchant-native** — never "agent" / "judge" / "commit" / "deploy" (design 01).
+  **THE M2 acceptance test** runs in CI two ways: the **frontend e2e**
+  (`EditorPage.acceptance.test.tsx`) drives the real editor page through load → NL turn → WIP
+  rendered in the store CSS with the class-emission bound held → undo → save as draft → carousel
+  and side-by-side both render → mobile-width preview → text diff on request; the **backend
+  acceptance** (`tests/acceptance/test_m2_editor.py`) proves the same chain through a real
+  per-instance Postgres (omnibox resolve → load → stub turn → undo → draft). Plus vitest coverage
+  for preview-mode logic, the draft-cap prompt, the diff, the omnibox, and the uploader. **THE
+  SANDBOX GUARANTEE holds** — no editor route reaches an adapter; nothing in M2 can touch a live
+  store. Codes against the unit-1/2 APIs (#32/#33); the draft-list/discard and media endpoints are
+  named against unit 3's contract (#34) for integration. (#35)
+
 - **Editor session + NL turns + fence-and-mask (M2 unit 2):** the editor session backend and the
   fence-and-mask primitives (spec 01 §4, spec 02 §3, spec 05 §3-4, decision D-012, issue #33) —
   **fully sandboxed**: no editor route can reach a live store (asserted structurally). The

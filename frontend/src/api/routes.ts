@@ -40,3 +40,39 @@ export const fieldMappingDiscoveryPath = (storeId: string): string =>
   `${fieldMappingsPath(storeId)}/discovery`;
 export const fieldMappingPath = (storeId: string, field: string): string =>
   `${fieldMappingsPath(storeId)}/${encodeURIComponent(field)}`;
+
+// --- The editor surface (M2) ----------------------------------------------------------------
+// Omnibox (spec 01 §3, issue #32 — landed): paste resolves a public URL, typed text searches
+// the ingested identifier index.
+const store = (storeId: string): string => `/stores/${encodeURIComponent(storeId)}`;
+export const omniboxResolvePath = (storeId: string, url: string): string =>
+  `${store(storeId)}/omnibox/resolve?url=${encodeURIComponent(url)}`;
+export const omniboxSearchPath = (storeId: string, q: string): string =>
+  `${store(storeId)}/omnibox/search?q=${encodeURIComponent(q)}`;
+
+// Editor session (spec 01 §4, issue #33 — landed): load a PDP, run an NL turn (SSE), undo,
+// save-as-draft. The core loop, sandboxed — no route here can reach a live store.
+export const editorLoadPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/editor/pdps/${encodeURIComponent(pdpId)}/load`;
+export const editorTurnPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/editor/pdps/${encodeURIComponent(pdpId)}/turn`;
+export const editorUndoPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/editor/pdps/${encodeURIComponent(pdpId)}/undo`;
+export const editorDraftPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/editor/pdps/${encodeURIComponent(pdpId)}/draft`;
+
+// Draft PDP lifecycle + media (spec 01 §4.3/§5, issue #34 — unit 3). The list/discard and
+// asset endpoints land with unit 3; the SPA names them in one place so a rebase onto a
+// unit-3-inclusive develop wires them with no route churn. [ASSUMPTION: these route shapes,
+// pending unit 3's exact contract — noted in the build report.]
+export const editorDraftsPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/editor/pdps/${encodeURIComponent(pdpId)}/drafts`;
+export const editorDraftItemPath = (storeId: string, pdpId: string, versionId: string): string =>
+  `${editorDraftsPath(storeId, pdpId)}/${encodeURIComponent(versionId)}`;
+export const editorAssetsPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/editor/pdps/${encodeURIComponent(pdpId)}/assets`;
+
+// Store context memory (spec 01 §17, issue #32 — landed). Admin store-level lives in admin
+// settings; the store-user layer is edited in the chat drawer (self-only).
+export const userContextPath = (storeId: string): string => `${store(storeId)}/context/user`;
+export const storeContextPath = (storeId: string): string => `${store(storeId)}/context/store`;

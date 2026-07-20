@@ -1,0 +1,585 @@
+/* The editor page (issue #35, design 03/04/05). Navy-dark chrome; coral rationed to the primary
+   action, selected state, and the focus ring. The preview owns the center; chrome never squeezes
+   it (drawer capped at 50%). No pdpd token reaches the preview content — the SandboxFrame's shadow
+   root guarantees that; these styles are all chrome. */
+
+.editor-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  background: var(--page-bg);
+}
+
+/* --- topbar omnibox ------------------------------------------------------------------------- */
+.editor-topbar {
+  padding: var(--space-3) var(--space-6);
+  border-bottom: 1px solid var(--border);
+  background: var(--navy);
+}
+
+.omnibox {
+  position: relative;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.omnibox-input {
+  width: 100%;
+}
+
+.omnibox-notice {
+  margin-top: var(--space-2);
+  font-size: var(--fs-dense);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  color: var(--text-secondary);
+}
+.omnibox-notice.refused {
+  border-color: var(--coral);
+  color: var(--text-primary);
+}
+
+.omnibox-results {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  margin: var(--space-1) 0 0;
+  padding: var(--space-1);
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  max-height: 360px;
+  overflow-y: auto;
+}
+.omnibox-result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  padding: var(--space-2) var(--space-3);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.omnibox-result:hover {
+  background: var(--surface-hi);
+}
+.result-title {
+  font-weight: var(--fw-medium);
+}
+.result-meta {
+  font-size: var(--fs-dense);
+  color: var(--text-muted);
+}
+
+/* --- empty state ---------------------------------------------------------------------------- */
+.editor-empty {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: var(--space-3);
+  padding: var(--space-6);
+}
+.editor-empty-title {
+  margin: 0;
+}
+.editor-empty-copy {
+  max-width: 520px;
+  color: var(--text-secondary);
+}
+.editor-error {
+  max-width: 520px;
+  color: var(--text-primary);
+  border: 1px solid var(--coral);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+}
+
+/* --- loaded layout: preview center + Petey drawer ------------------------------------------- */
+.editor-body {
+  flex: 1 1 auto;
+  display: flex;
+  min-height: 0;
+}
+.editor-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: var(--space-4) var(--space-6);
+  gap: var(--space-4);
+}
+.editor-side-panels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+.editor-side-panels > section {
+  flex: 1 1 280px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: var(--space-4);
+}
+
+/* --- session reminder (dismissible hover) --------------------------------------------------- */
+.session-reminder {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  background: var(--surface-hi);
+  border: 1px solid var(--coral);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+}
+.reminder-copy {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--fs-dense);
+}
+.reminder-dismiss {
+  flex: 0 0 auto;
+  background: transparent;
+  border: 1px solid var(--hairline);
+  color: var(--text-secondary);
+  border-radius: var(--radius);
+  padding: var(--space-1) var(--space-3);
+  min-height: 32px;
+  cursor: pointer;
+}
+
+/* --- preview pane --------------------------------------------------------------------------- */
+.preview-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.preview-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+.preview-device,
+.preview-compare {
+  display: inline-flex;
+  gap: var(--space-1);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: 2px;
+}
+.device-btn,
+.compare-btn {
+  background: transparent;
+  border: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-dense);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  cursor: pointer;
+  min-height: 36px;
+}
+.device-btn.is-active,
+.compare-btn.is-active {
+  /* Selected state = coral (rationed) with navy text. */
+  background: var(--coral);
+  color: var(--accent-text);
+  font-weight: var(--fw-medium);
+}
+
+.preview-stage {
+  display: flex;
+  gap: var(--space-4);
+  min-height: 320px;
+}
+.preview-stage.carousel {
+  flex-direction: column;
+  align-items: center;
+}
+.preview-stage.side-by-side {
+  align-items: flex-start;
+  justify-content: center;
+}
+.carousel-frame,
+.sbs-frame {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+}
+.sbs-frame {
+  flex: 1 1 0;
+}
+.frame-caption {
+  font-size: var(--fs-meta);
+  text-transform: uppercase;
+  letter-spacing: var(--section-title-tracking);
+  color: var(--text-muted);
+}
+
+/* The sandbox frame: a fixed-height, scrollable window so aspect ratios line up side-by-side
+   (design 03 §6). White content backdrop — the merchant's page paints its own background inside
+   the shadow root, but a white surround reads as "the page", not pdpd chrome. */
+.sandbox-frame {
+  width: 100%;
+  max-width: 900px;
+  height: 480px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: #ffffff;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+}
+.side-by-side .sandbox-frame {
+  max-width: 100%;
+}
+
+.carousel-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.carousel-position {
+  font-size: var(--fs-dense);
+  color: var(--text-muted);
+}
+
+/* --- chat drawer (Petey) -------------------------------------------------------------------- */
+.chat-drawer {
+  flex: 0 0 380px;
+  max-width: 50%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--navy);
+}
+.chat-drawer.is-collapsed {
+  flex-basis: auto;
+  padding: var(--space-3);
+}
+.drawer-reopen {
+  writing-mode: vertical-rl;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  color: var(--text-secondary);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-2);
+  cursor: pointer;
+}
+.drawer-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.petey-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  font-family: var(--font-head);
+  font-weight: var(--fw-bold);
+  color: var(--text-secondary);
+}
+.petey-name {
+  font-family: var(--font-head);
+  font-weight: var(--fw-bold);
+  flex: 1 1 auto;
+}
+.drawer-collapse {
+  background: transparent;
+  border: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-h3);
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* store instructions slot */
+.store-instructions {
+  border-bottom: 1px solid var(--border);
+}
+.instructions-toggle {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  color: var(--text-secondary);
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--fs-dense);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.instructions-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--coral);
+}
+.instructions-body {
+  padding: 0 var(--space-4) var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.instructions-help {
+  margin: 0;
+  font-size: var(--fs-dense);
+  color: var(--text-muted);
+}
+.instructions-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.char-counter {
+  font-size: var(--fs-dense);
+  color: var(--text-muted);
+}
+.char-counter.is-over {
+  color: var(--coral);
+}
+.instructions-saved {
+  margin: 0;
+  font-size: var(--fs-dense);
+  color: var(--success);
+}
+.instructions-error {
+  margin: 0;
+  font-size: var(--fs-dense);
+  color: var(--coral);
+}
+
+/* conversation */
+.conversation {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.conversation-empty {
+  color: var(--text-muted);
+  font-size: var(--fs-dense);
+}
+.turn {
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  font-size: var(--fs-body);
+  max-width: 100%;
+}
+.turn-user {
+  align-self: flex-end;
+  background: var(--surface-hi);
+  border: 1px solid var(--hairline);
+}
+.turn-petey {
+  align-self: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+}
+.turn-system {
+  background: transparent;
+  border: 1px solid var(--coral);
+  color: var(--text-primary);
+  font-size: var(--fs-dense);
+}
+
+/* diff card — a conversation artifact, visually distinct from the preview (design 03 §5) */
+.diff-card {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+}
+.diff-card-title {
+  margin-bottom: var(--space-2);
+}
+.diff-body {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+.diff-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-dense);
+}
+/* Added = green, removed = coral (design 03 §6). Removed text is struck; text on the tints is
+   navy so it stays legible (never white on coral). */
+.diff-add {
+  background: rgba(47, 191, 113, 0.25);
+  color: var(--text-primary);
+}
+.diff-remove {
+  background: rgba(249, 89, 84, 0.25);
+  color: var(--text-primary);
+  text-decoration: line-through;
+}
+
+/* prompt row */
+.prompt-row {
+  border-top: 1px solid var(--border);
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.prompt-tools {
+  display: flex;
+  gap: var(--space-2);
+}
+.prompt-tools .btn {
+  min-height: 36px;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--fs-dense);
+}
+.prompt-form {
+  display: flex;
+  gap: var(--space-2);
+}
+.prompt-input {
+  flex: 1 1 auto;
+}
+.send-btn {
+  flex: 0 0 auto;
+}
+
+/* --- drafts tray + asset uploader ----------------------------------------------------------- */
+.drafts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.drafts-head .section-title {
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.drafts-hint {
+  font-size: var(--fs-dense);
+  color: var(--text-muted);
+  margin: var(--space-2) 0;
+}
+.drafts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.draft-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-dense);
+  padding: var(--space-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+}
+.draft-meta {
+  color: var(--text-muted);
+}
+.cap-prompt {
+  margin-top: var(--space-3);
+  border: 1px solid var(--coral);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+}
+.cap-message {
+  margin: 0 0 var(--space-3);
+  font-size: var(--fs-dense);
+}
+.cap-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.drafts-error,
+.asset-error,
+.asset-refusal,
+.asset-added {
+  font-size: var(--fs-dense);
+  margin: var(--space-2) 0 0;
+}
+.drafts-error,
+.asset-error {
+  color: var(--coral);
+}
+.asset-refusal {
+  color: var(--text-secondary);
+}
+.asset-added {
+  color: var(--success);
+}
+
+.asset-inputs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+.asset-file {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--fs-dense);
+  color: var(--text-secondary);
+}
+.asset-youtube {
+  display: flex;
+  gap: var(--space-2);
+}
+.asset-youtube .input {
+  flex: 1 1 auto;
+}
+.placement-prompt {
+  margin-top: var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+  background: var(--surface-hi);
+}
+.placement-copy {
+  margin: 0 0 var(--space-3);
+  font-size: var(--fs-dense);
+}
+.placement-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+@media (max-width: 900px) {
+  .chat-drawer {
+    flex-basis: 320px;
+  }
+  .preview-stage.side-by-side {
+    flex-direction: column;
+    align-items: center;
+  }
+}

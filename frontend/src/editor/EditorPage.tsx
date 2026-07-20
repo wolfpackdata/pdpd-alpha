@@ -1,0 +1,194 @@
+import { useCallback, useEffect, useState } from "react";
+
+import {
+  fetchAuthSession,
+  loadPdp,
+  saveUserContext,
+  undoTurn,
+  type LoadedSession,
+  type PdpMatch,
+} from "../api/editor";
+import { AssetUploader } from "./AssetUploader";
+import { ChatDrawer } from "./ChatDrawer";
+import { DraftsTray } from "./DraftsTray";
+import { initialPreviewState, onLoadChange, type PreviewState } from "./preview-mode";
+import { Omnibox } from "./Omnibox";
+import { PreviewPane } from "./PreviewPane";
+import { SessionReminder } from "./SessionReminder";
+import "./EditorPage.css";
+
+interface Props {
+  storeId: string;
+  storeName: string;
+}
+
+// The loaded editing session as the page holds it: the merchant CSS, the live baseline (the
+// carousel's "live" side), the WIP body (the "edited" side), and the turn/undo state.
+interface Session {
+  pdpId: string;
+  pdpTitle: string;
+  css: string;
+  liveBody: string;
+  wipBody: string;
+  turnCount: number;
+  undoAvailable: boolean;
+  userContext: string;
+}
+
+/**
+ * The editor page — pdpd's product thesis surface (issue #35, design 04 §B). It opens on the
+ * PAGE, not a blank chat canvas (design principle 3): the omnibox loads a PDP, the preview owns
+ * the center rendered exactly-as-live in the merchant's CSS, and Petey is a drawer. Everything is
+ * sandboxed — no control here can reach the live store this milestone.
+ */
+export function EditorPage({ storeId, storeName }: Props) {
+  const [csrfToken, setCsrfToken] = useState("");
+  const [session, setSession] = useState<Session | null>(null);
+  const [preview, setPreview] = useState<PreviewState>(initialPreviewState());
+  const [reminder, setReminder] = useState(false);
+  const [reminderDismissed, setReminderDismissed] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const s = await fetchAuthSession();
+        if (!cancelled) setCsrfToken(s.csrf_token);
+      } catch {
+        /* the mutating routes will surface their own auth error */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const openPdp = useCallback(
+    async (pdp: PdpMatch) => {
+      setLoading(true);
+      setLoadError(null);
+      try {
+        const loaded: LoadedSession = await loadPdp(storeId, pdp.pdp_id);
+        setSession({
+          pdpId: loaded.pdp_id,
+          pdpTitle: pdp.title ?? pdp.sku ?? "Your product page",
+          css: loaded.css.content,
+          liveBody: loaded.body,
+          wipBody: loaded.body,
+          turnCount: loaded.turn_count,
+          undoAvailable: loaded.undo_available,
+          userContext: loaded.user_context ?? "",
+        });
+        setPreview((p) => onLoadChange(p));
+        // The session reminder returns each session with a non-blank user context (design F3).
+        setReminder(loaded.user_context_reminder);
+        setReminderDismissed(false);
+      } catch {
+        setLoadError(
+          "pdpd needs your store's page styling to show this page exactly as it looks live. " +
+            "Finish connecting your store, then try again.",
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [storeId],
+  );
+
+  const onTurnApplied = useCallback(
+    (body: string, turnCount: number, undoAvailable: boolean) => {
+      setSession((s) => (s ? { ...s, wipBody: body, turnCount, undoAvailable } : s));
+      setPreview((p) => onLoadChange(p));
+    },
+    [],
+  );
+
+  const onUndo = useCallback(async () => {
+    if (!session) return;
+    try {
+      const result = await undoTurn(storeId, session.pdpId, csrfToken);
+      setSession((s) =>
+        s ? { ...s, wipBody: result.body, turnCount: result.turn_count, undoAvailable: result.undo_available } : s,
+      );
+      setPreview((p) => onLoadChange(p));
+    } catch {
+      /* undo is best-effort; the empty-stack case is reported by the backend, not thrown */
+    }
+  }, [session, storeId, csrfToken]);
+
+  const onSaveUserContext = useCallback(
+    async (text: string) => {
+      await saveUserContext(storeId, csrfToken, text);
+      setSession((s) => (s ? { ...s, userContext: text } : s));
+    },
+    [storeId, csrfToken],
+  );
+
+  const [drawerCollapsed, setDrawerCollapsed] = useState(false);
+
+  return (
+    <div className="editor-page">
+      <div className="editor-topbar">
+        <Omnibox storeId={storeId} onLoad={(pdp) => void openPdp(pdp)} />
+      </div>
+
+      {!session ? (
+        <div className="editor-empty">
+          {loading ? (
+            <p className="editor-empty-copy">Opening your page…</p>
+          ) : (
+            <>
+              <h2 className="editor-empty-title">{storeName} is connected</h2>
+              <p className="editor-empty-copy">
+                Paste any product's URL from your site up top — it opens here, exactly as it looks
+                live, ready to work on.
+              </p>
+              {loadError && (
+                <p className="editor-error" role="alert">
+                  {loadError}
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      ) : (
+        <div className="editor-body">
+          <div className="editor-main">
+            {reminder && !reminderDismissed && (
+              <SessionReminder onDismiss={() => setReminderDismissed(true)} />
+            )}
+            <PreviewPane
+              editedHtml={session.wipBody}
+              editedLabel="Your version"
+              liveHtml={session.liveBody}
+              css={session.css}
+              state={preview}
+              onStateChange={setPreview}
+            />
+            <div className="editor-side-panels">
+              <DraftsTray storeId={storeId} pdpId={session.pdpId} csrfToken={csrfToken} />
+              <AssetUploader storeId={storeId} pdpId={session.pdpId} csrfToken={csrfToken} />
+            </div>
+          </div>
+
+          <ChatDrawer
+            storeId={storeId}
+            pdpId={session.pdpId}
+            csrfToken={csrfToken}
+            baseBody={session.liveBody}
+            currentBody={session.wipBody}
+            userContext={session.userContext}
+            onSaveUserContext={onSaveUserContext}
+            onTurnApplied={onTurnApplied}
+            onUndo={() => void onUndo()}
+            undoAvailable={session.undoAvailable}
+            collapsed={drawerCollapsed}
+            onToggleCollapsed={() => setDrawerCollapsed((v) => !v)}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

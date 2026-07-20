@@ -284,6 +284,53 @@ def test_judge_hard_fail_blocks_the_publish(migrated_instance):
     assert "reviews.js" in adapter.read_public_page(fx.url).html
 
 
+@pytest.mark.parametrize(
+    "override",
+    [
+        pub.PublishOverride(reason="", typed_confirmation=""),
+        pub.PublishOverride(reason="", typed_confirmation="PUBLISH ANYWAY"),
+        pub.PublishOverride(reason="   ", typed_confirmation="PUBLISH ANYWAY"),
+        pub.PublishOverride(reason="widget retired", typed_confirmation=""),
+        pub.PublishOverride(reason="widget retired", typed_confirmation="publish anyway"),
+        pub.PublishOverride(reason="widget retired", typed_confirmation="yes"),
+    ],
+    ids=["both-empty", "no-reason", "blank-reason", "no-phrase", "wrong-case", "wrong-phrase"],
+)
+def test_a_malformed_override_never_bypasses_the_hard_fail(migrated_instance, override):
+    """The typed confirmation is the friction, not decoration — an empty form is not consent.
+
+    Validated in the service, so this holds for every caller and not just the HTTP route, and it
+    is refused *before* the pipeline touches the adapter: nothing is written, ever.
+    """
+    engine = migrated_instance.engine
+    adapter = _RecordingAdapter()
+    widget_body = (
+        '<script src="https://cdn.example.com/reviews.js"></script>'
+        "<p>Nordic wool throw — warm, heavy, honest.</p>"
+    )
+    adapter.write_fields(
+        _GID,
+        (
+            MappedFieldWrite(
+                field=pub.PdpField.DESCRIPTION,
+                platform_address="descriptionHtml",
+                value=widget_body,
+            ),
+        ),
+    )
+    adapter.written.clear()  # ignore the setup write; only the publish path matters below
+    candidate = "<p>Nordic wool throw — warm, heavy, honest, and beautifully made.</p>"
+    fx = _seed_publishable(engine, baseline_desc=widget_body, candidate_desc=candidate)
+
+    with pytest.raises(pub.InvalidOverrideError):
+        _publish(migrated_instance, fx, adapter, override=override)
+
+    # The veto stands: no write crossed the adapter boundary and no version committed.
+    assert adapter.written == []
+    assert "reviews.js" in adapter.read_public_page(fx.url).html
+    assert [v for v in _versions(engine, fx.pdp_id) if v.kind == "published"] == []
+
+
 def test_publish_anyway_override_commits_over_a_hard_fail(migrated_instance):
     engine = migrated_instance.engine
     adapter = MockShopifyAdapter()
@@ -341,6 +388,53 @@ def test_platform_mangle_triggers_auto_revert(migrated_instance):
             db.scalars(select(AuditLog.action).where(AuditLog.store_id == fx.store_id)).all()
         )
         assert "pdp.publish.auto_reverted" in actions
+
+
+def test_auto_revert_restores_every_written_field_not_just_the_description(migrated_instance):
+    """Auto-revert restores the *whole* write set — the "your live site is untouched" promise.
+
+    Regression: the restore used to be gated on a second, hand-maintained address allowlist that
+    had drifted out of step with the capture, so a mapped ``tags`` write was captured but never
+    restored — pdpd's tags were left on the live store while the user was told nothing changed.
+    The restore is now driven off the capture itself, so the two cannot disagree.
+    """
+    engine = migrated_instance.engine
+    adapter = MockShopifyAdapter(transport=MockShopifyTransport(mangle=True))
+    product_before = adapter.read_product(_GID)
+    live = product_before.description_html or ""
+    tags_before = list(product_before.tags)
+    seo_before = product_before.seo_description or ""
+    assert tags_before, "fixture product must carry tags for this regression to mean anything"
+
+    candidate = (
+        "<p>Intro sentence that stays intact.</p>"
+        "<ul><li>DISTINCTIVE-TAIL-MARKER preserved in the rewrite</li></ul>"
+    )
+    fx = _seed_publishable(
+        engine,
+        baseline_desc=live,
+        candidate_desc=candidate,
+        extra_mappings={"tags": "tags", "seo_description": "seo.description"},
+    )
+    with build_sessionmaker(engine)() as db:
+        wip = db.scalar(select(WipState).where(WipState.pdp_id == fx.pdp_id))
+        wip.current_fields = {
+            "description": candidate,
+            "tags": "pdpd-injected, another-pdpd-tag",
+            "seo_description": "a pdpd meta description",
+        }
+        db.commit()
+
+    outcome = _publish(migrated_instance, fx, adapter)
+    assert outcome.status == pub.AUTO_REVERTED
+    assert outcome.reverted is True
+
+    after = adapter.read_product(_GID)
+    assert (after.description_html or "") == live
+    # Every other written field is back to its pre-read original too — not just the body.
+    assert list(after.tags) == tags_before
+    assert (after.seo_description or "") == seo_before
+    assert [v for v in _versions(engine, fx.pdp_id) if v.kind == "published"] == []
 
 
 # --- push-failure atomicity ----------------------------------------------------------------

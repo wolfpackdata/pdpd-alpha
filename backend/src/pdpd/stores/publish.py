@@ -83,9 +83,11 @@ __all__ = [
     "REFUSED_HEADLESS",
     "AUTO_REVERTED",
     "PUSH_FAILED",
+    "OVERRIDE_CONFIRMATION",
     "PublishError",
     "NothingToPublishError",
     "PdpNotFoundError",
+    "InvalidOverrideError",
     "PublishOverride",
     "PublishOutcome",
     "publish_pdp",
@@ -107,11 +109,10 @@ _BLANK_FLOOR = 8
 # Growth past this multiple of the proposal's visible length reads as a changed destination.
 _LENGTH_MULTIPLE = 2.0
 
-# Native product write targets whose *current value* the normalized read exposes — the ones we
-# can capture a pre-read original for (and therefore roll back / auto-revert). A metafield
-# address' value is not carried on the normalized read, so its original is captured best-effort
-# as empty; the v1.0.0 writable primary (description → descriptionHtml) is native (D-016).
-_NATIVE_ORIGINALS = frozenset({"descriptionHtml", "description", "seo.title", "seo.description"})
+# The exact phrase a user must type to publish over a judge hard fail (spec 01 §6, research §7).
+# Deliberately hostile friction: it is the only thing standing between a hard fail and a live
+# write, so it is validated in the service — every caller, not just the HTTP route.
+OVERRIDE_CONFIRMATION = "PUBLISH ANYWAY"
 
 
 class PublishError(Exception):
@@ -126,16 +127,43 @@ class PdpNotFoundError(PublishError):
     """The PDP does not exist in this store."""
 
 
+class InvalidOverrideError(PublishError):
+    """A "publish anyway" override that does not carry a reason and the exact typed confirmation.
+
+    The override is the single bypass of the deterministic veto, so a malformed one is refused
+    outright rather than treated as absent — an empty form must never read as consent.
+    """
+
+
 @dataclass(frozen=True)
 class PublishOverride:
     """A per-product, typed "publish anyway" over a judge hard fail (spec 01 §6, research §7).
 
-    Never bulk, always attributed and logged. Presence bypasses the hard-fail block; the
-    override is recorded on the committed version's ``judge_report``.
+    Never bulk, always attributed and logged. A *valid* override bypasses the hard-fail block;
+    the override is recorded on the committed version's ``judge_report``. Validity is not
+    optional — see :meth:`validate`.
     """
 
     reason: str
     typed_confirmation: str
+
+    def validate(self) -> None:
+        """Raise :class:`InvalidOverrideError` unless this override carries real consent.
+
+        Two requirements, both load-bearing: a non-blank ``reason`` (the audit trail has to be
+        attributable to something) and a ``typed_confirmation`` that is exactly
+        :data:`OVERRIDE_CONFIRMATION` (the friction itself). Surrounding whitespace is
+        forgiven; the phrase is not — a near-miss is a refusal, never a pass.
+        """
+        if not self.reason.strip():
+            raise InvalidOverrideError(
+                "Publishing over a preservation hard fail needs a reason on the record."
+            )
+        if self.typed_confirmation.strip() != OVERRIDE_CONFIRMATION:
+            raise InvalidOverrideError(
+                "To publish over a preservation hard fail, type "
+                f"{OVERRIDE_CONFIRMATION!r} exactly to confirm."
+            )
 
 
 @dataclass
@@ -332,28 +360,40 @@ def _write_payloads(mapped: dict[str, str], candidate_fields: dict) -> list[Mapp
     return payloads
 
 
+def _native_original(product: NormalizedProduct, address: str) -> str | None:
+    """The pre-read value of a native write address, or ``None`` if the read doesn't expose it.
+
+    ``None`` is the honest answer for a metafield address — its current value is not carried on
+    the normalized read, so pdpd has nothing to restore it *to* (D-016). Returning ``None``
+    rather than ``""`` keeps "no original captured" distinguishable from "the original was
+    empty", which is what lets :func:`_restore` be driven off the capture alone.
+    """
+    if address in ("descriptionHtml", "description"):
+        return product.description_html or ""
+    if address == "seo.title":
+        return product.seo_title or ""
+    if address == "seo.description":
+        return product.seo_description or ""
+    if address == "tags":
+        return ", ".join(product.tags)
+    return None
+
+
 def _field_originals(
     product: NormalizedProduct, payloads: list[MappedFieldWrite]
 ) -> dict[str, str]:
     """Pre-read original values keyed by platform address, for rollback / auto-revert.
 
-    Captured from the normalized product for native addresses (the ones the read exposes). A
-    metafield address' current value is not on the normalized read, so it defaults to empty —
-    the v1.0.0 writable primary (description → descriptionHtml) is native (D-016).
+    **The single source of truth for what can be restored.** An address appears here if and only
+    if the normalized read exposed its pre-read value; :func:`_restore` restores exactly these
+    and nothing else. Addresses the read cannot expose (metafields, D-016) are simply absent —
+    there is no second allowlist that could drift out of step with this one.
     """
     originals: dict[str, str] = {}
     for payload in payloads:
-        addr = payload.platform_address
-        if addr in ("descriptionHtml", "description"):
-            originals[addr] = product.description_html or ""
-        elif addr == "seo.title":
-            originals[addr] = product.seo_title or ""
-        elif addr == "seo.description":
-            originals[addr] = product.seo_description or ""
-        elif addr == "tags":
-            originals[addr] = ", ".join(product.tags)
-        else:
-            originals[addr] = ""  # metafield: best-effort empty original (D-016)
+        original = _native_original(product, payload.platform_address)
+        if original is not None:
+            originals[payload.platform_address] = original
     return originals
 
 
@@ -365,14 +405,15 @@ def _restore(
 ) -> None:
     """Re-write already-written fields back to their pre-read originals (rollback / auto-revert).
 
-    Restores in reverse write order. Only native-addressed fields carry a real original; a
-    metafield restore best-effort re-writes empty (D-016). Restoration failures are swallowed —
-    we are already on the failure path and must not mask the original cause.
+    Restores in reverse write order, driven off ``originals`` — every field whose pre-read value
+    :func:`_field_originals` captured is restored, and a field it could not capture (a metafield,
+    D-016) is left alone rather than blanked. Restoration failures are swallowed — we are already
+    on the failure path and must not mask the original cause.
     """
     for payload in reversed(written):
-        if payload.platform_address not in _NATIVE_ORIGINALS:
+        if payload.platform_address not in originals:
             continue
-        original = originals.get(payload.platform_address, "")
+        original = originals[payload.platform_address]
         try:
             adapter.write_fields(
                 platform_product_id,
@@ -405,9 +446,9 @@ def publish_pdp(
 
     ``candidate_fields`` defaults to the session's WIP body (the approved WIP PDP). Raises
     :class:`WriteConnectionRequired` if write consent has not been granted (D-013),
-    :class:`PdpNotFoundError` / :class:`NothingToPublishError` on precondition failures, and
-    otherwise returns a :class:`PublishOutcome` whose ``status`` is one of the seven results —
-    the sequence's outcomes are re-presented, never raised.
+    :class:`PdpNotFoundError` / :class:`NothingToPublishError` / :class:`InvalidOverrideError`
+    on precondition failures, and otherwise returns a :class:`PublishOutcome` whose ``status``
+    is one of the seven results — the sequence's outcomes are re-presented, never raised.
     """
     pdp = db.get(Pdp, pdp_id)
     if pdp is None or pdp.store_id != store_id:
@@ -418,6 +459,12 @@ def publish_pdp(
         raise WriteConnectionRequired(
             "Publishing to your live store needs a one-time write authorization."
         )
+
+    # The override is the only bypass of the deterministic veto, so it is validated *here* —
+    # before a single adapter call — and not merely at the HTTP edge: every caller of this
+    # service gets the friction, and a malformed override never reaches the hard-fail gate.
+    if override is not None:
+        override.validate()
 
     mapped = mapping_service.effective_mappings(db, store_id)
     if candidate_fields is None:

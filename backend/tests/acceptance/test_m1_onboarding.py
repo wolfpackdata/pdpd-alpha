@@ -22,10 +22,12 @@ asserted **hard**. CSS *persistence* and catalog-*dimensions* persistence are un
   the mock adapter serves theme CSS and the catalog carries ≥2 template variants — proving the
   milestone's inputs exist end to end today; and
 * asserts the **DB persistence** of CSS/dimensions *conditionally*, guarded on the unit-4
-  tables being present. On this branch the guard is false (the facet is reported deferred); once
-  the integration agent rebases this onto a unit-4-inclusive ``develop``, the guard flips and
-  the persistence assertions run — the same test tightens with no edit. The guarded facets are
-  announced (never silently skipped) so a reviewer sees exactly what was proven.
+  tables being present. Before integration the guard is false (the facet is reported deferred);
+  once rebased onto a unit-4-inclusive ``develop`` the tables exist, the guard flips, and the
+  persistence assertions run — the worker is given the instance seams (as worker mode is in
+  production) so its post-ingest style/dimensions phase persists ``css_template`` /
+  ``catalog_dimensions``. The guarded facets are announced (never silently skipped) so a
+  reviewer sees exactly what was proven.
 """
 
 from __future__ import annotations
@@ -53,9 +55,15 @@ def _signup(client: TestClient, email: str = "founder@app.example") -> str:
     return r.json()["csrf_token"]
 
 
-def _drain_ingest(engine) -> int:
-    """Run the worker to completion; return how many jobs it processed."""
-    worker = Worker(engine)
+def _drain_ingest(engine, seams) -> int:
+    """Run the worker to completion; return how many jobs it processed.
+
+    The worker is given the instance's seams (blobs + model) so it runs exactly as worker mode
+    does in production (:func:`pdpd.workers.runtime.run_worker`): after a full ingest succeeds it
+    learns the store's CSS + template + dimensions map (unit 4), persisting ``css_template`` and
+    ``catalog_dimensions``. Without seams that phase is off and those tables stay empty.
+    """
+    worker = Worker(engine, seams=seams)
     processed = 0
     # A bounded loop — a single connect enqueues one ingest job; the cap guards a runaway.
     for _ in range(50):
@@ -100,7 +108,7 @@ def test_m1_acceptance_flow(wired_app, migrated_instance):
     assert client.get("/connect/session/proof").json()["kind"] == "revenue_best_seller"
 
     # --- ingestion completes ----------------------------------------------------------------
-    assert _drain_ingest(engine) == 1  # exactly the one connect-enqueued ingest job
+    assert _drain_ingest(engine, migrated_instance.seams) == 1  # exactly the one connect ingest job
 
     ingestion = client.get(f"/catalog/{store_id}/ingestion").json()
     assert ingestion["state"] == "succeeded"  # FACET — ingestion completes

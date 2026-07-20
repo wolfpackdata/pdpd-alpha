@@ -11,6 +11,7 @@ store directly.
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 from typing import Any
@@ -19,6 +20,9 @@ from pdpd.seams.blobstore import BlobStore
 
 # ADR 0002 calls the exact number "a Tuesday"; spec 03 accepted ~256 KB (2026-07-17).
 SPILL_THRESHOLD_BYTES = 256 * 1024
+
+#: The one field big enough to be worth spilling — the description body (spec 02 §4).
+BODY_FIELD = "description"
 
 
 def canonical_json(fields: dict[str, Any]) -> bytes:
@@ -44,3 +48,59 @@ def maybe_spill(body: bytes, blobs: BlobStore) -> tuple[bytes | None, str | None
         return body, None
     digest = blobs.put(body)
     return None, digest
+
+
+def store_fields(
+    fields: dict[str, Any], blobs: BlobStore
+) -> tuple[dict[str, Any], str | None, str]:
+    """The write half of the spill seam: logical field payloads → what actually goes on the row.
+
+    Returns ``(stored_fields, body_blob_ref, content_hash)``. The content hash is always taken
+    over the **logical** fields — the body's storage location must never change a version's
+    content address, or an identical body would dedupe differently either side of the threshold.
+    When the body spills, it is dropped from ``stored_fields`` and only the pointer survives on
+    the row; :func:`load_fields` puts it back.
+    """
+    logical = dict(fields)
+    digest = content_hash(logical)
+    body = str(logical.get(BODY_FIELD, ""))
+    _inline, body_blob_ref = maybe_spill(body.encode("utf-8"), blobs)
+    stored = dict(logical)
+    if body_blob_ref is not None:
+        stored.pop(BODY_FIELD, None)
+    return stored, body_blob_ref, digest
+
+
+def load_fields(
+    stored_fields: dict[str, Any] | None, body_blob_ref: str | None, blobs: BlobStore
+) -> dict[str, Any]:
+    """The read half of the spill seam: rehydrate a spilled body transparently.
+
+    Callers get the logical field payloads back whichever side of the threshold the body landed
+    on — spill is a storage decision, never a shape the rest of pdpd has to know about.
+    """
+    fields = dict(stored_fields or {})
+    if body_blob_ref:
+        fields[BODY_FIELD] = blobs.get(body_blob_ref).decode("utf-8")
+    return fields
+
+
+def unified_diff_text(
+    old: str, new: str, *, fromfile: str = "predecessor", tofile: str = "published"
+) -> str:
+    """The one text-diff artifact pdpd produces — filed to the blobs on publish, and re-derived
+    on demand for any version pair (issue #55).
+
+    Both the publish path (:func:`pdpd.stores.publish.make_diff`) and the version-pair diff go
+    through here, so a diff shown in the Version Manager is byte-for-byte the artifact the
+    publish that created it filed.
+    """
+    return "\n".join(
+        difflib.unified_diff(
+            (old or "").splitlines(),
+            (new or "").splitlines(),
+            fromfile=fromfile,
+            tofile=tofile,
+            lineterm="",
+        )
+    )

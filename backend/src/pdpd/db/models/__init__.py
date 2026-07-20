@@ -26,6 +26,7 @@ from pdpd.db.models.judge import JudgeReport
 from pdpd.db.models.media import MediaItem
 from pdpd.db.models.session import Session
 from pdpd.db.models.usage import EntityTriage, UsageEvent
+from pdpd.db.models.version_tag import VersionTag
 from pdpd.db.models.versions import PdpVersion
 from pdpd.db.models.webhooks import WebhookReceipt
 
@@ -44,6 +45,7 @@ __all__ = [
     "StoreUserContext",
     "WipState",
     "PdpVersion",
+    "VersionTag",
     "MediaItem",
     "JudgeReport",
     "Job",

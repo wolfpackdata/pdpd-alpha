@@ -100,7 +100,18 @@ def clipboard(
     db: DbSession = Depends(get_db),
     seams: Seams = Depends(get_seams),
 ) -> PrepareOut:
-    """Run the safety check as a warning and hand over the platform-correct clipboard package."""
+    """Run the safety check as a warning and hand over the platform-correct clipboard package.
+
+    The adapter is passed for **baseline capture only** (issue #55): this is the last moment the
+    pristine original still exists on the free path, because the write that follows is the
+    merchant's own paste. It is a read-scope call — nothing here writes to the storefront.
+    """
+    store = _store(db, store_id)
+    try:
+        adapter = build_adapter(store.platform)
+    except UnsupportedPlatformError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
     try:
         prep = free_service.prepare_clipboard(
             db,
@@ -109,6 +120,7 @@ def clipboard(
             user_id=ctx.user.id,
             blobs=seams.blobs,
             gateway=seams.model,
+            adapter=adapter,
         )
     except free_service.PdpNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc

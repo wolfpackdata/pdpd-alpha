@@ -79,6 +79,7 @@ from pdpd.judge.manifest import ManifestError, extract_manifest
 from pdpd.judge.report import PreservationReport
 from pdpd.seams.blobstore import BlobStore
 from pdpd.seams.model_gateway import ModelGateway
+from pdpd.stores import baseline as baseline_service
 from pdpd.stores import judge as judge_service
 from pdpd.stores import mapping as mapping_service
 from pdpd.stores import publish as publish_service
@@ -322,14 +323,30 @@ def prepare_clipboard(
     blobs: BlobStore,
     gateway: ModelGateway,
     candidate_fields: dict | None = None,
+    adapter=None,
 ) -> FreePreparation:
     """Run the safety check as a **warning**, then build the platform-correct clipboard package.
 
     Never blocks. A hard fail here is information the merchant acts on — they are the one doing
     the publishing, so the decision is theirs and pdpd's job is to make sure they have the
     finding before they paste.
+
+    **This is the free tier's last safe moment to capture the baseline** (issue #55). On this path
+    pdpd never writes to the storefront — the *merchant* does, by pasting, at a moment pdpd does
+    not observe. So the pristine original is captured here, before the clipboard is handed over,
+    rather than at the check step that comes after the paste has already overwritten it. Baseline
+    capture runs on every tier (FR-7's dependency), and it is idempotent.
     """
     _load(db, store_id, pdp_id)  # tenancy: the PDP must belong to this store
+    if adapter is not None:
+        baseline_service.ensure_baseline(
+            db,
+            store_id=store_id,
+            pdp_id=pdp_id,
+            adapter=adapter,
+            blobs=blobs,
+            user_id=user_id,
+        )
     fields = _candidate(
         db, store_id=store_id, pdp_id=pdp_id, user_id=user_id, candidate_fields=candidate_fields
     )
@@ -426,6 +443,12 @@ def verify_paste(
     Every other outcome commits **nothing** to history and says plainly what happened.
     """
     pdp = _load(db, store_id, pdp_id)
+    # Belt and braces: a check reached without the copy step (or from an older client) must still
+    # not commit a published version over an uncaptured original. Idempotent, so the normal path
+    # — baseline already taken at copy time — pays one indexed lookup and no platform call.
+    baseline_service.ensure_baseline(
+        db, store_id=store_id, pdp_id=pdp_id, adapter=adapter, blobs=blobs, user_id=user_id
+    )
     fields = _candidate(
         db, store_id=store_id, pdp_id=pdp_id, user_id=user_id, candidate_fields=candidate_fields
     )

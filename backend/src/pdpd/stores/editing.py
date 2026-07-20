@@ -36,6 +36,7 @@ from pdpd.db.version_store import content_hash, maybe_spill
 from pdpd.seams.blobstore import BlobStore
 from pdpd.seams.model_gateway import ModelGateway
 from pdpd.stores import context as context_service
+from pdpd.stores import versions as version_queries
 
 __all__ = [
     "UNDO_DEPTH",
@@ -168,11 +169,12 @@ class UndoOutcome:
 
 # --- version reading -------------------------------------------------------------------------
 def read_version_fields(version: PdpVersion, blobs: BlobStore) -> dict:
-    """Reconstruct a version's logical field payloads, inlining a spilled body from the blobs."""
-    fields = dict(version.fields or {})
-    if version.body_blob_ref:
-        fields[_BODY_FIELD] = blobs.get(version.body_blob_ref).decode("utf-8")
-    return fields
+    """Reconstruct a version's logical field payloads, inlining a spilled body from the blobs.
+
+    Delegates to the version store's one rehydration path so the editor, the diff, and the
+    Version Manager can never disagree about what a spilled version contains (issue #55).
+    """
+    return version_queries.rehydrate_fields(version, blobs)
 
 
 def _live_version(db: DbSession, pdp_id: uuid.UUID) -> PdpVersion | None:

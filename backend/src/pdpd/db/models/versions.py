@@ -83,4 +83,21 @@ class PdpVersion(Base):
     __table_args__ = (
         sa.Index("ix_pdp_version_pdp_live_from", "pdp_id", "live_from"),
         sa.Index("ix_pdp_version_content_hash", "content_hash"),
+        # Exactly one baseline per PDP, ever (issue #55) — idempotent capture enforced by the
+        # database, so two racing first-edits cannot both insert the pristine original.
+        sa.Index(
+            "uq_pdp_version_one_baseline",
+            "pdp_id",
+            unique=True,
+            postgresql_where=sa.text("kind = 'baseline'"),
+        ),
+        # The scale shapes (spec 02 §4): the temporal "what was live at T" probe and bulk-run
+        # grouping must both be index scans, never a catalog- or store-wide sweep.
+        sa.Index("ix_pdp_version_pdp_temporal", "pdp_id", "live_from", "live_until"),
+        sa.Index(
+            "ix_pdp_version_store_bulk_run",
+            "store_id",
+            "bulk_run_id",
+            postgresql_where=sa.text("bulk_run_id IS NOT NULL"),
+        ),
     )

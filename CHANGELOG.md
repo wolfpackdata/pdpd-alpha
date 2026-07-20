@@ -193,6 +193,51 @@ the scannable one.
 
 ### Added
 
+- **Version store queries, baseline capture, and blob spill (M4 unit 2):** the append-only version
+  store *in anger* — the query layer the Version Manager, revert, the diff view and every metrics
+  baseline sit on (ADR 0002, spec 01 §10, spec 03 §3, issue #55). **The query layer**
+  (`pdpd/stores/versions.py`) answers the four product questions: **per-PDP history** newest-first
+  with kind/provenance/author/timestamps; **"what was live on this page at T"** off the
+  `live_from`/`live_until` chain, resolved **half-open** (`live_from <= T < live_until`) so a
+  handover instant belongs unambiguously to the successor and never returns two live versions —
+  a gap answers `null` rather than guessing, and drafts never participate because a draft was
+  never on a storefront; **"what changed in this bulk run"** via the first-class `bulk_run_id`
+  grouping that makes a run one revertable unit; and a **version-pair diff** that is field-scoped
+  and text-level, reporting only the fields that actually differ. The diff is not a second
+  implementation — `publish.make_diff` and the re-derived diff now both call one primitive
+  (`version_store.unified_diff_text`), so a diff shown in the Version Manager is **byte-for-byte
+  the artifact the publish that created it filed**, proven on spilled bodies. **Tag semantics**
+  arrive as a *named pointer* in their own `version_tag` table rather than a column: a version row
+  is immutable and a tag is renamed, re-pointed and deleted, so re-tagging moves the pointer and
+  the version it used to name is untouched and still in history. Names are unique per PDP, and a
+  discarded draft takes its tags with it. **Baseline capture at first edit** (FR-7's dependency,
+  **every tier**) captures the pristine original as `kind=baseline`, once per PDP **ever** —
+  idempotency enforced **structurally** by a partial unique index
+  (`uq_pdp_version_one_baseline`), not by an application check, so two racing first-edits cannot
+  both win: the loser catches the violation inside a savepoint and reads the winner's row. That is
+  what makes capture cheap enough to sit in front of *every* path, which is where it now sits —
+  the paid pipeline captures from its existing pre-read (no second round trip) before a single
+  field is written, and the **free path captures at the clipboard hand-off, not at the check**,
+  because on free the write is the merchant's own paste at a moment pdpd never observes, so the
+  check step is already too late. The pristine original is irreplaceable: once pdpd writes, the
+  platform's copy of what was there before is gone. **Blob spill** is now exercised for real —
+  `store_fields`/`load_fields` are the one write/read pair for the seam, bodies over the ~256 KB
+  threshold go to the blob store by content hash with the row keeping only the pointer, and reads
+  rehydrate transparently so the threshold is invisible above that line. The content hash is taken
+  over the **logical** fields, so storage location never changes a version's content address and
+  identical bodies dedupe to one blob either side of the threshold. **The scale guard** proves
+  ADR 0002's riskiest assumption rather than asserting it: a seeded corpus of 8,000 versions
+  across 2,000 PDPs is `ANALYZE`d and the real query plans are read — history, the temporal probe,
+  bulk-run grouping and the baseline lookup must each use an index and must not sequentially scan
+  `pdp_version`. The planner is left alone (no `enable_seqscan = off`), and a **negative control**
+  asserts an unindexed predicate on the same corpus *does* seq-scan, so the guard cannot pass
+  vacuously. Three new indexes back it (`ix_pdp_version_pdp_temporal`,
+  `ix_pdp_version_store_bulk_run`, plus the baseline uniqueness index). The append-only invariants
+  are re-proven under every write path this unit adds: a captured baseline still cannot be
+  `UPDATE`d or `DELETE`d at the database layer, and tagging a version does not trip the trigger.
+  Migration `0011_version_queries`; endpoints under `/stores/{id}/pdps/{id}/versions`,
+  `/tags/{name}`, `/baseline` and `/stores/{id}/bulk-runs/{id}/versions`. Refs #55.
+
 - **Free clipboard path, publish surfaces, and the M3 acceptance flow (M3 unit 5):** the second
   publish path, the UI for both, and the milestone's end-to-end proof (spec 01 §6/§7/§8b, design 01
   §4, design 04 §B5, issue #44). **The free clipboard path** — on free **the user is the publish

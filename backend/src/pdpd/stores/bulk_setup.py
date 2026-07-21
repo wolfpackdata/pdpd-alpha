@@ -19,6 +19,15 @@ Spec 01 §12.1–12.2, spec 03 §4 (issue #75). Three things live here:
   not be published to a 400-product-old list, and a catalog that lost products must not be
   published to ghosts.
 
+* **The run owns the scope it was approved against.** Re-resolution is only honest if there is a
+  fixed thing to re-resolve *against*. :func:`create_run` therefore copies the rule and a freshly
+  measured page-id list **onto the run** (and freezes the autosave into its own ``run_snapshot``
+  record, because the autosave row is upserted on every keystroke of the setup). The run never
+  reads scope out of ``saved_bulk_action`` again, so editing a saved action cannot move an open
+  run's target set, and the added/removed diff is a diff against what a human actually approved.
+  :func:`assert_scope_confirmed` refuses fan-out when the re-resolution contains a page that
+  approval never covered; :func:`confirm_run_scope` is how the user signs off on the new set.
+
 **The exemplar is a reference, never a copy.** ``exemplar_version_id`` is a foreign key into the
 append-only ``pdp_version``; nothing here copies version content, so the saved action can neither
 drift from nor outlive the evidence it names.
@@ -44,7 +53,14 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session as DbSession
 
-from pdpd.db.models.bulk import BulkRun, SavedBulkAction
+from pdpd.db.models.bulk import (
+    APPROVED,
+    PENDING_EVIDENCE,
+    BulkBucket,
+    BulkBucketMember,
+    BulkRun,
+    SavedBulkAction,
+)
 from pdpd.db.models.catalog import CatalogDimensions, Pdp
 from pdpd.db.models.versions import PdpVersion
 
@@ -56,10 +72,13 @@ __all__ = [
     "SELECTION_KINDS",
     "AUTOSAVE",
     "NAMED",
+    "RUN_SNAPSHOT",
+    "USER_SAVED_STATUSES",
     "SelectionRule",
     "SelectionRuleInvalid",
     "SelectionRuleUnresolvable",
     "SavedActionError",
+    "ScopeChanged",
     "resolve_selection",
     "autosave_setup",
     "get_autosave",
@@ -71,6 +90,13 @@ __all__ = [
     "ResolutionSummary",
     "summarize_at_run_time",
     "create_run",
+    "run_rule",
+    "approved_scope",
+    "resolve_run_scope",
+    "summarize_run_scope",
+    "assert_scope_confirmed",
+    "confirm_run_scope",
+    "SCOPE_CONFIRMABLE_STATES",
 ]
 
 CATALOG = "catalog"
@@ -81,6 +107,15 @@ SELECTION_KINDS = (CATALOG, COLLECTION, URL_PATTERN, TITLE_PATTERN)
 
 AUTOSAVE = "autosave"
 NAMED = "named"
+#: The frozen copy a run is opened against — see :func:`create_run`. Not a thing the user saves,
+#: and never listed on the saved-actions surface.
+RUN_SNAPSHOT = "run_snapshot"
+#: The statuses that are somebody's *saved setup* — what the saved-actions list is about.
+USER_SAVED_STATUSES = (AUTOSAVE, NAMED)
+
+#: The run states in which the approved scope may still be re-confirmed: before anything has
+#: touched a page. Past them the scope is the record of work in flight.
+SCOPE_CONFIRMABLE_STATES = (PENDING_EVIDENCE, APPROVED)
 
 
 class SelectionRuleInvalid(ValueError):
@@ -97,6 +132,14 @@ class SelectionRuleUnresolvable(RuntimeError):
 
 class SavedActionError(RuntimeError):
     """A saved-bulk-action operation the setup rules forbid."""
+
+
+class ScopeChanged(RuntimeError):
+    """The rule now resolves to pages the run's approved scope never covered.
+
+    Raised rather than quietly widening: the human signed off on a *set*, and a different set
+    needs a fresh look. Satisfiable — :func:`confirm_run_scope` is the re-confirmation.
+    """
 
 
 @dataclass(frozen=True)
@@ -122,7 +165,8 @@ class SelectionRule:
         return {} if self.kind == CATALOG else {"value": self.value}
 
     @classmethod
-    def from_row(cls, row: SavedBulkAction) -> SelectionRule:
+    def from_row(cls, row: SavedBulkAction | BulkRun) -> SelectionRule:
+        """The rule a row carries — a saved action's, or **a run's own copy** of one."""
         params = row.selection_rule_params or {}
         return cls(kind=row.selection_rule_kind, value=params.get("value"))
 
@@ -339,9 +383,11 @@ def promote_to_named(
 def list_saved_actions(
     db: DbSession, *, store_id: uuid.UUID, include_autosave: bool = True
 ) -> list[SavedBulkAction]:
-    stmt = select(SavedBulkAction).where(SavedBulkAction.store_id == store_id)
-    if not include_autosave:
-        stmt = stmt.where(SavedBulkAction.status == NAMED)
+    """The store's saved setups. ``run_snapshot`` rows are never listed — they are not saves."""
+    stmt = select(SavedBulkAction).where(
+        SavedBulkAction.store_id == store_id,
+        SavedBulkAction.status.in_(USER_SAVED_STATUSES if include_autosave else (NAMED,)),
+    )
     return list(db.execute(stmt.order_by(SavedBulkAction.saved_at.desc())).scalars().all())
 
 
@@ -352,6 +398,10 @@ def delete_saved_action(db: DbSession, *, store_id: uuid.UUID, action_id: uuid.U
         raise SavedActionError("saved bulk action not found in this store")
     if row.status == AUTOSAVE:
         raise SavedActionError("the autosave is the last bulk setup and is never deleted")
+    if row.status == RUN_SNAPSHOT:
+        raise SavedActionError(
+            "this is the frozen setup a bulk run was opened against and is part of the record"
+        )
     if db.execute(
         select(sa.func.count()).select_from(BulkRun).where(BulkRun.saved_bulk_action_id == row.id)
     ).scalar_one():
@@ -388,6 +438,37 @@ class Resolution:
         return bool(self.added or self.removed)
 
 
+def _pages(count: int) -> str:
+    return f"{count} page" if count == 1 else f"{count} pages"
+
+
+def _ids_from_snapshot(snapshot: dict | None) -> tuple[uuid.UUID, ...]:
+    return tuple(uuid.UUID(x) for x in (snapshot or {}).get("pdp_ids", []))
+
+
+def _resolve_against(
+    db: DbSession,
+    *,
+    store_id: uuid.UUID,
+    rule: SelectionRule,
+    baseline_ids: Sequence[uuid.UUID],
+    collection_members: Callable[[str], Iterable[uuid.UUID]] | None,
+) -> Resolution:
+    """Re-run a rule now and diff it against a baseline set — the one place the diff is computed."""
+    current = resolve_selection(
+        db, store_id=store_id, rule=rule, collection_members=collection_members
+    )
+    baseline = tuple(baseline_ids)
+    current_set, baseline_set = set(current), set(baseline)
+    return Resolution(
+        pdp_ids=current,
+        snapshot_pdp_ids=baseline,
+        added=tuple(p for p in current if p not in baseline_set),
+        removed=tuple(p for p in baseline if p not in current_set),
+        resolved_at=dt.datetime.now(dt.UTC),
+    )
+
+
 def resolve_at_run_time(
     db: DbSession,
     *,
@@ -395,23 +476,18 @@ def resolve_at_run_time(
     action: SavedBulkAction,
     collection_members: Callable[[str], Iterable[uuid.UUID]] | None = None,
 ) -> Resolution:
-    """Re-run the saved rule against the catalog as it is now — *the* run-time behavior.
+    """Re-run a **saved action's** rule against the catalog now, vs. its save-time snapshot.
 
-    A saved bulk action is an intention. What it fans out over is this result, never
-    ``resolved_snapshot``; the snapshot is kept only so the user can be shown what moved.
+    This is the *setup* view: what the saved action would match if a run were opened on it. A run
+    that is already open diffs against its own approved scope instead — see
+    :func:`resolve_run_scope` — because the row underneath this one is still editable.
     """
-    rule = SelectionRule.from_row(action)
-    current = resolve_selection(
-        db, store_id=store_id, rule=rule, collection_members=collection_members
-    )
-    snapshot_ids = tuple(uuid.UUID(x) for x in (action.resolved_snapshot or {}).get("pdp_ids", []))
-    current_set, snapshot_set = set(current), set(snapshot_ids)
-    return Resolution(
-        pdp_ids=current,
-        snapshot_pdp_ids=snapshot_ids,
-        added=tuple(p for p in current if p not in snapshot_set),
-        removed=tuple(p for p in snapshot_ids if p not in current_set),
-        resolved_at=dt.datetime.now(dt.UTC),
+    return _resolve_against(
+        db,
+        store_id=store_id,
+        rule=SelectionRule.from_row(action),
+        baseline_ids=_ids_from_snapshot(action.resolved_snapshot),
+        collection_members=collection_members,
     )
 
 
@@ -420,10 +496,11 @@ class ResolutionSummary:
     """The same three numbers as :class:`Resolution`, counted in SQL — the interactive read.
 
     The run report is polled while a run is watched, and a whole-catalog rule's id list is
-    proportional to the catalog (millions of rows, spec 02 §4). These counts are aggregates the
-    database computes; the id list is materialized only where it is actually needed — when the
-    buckets are derived and when pages are fanned out to. The numbers are identical either way:
-    counted rows, never estimates.
+    proportional to the catalog (millions of rows, spec 02 §4). The *current* set is therefore
+    counted by an aggregate rather than materialized; the approved baseline is still read out of
+    JSONB, so this is cheaper than the full resolution but not free — the honest scale fix is
+    storing the approved set relationally, which is M6/M7 work. The numbers are identical to
+    :class:`Resolution`'s either way: counted rows, never estimates.
     """
 
     size: int
@@ -437,22 +514,26 @@ class ResolutionSummary:
         return bool(self.added or self.removed)
 
 
-def summarize_at_run_time(
+def _summarize_against(
     db: DbSession,
     *,
     store_id: uuid.UUID,
-    action: SavedBulkAction,
-    collection_members: Callable[[str], Iterable[uuid.UUID]] | None = None,
+    rule: SelectionRule,
+    baseline_ids: Sequence[uuid.UUID],
+    collection_members: Callable[[str], Iterable[uuid.UUID]] | None,
 ) -> ResolutionSummary:
     """Re-resolve the rule as *counts* — what the run report shows without loading the id list."""
-    rule = SelectionRule.from_row(action)
-    snapshot_ids = tuple(uuid.UUID(x) for x in (action.resolved_snapshot or {}).get("pdp_ids", []))
+    snapshot_ids = tuple(baseline_ids)
 
     if rule.kind == COLLECTION:
         # Collection membership comes from outside the index, so it has no aggregate form; fall
         # back to the full resolution rather than report a number pdpd did not compute.
-        full = resolve_at_run_time(
-            db, store_id=store_id, action=action, collection_members=collection_members
+        full = _resolve_against(
+            db,
+            store_id=store_id,
+            rule=rule,
+            baseline_ids=snapshot_ids,
+            collection_members=collection_members,
         )
         return ResolutionSummary(
             size=full.size,
@@ -482,26 +563,210 @@ def summarize_at_run_time(
     )
 
 
+def summarize_at_run_time(
+    db: DbSession,
+    *,
+    store_id: uuid.UUID,
+    action: SavedBulkAction,
+    collection_members: Callable[[str], Iterable[uuid.UUID]] | None = None,
+) -> ResolutionSummary:
+    """The counting form of :func:`resolve_at_run_time` — a **saved action's** setup view."""
+    return _summarize_against(
+        db,
+        store_id=store_id,
+        rule=SelectionRule.from_row(action),
+        baseline_ids=_ids_from_snapshot(action.resolved_snapshot),
+        collection_members=collection_members,
+    )
+
+
+# --- a run's own approved scope ------------------------------------------------------------------
+def _freeze_for_run(db: DbSession, *, action: SavedBulkAction) -> SavedBulkAction:
+    """The immutable saved action a run may be opened against.
+
+    A **named** save is already immutable — no route updates one, and it cannot be deleted while a
+    run references it. The **autosave** is not: it is upserted every time the setup changes, which
+    is the normal flow, not an exotic one. So opening a run off the autosave takes a frozen copy
+    (``status='run_snapshot'``) and points the run at that. This is invisible to the user — the
+    setup keeps auto-saving exactly as spec 01 §12.2 describes — and it is the same principle
+    :func:`delete_saved_action` already enforces: a run's inputs are part of the record.
+    """
+    if action.status != AUTOSAVE:
+        return action
+    frozen = SavedBulkAction(
+        store_id=action.store_id,
+        created_by=action.created_by,
+        status=RUN_SNAPSHOT,
+        label=action.label,
+        # Still a reference. Freezing the setup does not copy any version content.
+        exemplar_version_id=action.exemplar_version_id,
+        selection_rule_kind=action.selection_rule_kind,
+        selection_rule_params=dict(action.selection_rule_params or {}),
+        resolved_snapshot=dict(action.resolved_snapshot or {}),
+        cost_estimate_at_save=(
+            dict(action.cost_estimate_at_save) if action.cost_estimate_at_save else None
+        ),
+        saved_at=dt.datetime.now(dt.UTC),
+    )
+    db.add(frozen)
+    db.flush()
+    return frozen
+
+
 def create_run(
     db: DbSession,
     *,
     store_id: uuid.UUID,
     action: SavedBulkAction,
     user_id: uuid.UUID | None = None,
+    collection_members: Callable[[str], Iterable[uuid.UUID]] | None = None,
 ) -> BulkRun:
     """Open a bulk run for a saved action — always in ``pending_evidence``.
 
     There is no parameter here that could open a run in any other state: the evidence gate is
     entered, never skipped (:mod:`pdpd.stores.bulk_evidence` is the only way out of it).
+
+    **The run takes its own copy of the scope.** The rule is copied onto the run and resolved
+    *now*, and that resolution is the run's ``approved_snapshot`` — the set the human is opening a
+    run over. Everything the run later says about added/removed pages is measured against this
+    copy, so no later edit of a saved action (or of the autosave, which the setup rewrites
+    constantly) can move the target set or fabricate a "nothing changed".
     """
     if action.store_id != store_id:
         raise SavedActionError("saved bulk action not found in this store")
+    frozen = _freeze_for_run(db, action=action)
+    rule = SelectionRule.from_row(frozen)
+    pdp_ids = resolve_selection(
+        db, store_id=store_id, rule=rule, collection_members=collection_members
+    )
+    now = dt.datetime.now(dt.UTC)
     run = BulkRun(
         store_id=store_id,
-        saved_bulk_action_id=action.id,
-        state="pending_evidence",
+        saved_bulk_action_id=frozen.id,
+        state=PENDING_EVIDENCE,
+        selection_rule_kind=rule.kind,
+        selection_rule_params=rule.params,
+        approved_snapshot=_snapshot(pdp_ids, at=now),
+        scope_confirmed_at=now,
+        scope_confirmed_by=user_id,
         created_by=user_id,
     )
     db.add(run)
     db.flush()
     return run
+
+
+def run_rule(run: BulkRun) -> SelectionRule:
+    """The selection rule **this run** was approved with — its own copy, not a lookup."""
+    return SelectionRule.from_row(run)
+
+
+def approved_scope(run: BulkRun) -> tuple[uuid.UUID, ...]:
+    """The page ids the run's scope was last confirmed over."""
+    return _ids_from_snapshot(run.approved_snapshot)
+
+
+def resolve_run_scope(
+    db: DbSession,
+    *,
+    run: BulkRun,
+    collection_members: Callable[[str], Iterable[uuid.UUID]] | None = None,
+) -> Resolution:
+    """Re-resolve **the run's own rule** now, diffed against **the run's own approved scope**."""
+    return _resolve_against(
+        db,
+        store_id=run.store_id,
+        rule=run_rule(run),
+        baseline_ids=approved_scope(run),
+        collection_members=collection_members,
+    )
+
+
+def summarize_run_scope(
+    db: DbSession,
+    *,
+    run: BulkRun,
+    collection_members: Callable[[str], Iterable[uuid.UUID]] | None = None,
+) -> ResolutionSummary:
+    """The counting form of :func:`resolve_run_scope` — what the run report polls."""
+    return _summarize_against(
+        db,
+        store_id=run.store_id,
+        rule=run_rule(run),
+        baseline_ids=approved_scope(run),
+        collection_members=collection_members,
+    )
+
+
+def assert_scope_confirmed(
+    db: DbSession,
+    *,
+    run: BulkRun,
+    collection_members: Callable[[str], Iterable[uuid.UUID]] | None = None,
+) -> Resolution:
+    """Raise unless the re-resolved set is still inside what this run's scope was approved over.
+
+    **What counts as a material change: any addition.** A page in the re-resolution that is not in
+    ``approved_snapshot`` is a page nobody signed off on — pdpd would be publishing to it on the
+    strength of an approval given for a different set, and the evidence gate (one hand-verified
+    exemplar) says nothing about it. Additions therefore refuse until the user re-confirms.
+
+    **Removals alone are not material.** A page that has left the selection is a page pdpd simply
+    will not touch; the run stays strictly inside the set the human approved, so there is nothing
+    to re-authorise. The removal is still *reported* (:attr:`Resolution.removed`) — the user is
+    told, they are just not blocked.
+
+    The refusal is satisfiable: :func:`confirm_run_scope` is the fresh look.
+    """
+    resolution = resolve_run_scope(db, run=run, collection_members=collection_members)
+    if resolution.added:
+        raise ScopeChanged(
+            f"this run was approved over {_pages(resolution.snapshot_size)}; the selection now "
+            f"matches {_pages(resolution.size)}, including {len(resolution.added)} this run has no "
+            "approval for. Confirm the new scope before fanning out."
+        )
+    return resolution
+
+
+def confirm_run_scope(
+    db: DbSession,
+    *,
+    run: BulkRun,
+    user_id: uuid.UUID | None = None,
+    expected_size: int | None = None,
+    collection_members: Callable[[str], Iterable[uuid.UUID]] | None = None,
+) -> Resolution:
+    """Re-approve a run's scope over the selection **as it resolves now**.
+
+    ``expected_size`` is the number the user was shown when they confirmed; when it is supplied and
+    the catalog has moved again in between, the confirmation is refused rather than applied to a
+    set the user never saw.
+
+    Confirming a scope that has actually moved discards the run's bucket plan: those buckets were
+    derived over the old set, and a plan that does not cover the approved set would be a stale
+    description of the work. Only a run that has not started may do this at all — past that, the
+    scope and the plan are the record of work in flight.
+    """
+    if run.state not in SCOPE_CONFIRMABLE_STATES:
+        raise SavedActionError(
+            f"this run is {run.state!r}: its scope is the record of a run in flight and cannot be "
+            f"re-confirmed (confirmable states: {', '.join(SCOPE_CONFIRMABLE_STATES)})"
+        )
+    resolution = resolve_run_scope(db, run=run, collection_members=collection_members)
+    if expected_size is not None and expected_size != resolution.size:
+        raise ScopeChanged(
+            f"the selection now matches {_pages(resolution.size)}, not the {expected_size} you "
+            "were shown — look again before confirming"
+        )
+    moved = resolution.changed
+    run.approved_snapshot = _snapshot(resolution.pdp_ids, at=resolution.resolved_at)
+    run.scope_confirmed_at = dt.datetime.now(dt.UTC)
+    run.scope_confirmed_by = user_id
+    if moved:
+        # The plan described the old set. Drop it rather than leave buckets that no longer say
+        # anything true about what will be published; the user re-derives.
+        members = BulkBucketMember.__table__.delete()
+        db.execute(members.where(BulkBucketMember.bulk_run_id == run.id))
+        db.execute(BulkBucket.__table__.delete().where(BulkBucket.bulk_run_id == run.id))
+    db.flush()
+    return resolution

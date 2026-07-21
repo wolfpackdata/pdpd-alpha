@@ -314,6 +314,93 @@ def test_the_rule_re_resolves_at_run_time_and_differs_from_the_snapshot(migrated
         assert summary.changed is True
 
 
+# --- a run owns the scope it was approved over ----------------------------------------------------
+def _scoped_run(db, seeded, *, rule):
+    """An open run over ``rule``, plus the autosave row it was built from."""
+    action = setup.autosave_setup(db, store_id=seeded.store_id, user_id=seeded.user_id, rule=rule)
+    run = setup.create_run(db, store_id=seeded.store_id, action=action, user_id=seeded.user_id)
+    db.commit()
+    return action, run
+
+
+def test_editing_the_autosave_cannot_move_an_open_runs_approved_scope(migrated_instance):
+    """The run records what was approved; the autosave is upserted on every keystroke of the setup.
+
+    Without the run's own copy, a ``PUT /bulk/autosave`` widening the rule silently widened the
+    target set of every run already open on it — past the evidence gate — *and* the run reported
+    ``changed: false`` about it, because the snapshot it diffed against had been rewritten too.
+    """
+    with _session(migrated_instance.engine) as db:
+        seeded = seed_connected_store(migrated_instance.engine)
+        keep = _add_pdp(db, seeded.store_id, title="keep me", url="https://s.example/products/k")
+        for index in range(3):
+            _add_pdp(db, seeded.store_id, title=f"other {index}")
+        db.commit()
+
+        action, run = _scoped_run(db, seeded, rule=setup.SelectionRule("title_pattern", "keep me"))
+        assert setup.approved_scope(run) == (keep.id,)
+
+        # The setup carries on being edited — same row, a rule covering the whole catalog.
+        widened = setup.autosave_setup(
+            db,
+            store_id=seeded.store_id,
+            user_id=seeded.user_id,
+            rule=setup.SelectionRule("catalog"),
+        )
+        db.commit()
+        assert widened.id == action.id, "the autosave really was mutated in place"
+        assert widened.resolved_snapshot["size"] == 4
+
+        db.expire_all()
+        run = db.get(BulkRun, run.id)
+        # THE RUN'S SCOPE DID NOT MOVE.
+        assert run.selection_rule_kind == "title_pattern"
+        assert run.selection_rule_params == {"value": "keep me"}
+        assert setup.approved_scope(run) == (keep.id,)
+        assert run.saved_bulk_action_id != action.id, "a run is never opened on the mutable row"
+
+        resolution = setup.resolve_run_scope(db, run=run)
+        assert resolution.pdp_ids == (keep.id,)
+        assert resolution.size == 1 and resolution.snapshot_size == 1
+        assert resolution.added == () and resolution.removed == ()
+        assert resolution.changed is False
+        summary = setup.summarize_run_scope(db, run=run)
+        assert (summary.size, summary.snapshot_size, summary.added) == (1, 1, 0)
+        setup.assert_scope_confirmed(db, run=run)
+
+
+def test_opening_a_run_freezes_the_autosave_into_its_own_record(migrated_instance):
+    """Promotion is invisible to the user, and the frozen row is part of the record, not a save."""
+    with _session(migrated_instance.engine) as db:
+        seeded = seed_connected_store(migrated_instance.engine)
+        _add_pdp(db, seeded.store_id, title="one")
+        db.commit()
+
+        action, run = _scoped_run(db, seeded, rule=setup.SelectionRule("title_pattern", "one"))
+        frozen = db.get(SavedBulkAction, run.saved_bulk_action_id)
+
+        assert frozen.status == setup.RUN_SNAPSHOT
+        assert frozen.id != action.id
+        assert frozen.selection_rule_kind == "title_pattern"
+        # The setup keeps auto-saving; the frozen copy does not follow it.
+        setup.autosave_setup(
+            db,
+            store_id=seeded.store_id,
+            user_id=seeded.user_id,
+            rule=setup.SelectionRule("catalog"),
+        )
+        db.commit()
+        db.expire_all()
+        assert db.get(SavedBulkAction, frozen.id).selection_rule_kind == "title_pattern"
+
+        # It is not a saved setup: it is never listed, and it is not deletable.
+        listed = setup.list_saved_actions(db, store_id=seeded.store_id)
+        assert [row.status for row in listed] == [setup.AUTOSAVE]
+        with pytest.raises(setup.SavedActionError) as exc:
+            setup.delete_saved_action(db, store_id=seeded.store_id, action_id=frozen.id)
+        assert "part of the record" in str(exc.value)
+
+
 # --- the evidence gate ----------------------------------------------------------------------------
 @pytest.fixture
 def gated_run(migrated_instance):
@@ -339,6 +426,142 @@ def gated_run(migrated_instance):
             "pdp_id": pdp.id,
             "version_id": version.id,
         }
+
+
+def test_a_selection_that_grew_past_the_approval_refuses_fan_out_until_it_is_confirmed(gated_run):
+    """Approving an exemplar approves a *page*; the *set* is a second approval, and it can move."""
+    with _session(gated_run["engine"]) as db:
+        run = db.get(BulkRun, gated_run["run_id"])
+        evidence.approve_evidence(
+            db,
+            run=run,
+            exemplar_version_id=gated_run["version_id"],
+            approved_by=gated_run["user_id"],
+        )
+        db.commit()
+        approved_before = setup.approved_scope(run)
+        assert len(approved_before) == 1
+
+        newcomer = _add_pdp(db, gated_run["store_id"], url="https://s.example/products/new")
+        db.commit()
+
+        # The report is honest about it, and the chokepoint refuses.
+        drift = setup.resolve_run_scope(db, run=run)
+        assert drift.added == (newcomer.id,) and drift.removed == ()
+        with pytest.raises(setup.ScopeChanged) as exc:
+            setup.assert_scope_confirmed(db, run=run)
+        assert "no approval for" in str(exc.value)
+        with pytest.raises(setup.ScopeChanged):
+            evidence.begin_fan_out(db, run=run)
+        db.rollback()
+        assert db.get(BulkRun, run.id).state == "approved", "the refusal did not advance the run"
+        assert setup.approved_scope(db.get(BulkRun, run.id)) == approved_before
+
+        # A confirmation the user was shown a different number for is refused too.
+        run = db.get(BulkRun, run.id)
+        with pytest.raises(setup.ScopeChanged) as exc:
+            setup.confirm_run_scope(db, run=run, user_id=gated_run["user_id"], expected_size=99)
+        assert "not the 99 you were shown" in str(exc.value)
+        db.rollback()
+
+        run = db.get(BulkRun, run.id)
+        confirmed = setup.confirm_run_scope(
+            db, run=run, user_id=gated_run["user_id"], expected_size=2
+        )
+        db.commit()
+        assert confirmed.size == 2
+        assert set(setup.approved_scope(run)) == {gated_run["pdp_id"], newcomer.id}
+        assert run.scope_confirmed_by == gated_run["user_id"]
+
+        evidence.begin_fan_out(db, run=run)
+        db.commit()
+        assert db.get(BulkRun, run.id).state == "running"
+
+
+def test_pages_leaving_the_selection_are_reported_but_do_not_block(gated_run):
+    """The materiality rule, stated in the negative: a *smaller* set is inside the sign-off."""
+    with _session(gated_run["engine"]) as db:
+        run = db.get(BulkRun, gated_run["run_id"])
+        leaving = _add_pdp(db, gated_run["store_id"], url="https://s.example/products/bye")
+        db.commit()
+        setup.confirm_run_scope(db, run=run, user_id=gated_run["user_id"])
+        evidence.approve_evidence(
+            db,
+            run=run,
+            exemplar_version_id=gated_run["version_id"],
+            approved_by=gated_run["user_id"],
+        )
+        db.commit()
+        assert len(setup.approved_scope(run)) == 2
+
+        db.delete(leaving)
+        db.commit()
+
+        drift = setup.resolve_run_scope(db, run=run)
+        assert drift.removed == (leaving.id,) and drift.added == ()
+        assert drift.changed is True, "the user is told the set shrank"
+        # ...and is not blocked by it: nothing here is a page nobody approved.
+        setup.assert_scope_confirmed(db, run=run)
+        evidence.begin_fan_out(db, run=run)
+        db.commit()
+        assert db.get(BulkRun, run.id).state == "running"
+
+
+def test_confirming_a_moved_scope_discards_the_plan_derived_over_the_old_set(gated_run):
+    """A plan is a description of a page set. Confirm a different set and it stops being true."""
+    with _session(gated_run["engine"]) as db:
+        run = db.get(BulkRun, gated_run["run_id"])
+        plan = buckets.derive_buckets(
+            [buckets.PageFacts(pdp_id=gated_run["pdp_id"], vendor="Bosch")]
+        )
+        buckets.persist_plan(db, bulk_run_id=run.id, plan=plan)
+        db.commit()
+        assert buckets.list_buckets(db, bulk_run_id=run.id)
+
+        _add_pdp(db, gated_run["store_id"], url="https://s.example/products/new")
+        db.commit()
+        setup.confirm_run_scope(db, run=run, user_id=gated_run["user_id"])
+        db.commit()
+
+        assert buckets.list_buckets(db, bulk_run_id=run.id) == []
+        assert (
+            db.execute(
+                select(func.count())
+                .select_from(BulkBucketMember)
+                .where(BulkBucketMember.bulk_run_id == run.id)
+            ).scalar_one()
+            == 0
+        )
+
+
+def test_a_running_runs_scope_is_not_re_confirmable(gated_run):
+    with _session(gated_run["engine"]) as db:
+        run = db.get(BulkRun, gated_run["run_id"])
+        evidence.approve_evidence(
+            db,
+            run=run,
+            exemplar_version_id=gated_run["version_id"],
+            approved_by=gated_run["user_id"],
+        )
+        evidence.begin_fan_out(db, run=run)
+        db.commit()
+
+        with pytest.raises(setup.SavedActionError) as exc:
+            setup.confirm_run_scope(db, run=run, user_id=gated_run["user_id"])
+        assert "run in flight" in str(exc.value)
+
+
+def test_the_database_refuses_a_run_with_no_record_of_what_was_approved(gated_run):
+    """The approved scope is structural: a run without one is unrepresentable, not merely absent."""
+    with _session(gated_run["engine"]) as db:
+        with pytest.raises((IntegrityError, DBAPIError)):
+            db.execute(
+                text("UPDATE bulk_run SET approved_snapshot = '{}'::jsonb WHERE id = :id"),
+                {"id": str(gated_run["run_id"])},
+            )
+            db.commit()
+        db.rollback()
+        assert setup.approved_scope(db.get(BulkRun, gated_run["run_id"]))
 
 
 def test_a_run_starts_pending_evidence_and_cannot_fan_out(gated_run):
@@ -702,6 +925,12 @@ def test_buckets_cannot_be_re_derived_once_the_run_has_started(gated_run):
         )
         # Still plannable while approved: nothing has touched a page yet.
         buckets.persist_plan(db, bulk_run_id=run.id, plan=plan)
+        # The two pages added above are outside the scope this run was opened over, so fan-out is
+        # refused until they are confirmed. Confirming re-plans, so the plan is written again.
+        setup.confirm_run_scope(db, run=run, user_id=gated_run["user_id"])
+        buckets.persist_plan(db, bulk_run_id=run.id, plan=plan)
+        first = buckets.list_buckets(db, bulk_run_id=run.id)
+        original_ids = [r.id for r in first]
         evidence.begin_fan_out(db, run=run)
         db.commit()
         assert run.state == "running"
@@ -858,6 +1087,18 @@ def test_buckets_cannot_be_reordered_once_the_run_has_started(gated_run):
             exemplar_version_id=gated_run["version_id"],
             approved_by=gated_run["user_id"],
         )
+        # The pages added above widened the selection past the approved scope; confirming drops the
+        # plan derived over the old set, so it is re-derived and re-ordered before the run starts.
+        setup.confirm_run_scope(db, run=run, user_id=gated_run["user_id"])
+        rows = buckets.persist_plan(
+            db,
+            bulk_run_id=run.id,
+            plan=buckets.derive_buckets(pages, exemplar_pdp_id=gated_run["pdp_id"]),
+        )
+        ids = [r.id for r in rows]
+        buckets.reorder_buckets(db, bulk_run_id=run.id, ordering=[ids[1], ids[0], ids[2]])
+        db.flush()
+        settled = [r.id for r in buckets.list_buckets(db, bulk_run_id=run.id)]
         evidence.begin_fan_out(db, run=run)
         # The head of the queue has already been worked.
         first = buckets.list_buckets(db, bulk_run_id=run.id)[0]

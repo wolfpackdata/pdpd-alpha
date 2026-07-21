@@ -17,7 +17,9 @@ import uuid
 import pytest
 
 from pdpd.stores.bulk_buckets import (
+    CANDIDATE_DIMENSIONS,
     DEFAULT_TRANCHE_SIZE,
+    DIMENSION_LABELS,
     PageFacts,
     derive_buckets,
     url_segment,
@@ -135,6 +137,65 @@ def test_no_usable_structure_falls_back_to_size_tranches_and_announces_it():
     assert all(b.derivation == "size_fallback" for b in plan.buckets)
     assert [b.size for b in plan.buckets] == [2, 2, 1]
     _assert_partition(plan, pages)
+
+
+def _assert_no_unmeasured_finding(plan) -> None:
+    """The announcement may name an unmeasured dimension only to say pdpd had no data for it."""
+    assert set(plan.examined_dimensions) & set(plan.unavailable_dimensions) == set()
+    assert set(plan.examined_dimensions) | set(plan.unavailable_dimensions) == set(
+        CANDIDATE_DIMENSIONS
+    )
+    # A sentence may name an unmeasured dimension only to report the *absence* of the measurement.
+    absence = ("no data for", "is unknown", "cannot measure", "no measured values")
+    sentences = [s for s in plan.announcement.split(". ") if s.strip()]
+    for dimension in plan.unavailable_dimensions:
+        label = DIMENSION_LABELS[dimension]
+        for sentence in sentences:
+            if label in sentence:
+                assert any(phrase in sentence for phrase in absence), (dimension, sentence)
+
+
+def test_the_fallback_announcement_names_only_dimensions_pdpd_measured():
+    """A finding about a dimension pdpd never read is a fabrication, not a measurement.
+
+    Collection membership is the live case: pdpd ingests none (issue #80), so the announcement must
+    report it as unavailable rather than assert that collections do not split the catalog.
+    """
+    pages = [
+        _page(url="https://s.example/products/a", template_ref="pagefly"),
+        _page(url="https://s.example/products/b", template_ref="pagefly"),
+    ]
+    plan = derive_buckets(pages)
+
+    assert plan.derivation == "size_fallback"
+    assert plan.examined_dimensions == ("url", "template")
+    assert plan.unavailable_dimensions == ("collection", "tag", "product_type", "vendor")
+    assert "URL shape" in plan.announcement and "template" in plan.announcement
+    assert "no data for collection membership" in plan.announcement
+    assert "no collection, tag, URL shape, product type, vendor or template" not in (
+        plan.announcement
+    )
+    _assert_no_unmeasured_finding(plan)
+
+
+def test_a_selection_pdpd_measured_nothing_about_says_exactly_that():
+    pages = [_page(), _page()]
+    plan = derive_buckets(pages)
+
+    assert plan.derivation == "size_fallback"
+    assert plan.examined_dimensions == ()
+    assert plan.unavailable_dimensions == CANDIDATE_DIMENSIONS
+    assert "no measured values for any of the dimensions" in plan.announcement
+    _assert_no_unmeasured_finding(plan)
+
+
+def test_a_chosen_dimension_still_reports_what_was_unavailable():
+    pages = [_page(vendor="Bosch"), _page(vendor="Denso")]
+    plan = derive_buckets(pages)
+
+    assert plan.derivation == "vendor"
+    assert "collection" in plan.unavailable_dimensions
+    _assert_no_unmeasured_finding(plan)
 
 
 def test_the_size_fallback_is_deterministic():

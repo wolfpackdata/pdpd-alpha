@@ -36,23 +36,36 @@ from sqlalchemy.orm import Mapped, mapped_column
 from pdpd.db.base import Base
 from pdpd.db.models._common import created_at, uuid_pk
 
-#: A saved bulk action is either *the* always-present autosave or a user-named save (spec 03 §4).
-SAVED_BULK_ACTION_STATUS = sa.Enum("autosave", "named", name="saved_bulk_action_status")
+#: A saved bulk action is *the* always-present autosave, a user-named save (spec 03 §4), or the
+#: frozen ``run_snapshot`` a run is opened against. The third is not a thing the user saves: opening
+#: a run off the autosave copies it, because the autosave is upserted on every keystroke of the
+#: setup and a run's inputs are part of the record.
+SAVED_BULK_ACTION_STATUS = sa.Enum(
+    "autosave", "named", "run_snapshot", name="saved_bulk_action_status"
+)
 
 #: The target-selection kinds of spec 01 §12.1.
 SELECTION_RULE_KIND = sa.Enum(
     "catalog", "collection", "url_pattern", "title_pattern", name="selection_rule_kind"
 )
 
-#: The run states of spec 03 §4. ``pending_evidence`` is the only state reachable without
+#: The run states of spec 03 §4, named once here so the services that gate on them and the schema
+#: that stores them cannot drift apart. ``pending_evidence`` is the only state reachable without
 #: evidence — the CHECK constraint below makes that structural.
+PENDING_EVIDENCE = "pending_evidence"
+APPROVED = "approved"
+RUNNING = "running"
+PAUSED_BETWEEN_BUCKETS = "paused_between_buckets"
+STOPPED_AT_CAP = "stopped_at_cap"
+DONE = "done"
+
 BULK_RUN_STATE = sa.Enum(
-    "pending_evidence",
-    "approved",
-    "running",
-    "paused_between_buckets",
-    "stopped_at_cap",
-    "done",
+    PENDING_EVIDENCE,
+    APPROVED,
+    RUNNING,
+    PAUSED_BETWEEN_BUCKETS,
+    STOPPED_AT_CAP,
+    DONE,
     name="bulk_run_state",
 )
 
@@ -152,6 +165,14 @@ class BulkRun(Base):
     of the schema, so "no path may fan out without it" holds for paths that do not exist yet.
     ``evidence_content_hash`` records *what was verified*, so "the evidence page has since
     changed" is a measured comparison rather than a guess.
+
+    **The run owns its approved scope.** ``selection_rule_kind`` / ``selection_rule_params`` /
+    ``approved_snapshot`` are a *copy*, taken when the run is opened, of the selection the human is
+    signing off on. The run never reads scope back out of ``saved_bulk_action`` again, so editing a
+    saved action — including the autosave, which the setup upserts as it is built — cannot move the
+    scope of a run already open, and the added/removed diff the run reports is a diff against what
+    was actually approved. The rule still **re-resolves** at run time (spec 01 §12.2: a saved bulk
+    action is an intention, not a work order); what is frozen is the approval, not the catalog.
     """
 
     __tablename__ = "bulk_run"
@@ -164,6 +185,22 @@ class BulkRun(Base):
         sa.ForeignKey("saved_bulk_action.id"), nullable=False, index=True
     )
     state: Mapped[str] = mapped_column(BULK_RUN_STATE, nullable=False)
+
+    # --- the approved scope, copied onto the run at creation -----------------------------------
+    #: The selection rule **as approved for this run**. A copy, never a lookup.
+    selection_rule_kind: Mapped[str] = mapped_column(SELECTION_RULE_KIND, nullable=False)
+    selection_rule_params: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=sa.text("'{}'::jsonb")
+    )
+    #: {"pdp_ids": [...], "size": N, "resolved_at": iso} — the set the human approved. The
+    #: run-time re-resolution is diffed against *this*, not against the saved action's snapshot.
+    approved_snapshot: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=sa.text("'{}'::jsonb")
+    )
+    #: When, and by whom, that scope was last confirmed — set at creation and again whenever the
+    #: user re-confirms a scope that has since drifted.
+    scope_confirmed_at: Mapped[dt.datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    scope_confirmed_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("user.id"))
 
     # --- the evidence triple (spec 01 §12.3) --------------------------------------------------
     exemplar_version_id: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("pdp_version.id"))
@@ -188,6 +225,13 @@ class BulkRun(Base):
             "exemplar_version_id IS NOT NULL AND approved_by IS NOT NULL "
             "AND verified_at IS NOT NULL)",
             name="ck_bulk_run_evidence_gate",
+        ),
+        # A run always carries the page set it was approved against — an empty list is a
+        # measurement (a rule that matched nothing), a missing list is a run with no record of
+        # what anybody signed off on, and that is unrepresentable.
+        sa.CheckConstraint(
+            "jsonb_typeof(approved_snapshot -> 'pdp_ids') IS NOT DISTINCT FROM 'array'",
+            name="ck_bulk_run_scope_recorded",
         ),
         sa.Index("ix_bulk_run_store_state", "store_id", "state", "created_at"),
     )

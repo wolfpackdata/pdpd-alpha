@@ -14,6 +14,14 @@ produces). This module turns a resolved page set into a bucket plan with three g
   so out loud (``derivation='size_fallback'``, :attr:`BucketPlan.announced`). pdpd never presents a
   tranche as if it were a natural break.
 
+* **The announcement names only dimensions pdpd measured.** A fallback is a finding about the
+  dimensions this selection actually had values for (:attr:`BucketPlan.examined_dimensions`).
+  Anything pdpd holds no data for is reported as *unavailable*
+  (:attr:`BucketPlan.unavailable_dimensions`) and gets no finding — telling a merchant their
+  collections do not split their catalog, having never read their collections, is the same defect
+  :class:`pdpd.stores.bulk_setup.SelectionRuleUnresolvable` exists to refuse. Collection membership
+  is unavailable on every path today (pdpd ingests none — issue #80).
+
 **Choosing the dimension.** The candidates are tried in the spec's own order — collection, tag,
 URL, product type, vendor, template. A dimension is *usable* when every page in the set has a value
 for it (so the buckets partition the whole set with nothing left over) and it yields at least two
@@ -77,6 +85,17 @@ class BucketPlanLocked(RuntimeError):
 #: The natural breaks of spec 01 §12.5, in the spec's own preference order.
 CANDIDATE_DIMENSIONS = ("collection", "tag", "url", "product_type", "vendor", "template")
 
+#: How each dimension is named to the user. The announcement is assembled from these rather than
+#: from a hard-coded sentence, so it can only ever name dimensions pdpd actually looked at.
+DIMENSION_LABELS = {
+    "collection": "collection membership",
+    "tag": "tags",
+    "url": "URL shape",
+    "product_type": "product type",
+    "vendor": "vendor",
+    "template": "template",
+}
+
 #: Pages per tranche when nothing else partitions the set. Small enough that the between-bucket
 #: stop is still "a look at catalog scale" rather than a whole run.
 DEFAULT_TRANCHE_SIZE = 250
@@ -137,6 +156,13 @@ class BucketPlan:
     announcement: str = ""
     #: How multi-valued dimensions were reduced to one bucket per page, when that happened.
     notes: tuple[str, ...] = field(default_factory=tuple)
+    #: The candidate dimensions pdpd had at least one measured value for in this selection — the
+    #: only ones any finding may be stated about.
+    examined_dimensions: tuple[str, ...] = field(default_factory=tuple)
+    #: The candidate dimensions pdpd had **no** data for here. Named as unavailable, never as a
+    #: dimension that failed to split the catalog: that would be a finding about something nobody
+    #: measured.
+    unavailable_dimensions: tuple[str, ...] = field(default_factory=tuple)
 
     @property
     def total_pages(self) -> int:
@@ -184,6 +210,32 @@ def _partition(pages: Sequence[PageFacts], dimension: str) -> dict[str, list[Pag
     return groups if len(groups) >= 2 else None
 
 
+def _coverage(pages: Sequence[PageFacts]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Split the candidate dimensions into the ones pdpd measured here and the ones it did not.
+
+    "Measured" is deliberately weak — *at least one page in this selection carries a value*. That
+    is the line between a finding and a fabrication: a dimension some pages have is one pdpd looked
+    at and can report on (it did not cover the set, or it did not split it); a dimension **no** page
+    has is one pdpd never saw data for, and it gets no finding at all.
+
+    Collection membership is currently in the second group on every production path: pdpd ingests
+    none (the caller has no ``collections_by_pdp`` to pass), tracked as issue #80. Until that lands,
+    the announcement must say collections were *unavailable* — never that they do not split the
+    catalog, which for a Shopify store is exactly the wrong claim to guess at.
+    """
+    examined = tuple(
+        d for d in CANDIDATE_DIMENSIONS if any(_value_for(p, d) is not None for p in pages)
+    )
+    return examined, tuple(d for d in CANDIDATE_DIMENSIONS if d not in examined)
+
+
+def _phrase(dimensions: Sequence[str]) -> str:
+    labels = [DIMENSION_LABELS[d] for d in dimensions]
+    if len(labels) == 1:
+        return labels[0]
+    return ", ".join(labels[:-1]) + f" and {labels[-1]}"
+
+
 def _uncertainty(pages: Sequence[PageFacts], exemplar_template: str | None) -> float | None:
     """Fraction of a bucket's pages whose template differs from the exemplar's — measured."""
     if exemplar_template is None or not pages:
@@ -220,8 +272,10 @@ def derive_buckets(
             buckets=(),
             announced=True,
             announcement="This selection matches no pages, so there is nothing to bucket.",
+            unavailable_dimensions=CANDIDATE_DIMENSIONS,
         )
 
+    examined, unavailable = _coverage(pages)
     by_id = {p.pdp_id: p for p in pages}
     exemplar = by_id.get(exemplar_pdp_id) if exemplar_pdp_id is not None else None
     exemplar_template = exemplar.template_ref if exemplar is not None else None
@@ -248,15 +302,34 @@ def derive_buckets(
             for label, chunk in chunks
         )
         buckets = _order(buckets)
+        # The announcement may name ONLY dimensions this selection was actually measured on. The
+        # finding sentence is built from `examined`; anything pdpd had no data for is reported as
+        # unavailable in its own sentence and carries no finding.
+        if examined:
+            finding = (
+                f"pdpd found no usable structure in the dimensions it measured for this selection "
+                f"— {_phrase(examined)} — so these buckets are size-based tranches of up to "
+                f"{tranche_size} pages, not natural breaks."
+            )
+        else:
+            finding = (
+                "pdpd found no usable structure to bucket this selection by: it has no measured "
+                f"values for any of the dimensions it buckets on, so these buckets are size-based "
+                f"tranches of up to {tranche_size} pages, not natural breaks."
+            )
+        caveat = (
+            f" pdpd has no data for {_phrase(unavailable)} on these pages, so it was not examined "
+            "and pdpd says nothing about whether it would have split them."
+            if unavailable
+            else ""
+        )
         return BucketPlan(
             derivation=SIZE_FALLBACK,
             buckets=buckets,
             announced=True,
-            announcement=(
-                "pdpd found no usable structure in this selection — no collection, tag, URL "
-                "shape, product type, vendor or template splits it cleanly — so these buckets "
-                f"are size-based tranches of up to {tranche_size} pages, not natural breaks."
-            ),
+            announcement=finding + caveat,
+            examined_dimensions=examined,
+            unavailable_dimensions=unavailable,
         )
 
     if chosen in ("collection", "tag"):
@@ -293,6 +366,8 @@ def derive_buckets(
         announced=False,
         announcement=announcement,
         notes=tuple(notes),
+        examined_dimensions=examined,
+        unavailable_dimensions=unavailable,
     )
 
 
@@ -328,7 +403,11 @@ def collect_page_facts(
     facts are index-only — honest, and usually enough for the URL/template dimensions.
 
     ``collections_by_pdp`` is supplied only by platforms that surface collection membership; pdpd
-    stores none of its own, so absent means the collection dimension simply is not usable.
+    ingests none of its own today (**issue #80**), so on every production path this argument is
+    absent, the collection dimension is not merely unusable but **unmeasured**, and the plan's
+    announcement must report it as unavailable rather than as a dimension that failed to split the
+    catalog. When #80 lands and this argument is populated, the same code path measures it for
+    real and the announcement changes by itself.
 
     A product the platform will not serve (deleted since ingest, for instance) contributes **no
     taxonomy** rather than blowing up the whole derivation — and, because a dimension is usable only

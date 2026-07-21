@@ -38,6 +38,10 @@ back door for swapping the exemplar mid-run. Both halves of that are load-bearin
 the audit record of the human sign-off the fan-out meters from, and it is also the anchor the
 bucket order was derived against, so a run that changed pages mid-flight would be describing itself
 with a page nobody signed off on.
+
+**Evidence is not the only approval.** The exemplar is a sign-off on a *page*; the run's
+``approved_snapshot`` is the sign-off on a *set*. :func:`begin_fan_out` checks both, because a
+selection rule that has since grown covers pages the hand-verified page says nothing about.
 """
 
 from __future__ import annotations
@@ -49,8 +53,17 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
-from pdpd.db.models.bulk import BulkRun
+from pdpd.db.models.bulk import (
+    APPROVED,
+    DONE,
+    PAUSED_BETWEEN_BUCKETS,
+    PENDING_EVIDENCE,
+    RUNNING,
+    STOPPED_AT_CAP,
+    BulkRun,
+)
 from pdpd.db.models.versions import PdpVersion
+from pdpd.stores.bulk_setup import assert_scope_confirmed
 
 __all__ = [
     "PENDING_EVIDENCE",
@@ -68,13 +81,6 @@ __all__ = [
     "assert_fan_out_allowed",
     "begin_fan_out",
 ]
-
-PENDING_EVIDENCE = "pending_evidence"
-APPROVED = "approved"
-RUNNING = "running"
-PAUSED_BETWEEN_BUCKETS = "paused_between_buckets"
-STOPPED_AT_CAP = "stopped_at_cap"
-DONE = "done"
 
 #: The states from which a run may touch pages. ``pending_evidence`` is not one of them, and
 #: neither is ``done`` or ``stopped_at_cap`` (a stopped remainder becomes a saved bulk action).
@@ -255,12 +261,19 @@ def assert_fan_out_allowed(db: DbSession, *, run: BulkRun) -> EvidenceStatus:
 
 
 def begin_fan_out(db: DbSession, *, run: BulkRun) -> BulkRun:
-    """The single chokepoint into ``running`` — gate first, state second.
+    """The single chokepoint into ``running`` — gates first, state second.
 
     Nothing else in the codebase sets ``bulk_run.state = 'running'``; the fan-out worker (next
     unit) starts here, so "no path may fan out without evidence" is one function, not a habit.
+
+    Two things are approved before a run touches pages, and both are checked here: the **evidence**
+    (a hand-verified exemplar that still describes the live page) and the **scope** (the run's
+    re-resolved target set is still inside what the human signed off on — see
+    :func:`pdpd.stores.bulk_setup.assert_scope_confirmed`). Approving a page says nothing about a
+    set that has grown since.
     """
     assert_fan_out_allowed(db, run=run)
+    assert_scope_confirmed(db, run=run)
     if run.state == APPROVED:
         run.started_at = run.started_at or dt.datetime.now(dt.UTC)
     run.state = RUNNING

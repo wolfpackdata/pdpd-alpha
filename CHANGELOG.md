@@ -65,8 +65,20 @@ the scannable one.
   version content), the save-time resolved set and cost estimate. A saved action is **an intention,
   not a work order**: the rule **re-resolves at run time** and the run reports the honest diff
   (added/removed counts of rows actually read), so a catalog that moved since the save is published
-  as it is, never as it was. A collection rule pdpd has not measured is **refused with a reason**,
-  never resolved to a fabricated empty set. **The evidence gate is hard:** a `bulk_run` opens in
+  as it is, never as it was. **A run owns the scope it was approved over.** Because the setup keeps
+  auto-saving, the row a run came from is not a stable record of anything: a run therefore copies
+  the rule *and* a freshly measured page-id list **onto itself** when it is opened (a `CHECK` makes
+  a run with no record of its approved set unrepresentable), and opening a run off the autosave
+  freezes that autosave into its own record first — invisible to the user, never listed as a saved
+  setup, not deletable. Editing a saved action after a run is open therefore cannot move that run's
+  target set, and the added/removed diff is a statement about *the run*, not about a row that was
+  rewritten underneath it. Fan-out then **refuses** when the re-resolution contains a page the
+  approval never covered — any addition is material; a page that has *left* the selection is
+  reported but does not block, since a smaller set is inside the sign-off — and
+  `POST /bulk-runs/{id}/scope` is the satisfiable half: the user confirms the set as it resolves
+  now (optionally against the count they were shown), which re-approves the scope and discards a
+  bucket plan derived over the old one. A collection rule pdpd has not measured is **refused with a
+  reason**, never resolved to a fabricated empty set. **The evidence gate is hard:** a `bulk_run` opens in
   `pending_evidence` and leaves it only with the full triple — an exemplar published version that is
   *currently live*, the user's explicit approval, and a verified-at timestamp — enforced in the
   service, at the single `begin_fan_out` chokepoint, **and** by a database `CHECK`, so a route that
@@ -87,7 +99,11 @@ the scannable one.
   buckets; the user only orders them:** natural
   breaks are tried in the spec's order (collection · tag · URL · product type · vendor · template),
   a dimension is usable only with full coverage and ≥2 values, and no usable structure falls back to
-  size tranches **announced as such**. Buckets are disjoint and non-empty *by construction* —
+  size tranches **announced as such** — an announcement that names **only the dimensions pdpd
+  actually measured for this selection**. Anything it holds no data for is reported as unavailable
+  and carries no finding: pdpd ingests no collection membership yet (#80), so it does not tell a
+  merchant their collections fail to split their catalog, having never read them — the same refusal
+  `SelectionRuleUnresolvable` makes on the rule side. Buckets are disjoint and non-empty *by construction* —
   `bulk_bucket.size > 0` is a `CHECK` and `bulk_bucket_member` carries a unique
   `(bulk_run_id, pdp_id)` — and the default order starts at the exemplar's own bucket then rises in
   **measured** uncertainty (the fraction of a bucket's pages whose template differs from the

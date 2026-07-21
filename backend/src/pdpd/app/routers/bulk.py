@@ -10,7 +10,10 @@ and the database's ``ck_bulk_run_evidence_gate`` backs it up if a future route f
 * ``GET      /stores/{id}/bulk/saved-actions`` · ``DELETE …/{action_id}``.
 * ``POST     /stores/{id}/bulk-runs`` — open a run; it starts in ``pending_evidence``, always.
 * ``GET      /stores/{id}/bulk-runs/{run_id}`` — state, evidence status, and the **re-resolved**
-  target set beside the saved snapshot (the rule re-resolves at run time).
+  target set beside **the scope the run was approved over** (the rule re-resolves at run time; the
+  run's copy of what was approved is what the diff is measured against).
+* ``POST     /stores/{id}/bulk-runs/{run_id}/scope`` — re-confirm a scope that has since grown, the
+  satisfiable half of ``start``'s refusal.
 * ``POST     /stores/{id}/bulk-runs/{run_id}/evidence`` — the exemplar + approval + verified-at, and
   the **re-verification** path for a run whose evidence has since gone stale.
 * ``POST/GET /stores/{id}/bulk-runs/{run_id}/buckets`` — derive / read the buckets.
@@ -99,7 +102,12 @@ class EvidenceOut(BaseModel):
 
 
 class ResolutionOut(BaseModel):
-    """The rule re-resolved now, beside the snapshot it was saved with. Counts, never estimates."""
+    """The rule re-resolved now, beside **the scope this run was approved over**.
+
+    ``snapshot_size`` is the size of the run's own approved set, not of the saved action's row —
+    editing the saved action cannot move it, so ``added``/``removed`` are a truthful statement
+    about this run. Counts, never estimates.
+    """
 
     size: int
     snapshot_size: int
@@ -117,6 +125,21 @@ class RunOut(BaseModel):
     resolution: ResolutionOut | None = None
     can_fan_out: bool = False
     blocked_reason: str | None = None
+    #: True when the re-resolved set contains pages this run's approval never covered — fan-out is
+    #: refused until the user confirms the new scope.
+    scope_confirmation_required: bool = False
+    scope_confirmed_at: str | None = None
+
+
+class ScopeConfirmIn(BaseModel):
+    confirmed: bool = Field(
+        default=False,
+        description="Must be true — you are approving the selection as it resolves now.",
+    )
+    expected_size: int | None = Field(
+        default=None,
+        description="The page count you were shown. Supplied, it is checked before confirming.",
+    )
 
 
 class BucketOut(BaseModel):
@@ -135,6 +158,12 @@ class BucketPlanOut(BaseModel):
     size_fallback: bool
     announcement: str
     notes: list[str] = []
+    #: The dimensions pdpd had measured values for here — the only ones the announcement may state
+    #: a finding about.
+    examined_dimensions: list[str] = []
+    #: The dimensions pdpd holds no data for on these pages. Collection membership is always here
+    #: today: pdpd ingests none (issue #80).
+    unavailable_dimensions: list[str] = []
     total_pages: int
     buckets: list[BucketOut]
 
@@ -225,20 +254,27 @@ def _resolution_out(res: setup_service.ResolutionSummary) -> ResolutionOut:
 
 
 def _run_out(db: DbSession, run: BulkRun) -> RunOut:
-    action = db.get(SavedBulkAction, run.saved_bulk_action_id)
-    resolution = None
-    if action is not None:
-        try:
-            resolution = _resolution_out(
-                setup_service.summarize_at_run_time(db, store_id=run.store_id, action=action)
-            )
-        except setup_service.SelectionRuleUnresolvable:
-            resolution = None
+    """The run report — resolved against **the run's own** approved scope, never the saved row."""
+    try:
+        resolution = _resolution_out(setup_service.summarize_run_scope(db, run=run))
+    except setup_service.SelectionRuleUnresolvable:
+        resolution = None
     try:
         evidence_service.assert_fan_out_allowed(db, run=run)
         can_fan_out, blocked = True, None
     except evidence_service.EvidenceGateError as exc:
         can_fan_out, blocked = False, str(exc)
+    # The scope gate is reported whether or not the evidence gate is already refusing: the user is
+    # owed both reasons, not whichever one happens to be checked first.
+    scope_required = False
+    try:
+        setup_service.assert_scope_confirmed(db, run=run)
+    except setup_service.ScopeChanged as exc:
+        can_fan_out, scope_required = False, True
+        blocked = blocked or str(exc)
+    except setup_service.SelectionRuleUnresolvable as exc:
+        can_fan_out = False
+        blocked = blocked or str(exc)
     return RunOut(
         id=str(run.id),
         state=run.state,
@@ -247,6 +283,10 @@ def _run_out(db: DbSession, run: BulkRun) -> RunOut:
         resolution=resolution,
         can_fan_out=can_fan_out,
         blocked_reason=blocked,
+        scope_confirmation_required=scope_required,
+        scope_confirmed_at=(
+            run.scope_confirmed_at.isoformat() if run.scope_confirmed_at is not None else None
+        ),
     )
 
 
@@ -356,9 +396,70 @@ def open_run(
     _desktop: None = Depends(desktop_only),
     db: DbSession = Depends(get_db),
 ):
-    """Open a run for a saved action — it starts, and only starts, in ``pending_evidence``."""
+    """Open a run for a saved action — it starts, and only starts, in ``pending_evidence``.
+
+    The run takes **its own copy** of the selection rule and of the set it resolves to right now.
+    Opening a run off the autosave freezes that autosave into its own record first, so the setup
+    can keep auto-saving (spec 01 §12.2) without moving the scope of a run already open.
+    """
     action = _load_action(db, store_id, payload.saved_bulk_action_id)
-    run = setup_service.create_run(db, store_id=store_id, action=action, user_id=ctx.user.id)
+    if action.status == setup_service.RUN_SNAPSHOT:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="saved bulk action not found"
+        )
+    try:
+        run = setup_service.create_run(db, store_id=store_id, action=action, user_id=ctx.user.id)
+    except setup_service.SelectionRuleUnresolvable as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+    db.commit()
+    return _run_out(db, run)
+
+
+@router.post("/{store_id}/bulk-runs/{run_id}/scope", response_model=RunOut)
+def confirm_run_scope(
+    store_id: uuid.UUID,
+    run_id: uuid.UUID,
+    payload: ScopeConfirmIn,
+    ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    _csrf: AuthContext = Depends(require_csrf),
+    _desktop: None = Depends(desktop_only),
+    db: DbSession = Depends(get_db),
+):
+    """Re-approve this run's target set after the selection has grown — the satisfiable half.
+
+    ``start`` refuses a run whose re-resolved selection contains pages the approval never covered.
+    This is how the user takes the fresh look: the set as it resolves **now** becomes the run's
+    approved scope, and any bucket plan derived over the old set is discarded so nothing describes
+    the run with a page list that no longer applies.
+    """
+    run = _load_run(db, store_id, run_id)
+    if not payload.confirmed:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "confirming a changed scope is an approval: say so explicitly, the way you did "
+                "when you opened the run"
+            ),
+        )
+    try:
+        setup_service.confirm_run_scope(
+            db, run=run, user_id=ctx.user.id, expected_size=payload.expected_size
+        )
+    except setup_service.ScopeChanged as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except setup_service.SavedActionError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except setup_service.SelectionRuleUnresolvable as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
     db.commit()
     return _run_out(db, run)
 
@@ -425,13 +526,23 @@ def start_run(
     _desktop: None = Depends(desktop_only),
     db: DbSession = Depends(get_db),
 ):
-    """Move a run into ``running`` — through the evidence gate, which is the only door."""
+    """Move a run into ``running`` — through the gates, which are the only door.
+
+    Two approvals are checked, both 409 when they refuse: the **evidence** (a hand-verified
+    exemplar that still describes the live page) and the **scope** (the selection has not grown
+    past the set this run was approved over — ``POST …/scope`` is how that one is satisfied).
+    """
     run = _load_run(db, store_id, run_id)
     try:
         evidence_service.begin_fan_out(db, run=run)
-    except evidence_service.EvidenceGateError as exc:
+    except (evidence_service.EvidenceGateError, setup_service.ScopeChanged) as exc:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except setup_service.SelectionRuleUnresolvable as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
     db.commit()
     return _run_out(db, run)
 
@@ -443,6 +554,8 @@ def _plan_out(plan: buckets_service.BucketPlan, rows) -> BucketPlanOut:
         size_fallback=plan.announced,
         announcement=plan.announcement,
         notes=list(plan.notes),
+        examined_dimensions=list(plan.examined_dimensions),
+        unavailable_dimensions=list(plan.unavailable_dimensions),
         total_pages=sum(r.size for r in rows),
         buckets=[
             BucketOut(
@@ -469,11 +582,14 @@ def derive_run_buckets(
     _desktop: None = Depends(desktop_only),
     db: DbSession = Depends(get_db),
 ):
-    """Derive buckets over the **re-resolved** target set — pdpd defines them, you order them."""
+    """Derive buckets over the **re-resolved** target set — pdpd defines them, you order them.
+
+    The rule re-resolved is the **run's own copy** of it, so a plan is always a plan for the run
+    that asked, not for whatever the saved action has since been edited into.
+    """
     run = _load_run(db, store_id, run_id)
-    action = _load_action(db, store_id, run.saved_bulk_action_id)
     try:
-        resolution = setup_service.resolve_at_run_time(db, store_id=store_id, action=action)
+        resolution = setup_service.resolve_run_scope(db, run=run)
     except setup_service.SelectionRuleUnresolvable as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
@@ -481,6 +597,9 @@ def derive_run_buckets(
     facts = buckets_service.collect_page_facts(
         db,
         store_id=store_id,
+        # No `collections_by_pdp`: pdpd ingests no collection membership yet (issue #80), which is
+        # why the plan's announcement reports collections as unavailable rather than as a break
+        # that failed.
         pdp_ids=resolution.pdp_ids,
         adapter=_adapter_for_store(db, store_id),
     )

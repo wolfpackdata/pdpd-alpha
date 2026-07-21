@@ -29,6 +29,7 @@ from pdpd.db.models.bulk import BulkRun
 from pdpd.db.models.catalog import Pdp
 from pdpd.db.models.identity import Store, StoreUser, User
 from pdpd.db.models.versions import PdpVersion
+from pdpd.stores.bulk_buckets import DIMENSION_LABELS
 
 pytestmark = pytest.mark.component
 
@@ -209,6 +210,11 @@ def test_no_route_moves_a_run_out_of_pending_evidence(scenario):
         client.post(
             f"/stores/{store}/bulk-runs/{run_id}/evidence",
             json={"exemplar_version_id": str(uuid.uuid4()), "approved": True},
+            headers=headers,
+        ),
+        client.post(
+            f"/stores/{store}/bulk-runs/{run_id}/scope",
+            json={"confirmed": True},
             headers=headers,
         ),
         client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=headers),
@@ -429,6 +435,9 @@ def test_every_mutating_bulk_route_is_refused_without_csrf(scenario):
             f"/stores/{store}/bulk-runs/{run_id}/evidence",
             json={"exemplar_version_id": scenario["exemplar_version_id"], "approved": True},
         ),
+        "POST /bulk-runs/{id}/scope": client.post(
+            f"/stores/{store}/bulk-runs/{run_id}/scope", json={"confirmed": True}
+        ),
         "POST /bulk-runs/{id}/start": client.post(f"/stores/{store}/bulk-runs/{run_id}/start"),
         "POST /bulk-runs/{id}/buckets": client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets"),
         "POST /bulk-runs/{id}/buckets/order": client.post(
@@ -482,6 +491,11 @@ def test_every_mutating_bulk_route_is_refused_on_the_mobile_surface(scenario):
         "POST /bulk-runs/{id}/evidence": client.post(
             f"/stores/{store}/bulk-runs/{run_id}/evidence",
             json={"exemplar_version_id": scenario["exemplar_version_id"], "approved": True},
+            headers=mobile,
+        ),
+        "POST /bulk-runs/{id}/scope": client.post(
+            f"/stores/{store}/bulk-runs/{run_id}/scope",
+            json={"confirmed": True},
             headers=mobile,
         ),
         "POST /bulk-runs/{id}/start": client.post(
@@ -604,6 +618,114 @@ def test_re_verifying_with_a_different_page_is_refused_over_http(scenario):
     assert report["can_fan_out"] is False
 
 
+# --- the run's own approved scope -----------------------------------------------------------------
+def test_editing_the_autosave_cannot_move_an_open_runs_reported_scope(scenario):
+    """The setup keeps auto-saving after a run is opened. The run's target set must not follow it.
+
+    ``PUT /bulk/autosave`` upserts the one autosave row, so before the run carried its own copy of
+    the scope, widening the rule widened every open run's target set — past the evidence gate — and
+    the run report answered ``changed: false`` about it, having diffed against a snapshot that was
+    rewritten in the same statement.
+    """
+    store = scenario["store_id"]
+    narrow = _put_autosave(scenario, {"kind": "title_pattern", "value": "product 0"}).json()
+    assert narrow["snapshot_size"] == 1
+    run_id = _open_run(scenario, narrow["id"]).json()["id"]
+    client = scenario["client"]
+
+    widened = _put_autosave(scenario, {"kind": "catalog"}).json()
+    assert widened["id"] == narrow["id"], "the autosave really was rewritten in place"
+    assert widened["snapshot_size"] == 4
+
+    report = client.get(f"/stores/{store}/bulk-runs/{run_id}").json()
+    assert report["resolution"]["size"] == 1, "the run's scope did not move"
+    assert report["resolution"]["snapshot_size"] == 1
+    assert report["resolution"]["added"] == 0 and report["resolution"]["removed"] == 0
+    assert report["resolution"]["changed"] is False
+    assert report["scope_confirmation_required"] is False
+    assert report["saved_bulk_action_id"] != narrow["id"], "a run never rides the mutable row"
+
+    plan = client.post(
+        f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=_headers(scenario)
+    ).json()
+    assert plan["total_pages"] == 1, "the plan covers the approved page, not the widened catalog"
+
+    # The frozen record is not a saved setup: the surface still shows exactly the one autosave.
+    listed = client.get(f"/stores/{store}/bulk/saved-actions").json()
+    assert [row["status"] for row in listed] == ["autosave"]
+
+
+def test_a_run_whose_selection_grew_refuses_to_start_until_the_new_scope_is_confirmed(scenario):
+    """A sign-off is on a *set*. A bigger set needs a new one — and the refusal is satisfiable."""
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    client, headers = scenario["client"], _headers(scenario)
+    client.post(
+        f"/stores/{store}/bulk-runs/{run_id}/evidence",
+        json={"exemplar_version_id": scenario["exemplar_version_id"], "approved": True},
+        headers=headers,
+    )
+    assert client.get(f"/stores/{store}/bulk-runs/{run_id}").json()["can_fan_out"] is True
+
+    db = scenario["db"]
+    db.add(
+        Pdp(
+            store_id=uuid.UUID(store),
+            platform_product_id="gid://shopify/Product/B-LATE",
+            sku="B-LATE",
+            title="Added after the approval",
+            url="https://bulk.example/products/b-late",
+        )
+    )
+    db.commit()
+
+    report = client.get(f"/stores/{store}/bulk-runs/{run_id}").json()
+    assert report["scope_confirmation_required"] is True
+    assert report["can_fan_out"] is False
+    assert report["resolution"] == {
+        **report["resolution"],
+        "size": 5,
+        "snapshot_size": 4,
+        "added": 1,
+        "removed": 0,
+        "changed": True,
+    }
+    refused = client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers)
+    assert refused.status_code == 409, refused.text
+    assert "no approval for" in refused.text
+
+    # Confirmation is an approval: it has to be said, and it is checked against what was shown.
+    unconfirmed = client.post(
+        f"/stores/{store}/bulk-runs/{run_id}/scope", json={"confirmed": False}, headers=headers
+    )
+    assert unconfirmed.status_code == 400
+    stale = client.post(
+        f"/stores/{store}/bulk-runs/{run_id}/scope",
+        json={"confirmed": True, "expected_size": 4},
+        headers=headers,
+    )
+    assert stale.status_code == 409, stale.text
+    assert "look again before confirming" in stale.text
+    assert client.post(
+        f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers
+    ).status_code == (409), "a refused confirmation did not quietly widen the scope"
+
+    confirmed = client.post(
+        f"/stores/{store}/bulk-runs/{run_id}/scope",
+        json={"confirmed": True, "expected_size": 5},
+        headers=headers,
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["scope_confirmation_required"] is False
+    assert confirmed.json()["resolution"]["snapshot_size"] == 5
+    assert confirmed.json()["can_fan_out"] is True
+
+    started = client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers)
+    assert started.status_code == 200, started.text
+    assert started.json()["state"] == "running"
+
+
 # --- run-time re-resolution ----------------------------------------------------------------------
 def test_the_run_report_re_resolves_the_rule_against_the_catalog_now(scenario):
     store = scenario["store_id"]
@@ -665,6 +787,42 @@ def test_buckets_are_derived_disjoint_and_ordered_from_the_exemplars_bucket(scen
 
     read_back = scenario["client"].get(f"/stores/{store}/bulk-runs/{run_id}/buckets").json()
     assert [b["id"] for b in read_back] == [b["id"] for b in plan["buckets"]]
+
+
+def test_the_bucket_announcement_names_only_dimensions_pdpd_measured(scenario):
+    """pdpd may not report a *finding* about a dimension it never read.
+
+    The size-fallback copy used to recite the whole candidate list — *"no collection, tag, URL
+    shape, product type, vendor or template splits it cleanly"* — while the route passes no
+    ``collections_by_pdp`` at all (pdpd ingests no collection membership; issue #80). For a Shopify
+    store whose collections are the obvious break, that is a fabricated negative finding, the same
+    defect ``SelectionRuleUnresolvable`` exists to refuse on the rule side.
+    """
+    store = scenario["store_id"]
+    # One page: every dimension has at most one value, so nothing splits it and the plan falls back.
+    action = _put_autosave(scenario, {"kind": "title_pattern", "value": "product 0"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    plan = (
+        scenario["client"]
+        .post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=_headers(scenario))
+        .json()
+    )
+
+    assert plan["size_fallback"] is True
+    assert "collection" in plan["unavailable_dimensions"], "pdpd measured no collection membership"
+    assert "collection" not in plan["examined_dimensions"]
+    assert plan["examined_dimensions"], "and it did measure something — this is not vacuous"
+
+    announcement = plan["announcement"]
+    assert "no collection, tag, URL shape, product type, vendor or template" not in announcement
+    # Every dimension pdpd had no data for is named ONLY in the sentence that says so.
+    for dimension in plan["unavailable_dimensions"]:
+        label = DIMENSION_LABELS[dimension]
+        for sentence in [s for s in announcement.split(". ") if s.strip()]:
+            if label in sentence:
+                assert "no data for" in sentence, (dimension, sentence)
+    for dimension in plan["examined_dimensions"]:
+        assert DIMENSION_LABELS[dimension] in announcement
 
 
 def test_the_user_may_reorder_buckets_but_not_redefine_them(scenario):

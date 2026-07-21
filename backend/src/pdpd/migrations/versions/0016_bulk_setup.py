@@ -12,6 +12,10 @@ The two properties this migration exists to make structural:
   ``bulk_run`` state other than ``pending_evidence`` unless the exemplar version, the approving
   user, and the verified-at timestamp are all present. A route that forgot the gate, a worker that
   raced it, or a hand-written ``UPDATE`` all fail at the database.
+* **A run carries the scope it was approved against** — ``bulk_run`` holds its own copy of the
+  selection rule and the resolved page-id list, and ``ck_bulk_run_scope_recorded`` refuses a run
+  without one. The saved action it came from stays editable (the autosave is upserted as the setup
+  is built); the run's record of what the human approved does not move with it.
 
 ``pdp_version.bulk_run_id`` deliberately stays a bare grouping key (no FK added here): reverts and
 version queries already treat it as one, and adding the reference is a separate, migrating change
@@ -40,7 +44,7 @@ _UUID_PK = sa.text("gen_random_uuid()")
 _NOW = sa.text("now()")
 
 _SAVED_BULK_ACTION_STATUS = postgresql.ENUM(
-    "autosave", "named", name="saved_bulk_action_status", create_type=False
+    "autosave", "named", "run_snapshot", name="saved_bulk_action_status", create_type=False
 )
 _SELECTION_RULE_KIND = postgresql.ENUM(
     "catalog",
@@ -156,6 +160,24 @@ def upgrade() -> None:
         sa.Column("store_id", sa.Uuid(), nullable=False),
         sa.Column("saved_bulk_action_id", sa.Uuid(), nullable=False),
         sa.Column("state", _BULK_RUN_STATE, nullable=False),
+        # The approved scope, COPIED onto the run when it is opened. A run never reads its scope
+        # back out of saved_bulk_action, so editing a saved action (the autosave is upserted on
+        # every keystroke of the setup) cannot move an open run's target set.
+        sa.Column("selection_rule_kind", _SELECTION_RULE_KIND, nullable=False),
+        sa.Column(
+            "selection_rule_params",
+            postgresql.JSONB(astext_type=sa.Text()),
+            server_default=sa.text("'{}'::jsonb"),
+            nullable=False,
+        ),
+        sa.Column(
+            "approved_snapshot",
+            postgresql.JSONB(astext_type=sa.Text()),
+            server_default=sa.text("'{}'::jsonb"),
+            nullable=False,
+        ),
+        sa.Column("scope_confirmed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("scope_confirmed_by", sa.Uuid(), nullable=True),
         sa.Column("exemplar_version_id", sa.Uuid(), nullable=True),
         sa.Column("exemplar_pdp_id", sa.Uuid(), nullable=True),
         sa.Column("evidence_content_hash", sa.String(length=64), nullable=True),
@@ -176,6 +198,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["exemplar_pdp_id"], ["pdp.id"]),
         sa.ForeignKeyConstraint(["approved_by"], ["user.id"]),
         sa.ForeignKeyConstraint(["created_by"], ["user.id"]),
+        sa.ForeignKeyConstraint(["scope_confirmed_by"], ["user.id"]),
         sa.PrimaryKeyConstraint("id"),
         # THE EVIDENCE GATE (spec 01 §12.3). A run leaves pending_evidence only with the full
         # triple: exemplar published version + the approving user + the verified-at timestamp.
@@ -184,6 +207,13 @@ def upgrade() -> None:
             "exemplar_version_id IS NOT NULL AND approved_by IS NOT NULL "
             "AND verified_at IS NOT NULL)",
             name="ck_bulk_run_evidence_gate",
+        ),
+        # THE APPROVED SCOPE IS PART OF THE RECORD. A run always carries the page-id list it was
+        # approved against; an empty list is a measurement, a missing one is a run nobody can say
+        # was signed off on anything.
+        sa.CheckConstraint(
+            "jsonb_typeof(approved_snapshot -> 'pdp_ids') IS NOT DISTINCT FROM 'array'",
+            name="ck_bulk_run_scope_recorded",
         ),
     )
     op.create_index("ix_bulk_run_store_id", "bulk_run", ["store_id"])

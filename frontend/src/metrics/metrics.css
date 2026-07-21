@@ -23,6 +23,12 @@
   font-size: 0.82rem;
   margin: 0.5rem 1.25rem;
 }
+/* The "this is one page, not your catalog" note — stated where the tools are, not buried. */
+.mt-partial {
+  color: var(--caution);
+  font-size: 0.82rem;
+  margin: 0.5rem 1.25rem;
+}
 .mt-spacer {
   flex: 1;
 }

@@ -7,6 +7,7 @@
 
 import type { KpiDelta, KpiValue, Money, StoreMetricsRow, WindowDelta } from "../api/metrics";
 import * as copy from "./copy";
+import { deltaDirection, type DeltaDirection } from "./delta";
 
 /** How a KPI cell resolved. Four of these five are gaps — each with its own true reason. */
 export type CellState =
@@ -170,15 +171,10 @@ export function formatValue(value: KpiValue, kpi?: string): string | null {
   return String(value);
 }
 
-export type DeltaDirection = "up" | "down" | "flat";
-
-/** Below this magnitude a Δ reads as flat — it is still the platform's real number, just level. */
-const FLAT_EPSILON = 0.05;
-
-export function deltaDirection(pct: number): DeltaDirection {
-  if (Math.abs(pct) < FLAT_EPSILON) return "flat";
-  return pct > 0 ? "up" : "down";
-}
+// The flat/up/down convention lives in `./delta` so the Δ *display* below and the Δ *predicates*
+// in `./rules` cannot disagree about the same number (issue #71). Re-exported for callers that
+// already reach for it here.
+export { FLAT_EPSILON, deltaDirection, type DeltaDirection } from "./delta";
 
 /** `+12.5%` / `−3.0%` / `0.0%`. The minus is U+2212, matching the sketch. */
 export function formatDelta(pct: number): string {

@@ -84,6 +84,17 @@ const IDENTITY_COLUMNS: { id: string; label: string; defaultOn: boolean }[] = [
   { id: "observed_at", label: "Last mirrored", defaultOn: false },
 ];
 
+/**
+ * How many rolled-up rows one load pulls down — the API's own ceiling.
+ *
+ * Build 1 loads a single page and does its sorting/filtering in the browser, which is honest only
+ * as long as the surface says so: past this many tracked SKUs the footer stops claiming the page is
+ * the catalog and states the measured population separately (issue #71). Real paging is a later
+ * unit, and it is a bigger change than a count — client-side sort over a server-paged population
+ * would silently turn "biggest decliners" into "biggest decliners on this page".
+ */
+const PAGE_LIMIT = 200;
+
 interface Props {
   storeId: string;
   /** Open the Version Manager on a page (optionally on a specific version) — the M4 hand-off. */
@@ -107,6 +118,8 @@ interface Props {
 export function MetricsTrackerPage({ storeId, onOpenVersionManager }: Props) {
   const [window, setWindow] = useState("30d");
   const [rows, setRows] = useState<StoreMetricsRow[] | null>(null);
+  /** The server's measured population for the window — never inferred from `rows.length`. */
+  const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
 
@@ -125,15 +138,20 @@ export function MetricsTrackerPage({ storeId, onOpenVersionManager }: Props) {
     setError(null);
     setForbidden(false);
     try {
-      const page = await fetchStoreMetrics(storeId, { window, limit: 200 });
+      const page = await fetchStoreMetrics(storeId, { window, limit: PAGE_LIMIT });
       setRows(page.rows);
+      // The population comes from the server's count. `page.rows.length` is how much pdpd is
+      // holding, which is a different fact and is never allowed to stand in for this one.
+      setTotal(page.total);
     } catch (err) {
       if (err instanceof MetricsForbiddenError) {
         setForbidden(true);
         setRows([]);
+        setTotal(0);
         return;
       }
       setRows([]);
+      setTotal(0);
       setError(copy.LOAD_ERROR);
     }
   }, [storeId, window]);
@@ -263,6 +281,8 @@ export function MetricsTrackerPage({ storeId, onOpenVersionManager }: Props) {
   };
 
   const activeRuleCount = rules.filter(ruleActive).length;
+  /** The store is bigger than what pdpd is holding — the footer must not conflate the two. */
+  const partial = total > allRows.length;
 
   if (rows === null) {
     return (
@@ -410,6 +430,12 @@ export function MetricsTrackerPage({ storeId, onOpenVersionManager }: Props) {
         </p>
       )}
 
+      {partial && (
+        <p className="mt-partial" role="status">
+          {copy.PARTIAL_LOAD_NOTE(allRows.length, total)}
+        </p>
+      )}
+
       {allRows.length === 0 ? (
         <div className="mt-empty" role="status">
           <h2>{copy.EMPTY_POPULATION_TITLE}</h2>
@@ -480,7 +506,9 @@ export function MetricsTrackerPage({ storeId, onOpenVersionManager }: Props) {
 
       <div className="mt-foot">
         <span>
-          Showing {visible.length} of {allRows.length} tracked SKUs
+          {partial
+            ? copy.FOOTER_PARTIAL(visible.length, allRows.length, total)
+            : copy.FOOTER_ALL_LOADED(visible.length, total)}
           {hot === "top50" ? " (top 50)" : ""}
         </span>
         <span>Window: {windowLabel(window)}</span>

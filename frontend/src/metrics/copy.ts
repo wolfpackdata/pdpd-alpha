@@ -29,6 +29,28 @@ export const EMPTY_POPULATION_BODY =
 
 export const EMPTY_FILTERED = "No SKUs match the current filters.";
 
+// --- the footer count ----------------------------------------------------------------------------
+// The footer states a *population*, so it is held to the same rule as a KPI cell: pdpd may only say
+// a number it measured. `total` is the server's own count over the tracked population; the number
+// of rows on screen is a different fact and is named as one. When the store is bigger than one page
+// the footer stops pretending the two are the same and says which of them the tools are acting on
+// (issue #71 — a fabricated COUNT is the same defect class as a fabricated 0%).
+const count = new Intl.NumberFormat("en-US");
+
+/** Everything pdpd measures for this window is on screen — one honest number covers both. */
+export const FOOTER_ALL_LOADED = (visible: number, total: number): string =>
+  `Showing ${count.format(visible)} of ${count.format(total)} tracked SKUs`;
+
+/** The store is larger than one page: three distinct numbers, none of them standing in for another. */
+export const FOOTER_PARTIAL = (visible: number, loaded: number, total: number): string =>
+  `Showing ${count.format(visible)} of ${count.format(loaded)} loaded rows — ` +
+  `${count.format(total)} tracked SKUs in this store`;
+
+export const PARTIAL_LOAD_NOTE = (loaded: number, total: number): string =>
+  `pdpd has loaded the first ${count.format(loaded)} of ${count.format(total)} tracked SKUs. ` +
+  "Sorting, filtering and search below apply to those rows only — they are not yet an answer " +
+  "about the whole catalog, and pdpd won't present them as one.";
+
 // --- the honest gaps ---------------------------------------------------------------------------
 export const NOT_ENOUGH_DATA = "Not enough data yet";
 export const UNAVAILABLE = "Unavailable";

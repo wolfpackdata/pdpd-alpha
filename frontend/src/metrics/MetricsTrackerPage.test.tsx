@@ -220,6 +220,42 @@ describe("honest empty and partial states", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
+  it("never states a population it did not measure — a store bigger than one page", async () => {
+    // The regression for issue #71 F1. The 40-SKU acceptance fixture and the 3-row fixture above
+    // are both smaller than one API page, so neither can catch a surface that reports the page it
+    // holds as the merchant's catalog. This store is 1,240 tracked SKUs against a 200-row page:
+    // before the fix the footer read "Showing 200 of 200 tracked SKUs" — a confident, wrong
+    // statement about a catalog pdpd never counted, which is the fabricated-0% defect in a count.
+    vi.unstubAllGlobals();
+    const bigStore = Array.from({ length: 1240 }, (_, i) =>
+      row({
+        pdp_id: `pdp-${i}`,
+        sku: `BIG-${String(i).padStart(4, "0")}`,
+        deltas: { revenue: moneyDelta("revenue", String(1000 + i), "1000") },
+      }),
+    );
+    server = installMetricsServer({ byWindow: { "30d": bigStore } });
+    render(<MetricsTrackerPage storeId={STORE_ID} />);
+    await screen.findByText("BIG-0000");
+
+    // The server really did page: pdpd is holding 200 rows, not 1,240.
+    expect(server.requestedPages[0]).toEqual({ window: "30d", limit: 200, offset: 0 });
+    const body = screen.getAllByRole("rowgroup")[1];
+    expect(within(body).getAllByRole("row")).toHaveLength(200);
+
+    // The population it states is the SERVER's count, and the page count is named as a page.
+    expect(screen.getByText(copy.FOOTER_PARTIAL(200, 200, 1240))).toBeInTheDocument();
+    expect(screen.queryByText(/Showing 200 of 200 tracked SKUs/)).not.toBeInTheDocument();
+    expect(screen.getByText(copy.PARTIAL_LOAD_NOTE(200, 1240))).toBeInTheDocument();
+  });
+
+  it("does not warn about a partial load when the whole population is on screen", async () => {
+    render(<MetricsTrackerPage storeId={STORE_ID} />);
+    await screen.findByText("Alpine Daypack 18L");
+    expect(screen.getByText(copy.FOOTER_ALL_LOADED(3, 3))).toBeInTheDocument();
+    expect(screen.queryByText(/loaded rows/)).not.toBeInTheDocument();
+  });
+
   it("relays the server's 403 as a permission answer, not a broken screen", async () => {
     vi.unstubAllGlobals();
     installMetricsServer({ forbidden: true });

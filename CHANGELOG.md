@@ -10,6 +10,26 @@ the scannable one.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The metrics tracker reports a population it actually counted (M5 hardening, unit 1):** three
+  places where the metrics surface — or its own tests — stated something nobody measured. **(1)**
+  The tracker's footer read *"Showing N of M tracked SKUs"* with `M` taken from the length of one
+  API page, so a 5,000-SKU store confidently read *"Showing 200 of 200"*. `GET /stores/{id}/metrics`
+  now returns a **measured `total`** (a `count(*)` over the same indexed `(store_id, window)`
+  predicate the page reads) plus `has_more`, and the footer states the counted population; when the
+  store is larger than one load the surface says so outright and warns that sorting, filtering and
+  search apply to the loaded rows only — a fabricated **count** is the same defect class as a
+  fabricated `0%`. **(2)** The flat/negative Δ threshold lived in two places: the cell rendered
+  `|Δ| < 0.05` as `0.0%` while the filter rules tested the raw value with a strict `< 0`, so a row
+  shown as flat could turn up under *"is negative"*. Both now go through one `deltaDirection` in
+  `frontend/src/metrics/delta.ts`, so the display and the predicate cannot disagree about the same
+  number. **(3)** The M5 acceptance test's *"never zero-filled"* assertion could never execute — the
+  fixture writes every raw field on every row — so the milestone's own lens claimed a check it never
+  ran. A `PatchyReportTransport` now models a platform that *declares* `sessions` and withholds it
+  from half the rows, and the test counts its own firings so the guard cannot go vacuous again.
+  Refs #71. Refs #66. Refs #62.
+
 ### Added
 
 - **Metrics tracker surface and the M5 acceptance flow (M5 unit 4):** the ROI numbers now have a

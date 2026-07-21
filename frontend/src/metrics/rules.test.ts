@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveCell } from "./cells";
+import { formatDelta, resolveCell } from "./cells";
 import { applyRules, evalRule, matchesSearch, type FilterableRow, type Rule } from "./rules";
 
 const known = (kpi: string, current: number, baseline: number) =>
@@ -78,6 +78,53 @@ describe("filter rules", () => {
   it("treats a rule with no value yet as no filter at all", () => {
     const rules: Rule[] = [{ field: "title", op: "contains", value: "  " }];
     expect(applyRules([winner, loser, blank], rules)).toHaveLength(3);
+  });
+
+  // --- the display and the predicate must agree about one number (issue #71, F3) ---------------
+  it("never puts a row the table renders as 0.0% into a decliners or gainers filter", () => {
+    // A −0.02% move: real, mirrored, and below the resolution at which pdpd will call a direction.
+    // The cell prints `0.0%`; before this fix the `is negative` rule tested the raw value with a
+    // strict `< 0` and swept the very same row into "decliners".
+    const flatDown: FilterableRow = {
+      sku: "SKU-FLAT-DOWN",
+      title: "Basalt Belt",
+      trackedReason: "sold_window",
+      cells: { revenue: known("revenue", 99.98, 100), units: known("units", 10, 10) },
+    };
+    const flatUp: FilterableRow = {
+      sku: "SKU-FLAT-UP",
+      title: "Basalt Buckle",
+      trackedReason: "sold_window",
+      cells: { revenue: known("revenue", 100.02, 100), units: known("units", 10, 10) },
+    };
+
+    expect(formatDelta(flatDown.cells.revenue!.deltaPct!)).toBe("0.0%");
+    expect(formatDelta(flatUp.cells.revenue!.deltaPct!)).toBe("0.0%");
+
+    const decliners: Rule = { field: "d_revenue", op: "is negative", value: "" };
+    const gainers: Rule = { field: "d_revenue", op: "is positive", value: "" };
+    expect(evalRule(decliners, flatDown)).toBe(false);
+    expect(evalRule(gainers, flatUp)).toBe(false);
+
+    // …and a real mover is still caught, so the fix is not just "return false".
+    expect(applyRules([winner, loser, flatDown, flatUp], [decliners]).map((r) => r.sku)).toEqual([
+      "SKU-2",
+    ]);
+    expect(applyRules([winner, loser, flatDown, flatUp], [gainers]).map((r) => r.sku)).toEqual([
+      "SKU-1",
+    ]);
+  });
+
+  it("keeps the plain sign test for raw-value fields — a percent epsilon means nothing there", () => {
+    // `is positive` is not offered for raw fields in the UI, but the evaluator must still be sane:
+    // $0.02 of revenue is a real, positive $0.02, not a rounding artefact of a percentage.
+    const pennies: FilterableRow = {
+      sku: "SKU-PENNY",
+      title: "Penny Washer",
+      trackedReason: "sold_window",
+      cells: { revenue: known("revenue", 0.02, 100), units: known("units", 1, 1) },
+    };
+    expect(evalRule({ field: "revenue", op: "is positive", value: "" }, pennies)).toBe(true);
   });
 
   it("searches SKU and title together", () => {

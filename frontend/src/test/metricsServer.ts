@@ -124,6 +124,8 @@ export interface MetricsServer {
   forbidden: boolean;
   /** Windows the surface actually asked the API for, in order. */
   requestedWindows: string[];
+  /** Every store-metrics read, with the paging the surface actually asked for. */
+  requestedPages: { window: string; limit: number; offset: number }[];
   visibilityCalls: { userId: string; visible: boolean }[];
 }
 
@@ -134,6 +136,7 @@ export function installMetricsServer(init: Partial<MetricsServer> = {}): Metrics
     seats: [],
     forbidden: false,
     requestedWindows: [],
+    requestedPages: [],
     visibilityCalls: [],
     ...init,
   };
@@ -160,12 +163,23 @@ export function installMetricsServer(init: Partial<MetricsServer> = {}): Metrics
       if (server.forbidden) return json({ detail: "metrics access not granted" }, 403);
       const window = url.searchParams.get("window") ?? "30d";
       server.requestedWindows.push(window);
+      // Page like the real endpoint does. This mock used to hand back every row it held whatever
+      // `limit` said, which made a >1-page store unrepresentable in tests — the exact blind spot
+      // that let "Showing 200 of 200" ship over a 5,000-SKU catalog (issue #71). `total` is the
+      // population; `rows` is a page of it; the two are never the same object.
+      const all = server.byWindow[window] ?? [];
+      const limit = Number(url.searchParams.get("limit") ?? 50);
+      const offset = Number(url.searchParams.get("offset") ?? 0);
+      server.requestedPages.push({ window, limit, offset });
+      const rows = all.slice(offset, offset + limit);
       const page: StoreMetricsPage = {
         store_id: STORE_ID,
         window,
-        limit: 200,
-        offset: 0,
-        rows: server.byWindow[window] ?? [],
+        limit,
+        offset,
+        total: all.length,
+        has_more: offset + rows.length < all.length,
+        rows,
       };
       return json(page);
     }

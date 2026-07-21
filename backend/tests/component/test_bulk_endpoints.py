@@ -1,0 +1,381 @@
+"""Component: the bulk API — the autosave, the evidence gate, and the bucket surface (#75).
+
+Driven over real HTTP against a real cluster. The load-bearing test here is
+:func:`test_no_route_moves_a_run_out_of_pending_evidence`: it walks **every mutating route on the
+bulk surface** against a run that has no evidence and asserts that none of them advances its state.
+The gate is meant to be un-bypassable, so the test is written as an attempt to bypass it rather
+than as a check of the one route that enforces it.
+
+The rest covers the surface's promises: the autosave is always there and always one; a named save
+carries the exemplar as a reference; the run report shows the rule **re-resolved now** beside the
+snapshot it was saved with; buckets come back derived, disjoint and ordered, and a reorder is a
+permutation or a 422.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from pdpd.db.models.bulk import BulkRun
+from pdpd.db.models.catalog import Pdp
+from pdpd.db.models.identity import Store, StoreUser, User
+from pdpd.db.models.versions import PdpVersion
+
+pytestmark = pytest.mark.component
+
+
+def _signup(wired_app, email):
+    client = TestClient(wired_app)
+    r = client.post("/auth/signup", json={"email": email, "password": "hunter2pw"})
+    assert r.status_code == 201, r.text
+    return client, r.json()["user_id"], r.json()["csrf_token"]
+
+
+@pytest.fixture
+def scenario(wired_app, db_session):
+    """An admin on a store with four *fixture* products, one of them published live.
+
+    The four pages are real products of the mock platform's recorded fixture, so bucket derivation
+    reads the taxonomy through the adapter exactly as it would in production rather than against a
+    hand-written double. Their tags give three natural buckets (``brakes`` ×2, ``filters``,
+    ``air``), and their templates differ, so the rising-uncertainty order has something to measure.
+    """
+    client, _user_id, csrf = _signup(wired_app, "bulk-admin@example.com")
+    outsider, _outsider_id, _ = _signup(wired_app, "bulk-outsider@example.com")
+
+    admin = db_session.scalar(select(User).where(User.email == "bulk-admin@example.com"))
+    store = Store(account_id=admin.account_id, platform="shopify", name="Bulk Store")
+    db_session.add(store)
+    db_session.flush()
+    db_session.add(StoreUser(store_id=store.id, user_id=admin.id, role="admin"))
+
+    pdps = []
+    for index, template in enumerate(("pagefly", None, "pagefly", None)):
+        pdp = Pdp(
+            store_id=store.id,
+            platform_product_id=f"gid://shopify/Product/{1000 + index}",
+            sku=f"B-{index}",
+            title=f"Bulk product {index}",
+            url=f"https://bulk.example/products/b-{index}",
+            template_ref=template,
+        )
+        db_session.add(pdp)
+        db_session.flush()
+        pdps.append(pdp)
+
+    exemplar = PdpVersion(
+        store_id=store.id,
+        pdp_id=pdps[0].id,
+        content_hash="e" * 64,
+        fields={"description": "the evidence page"},
+        kind="published",
+        provenance="pdpd_push",
+    )
+    db_session.add(exemplar)
+    db_session.commit()
+
+    return {
+        "client": client,
+        "outsider": outsider,
+        "csrf": csrf,
+        "store_id": str(store.id),
+        "pdp_ids": [str(p.id) for p in pdps],
+        "exemplar_version_id": str(exemplar.id),
+        "db": db_session,
+    }
+
+
+def _headers(scenario):
+    return {"X-CSRF-Token": scenario["csrf"]}
+
+
+def _put_autosave(scenario, rule, exemplar=None):
+    body = {"rule": rule}
+    if exemplar is not None:
+        body["exemplar_version_id"] = exemplar
+    return scenario["client"].put(
+        f"/stores/{scenario['store_id']}/bulk/autosave", json=body, headers=_headers(scenario)
+    )
+
+
+def _open_run(scenario, action_id):
+    return scenario["client"].post(
+        f"/stores/{scenario['store_id']}/bulk-runs",
+        json={"saved_bulk_action_id": action_id},
+        headers=_headers(scenario),
+    )
+
+
+# --- the autosave -------------------------------------------------------------------------------
+def test_autosave_is_absent_then_always_present_and_always_one(scenario):
+    store = scenario["store_id"]
+    assert scenario["client"].get(f"/stores/{store}/bulk/autosave").json() is None
+
+    first = _put_autosave(scenario, {"kind": "catalog"})
+    assert first.status_code == 200, first.text
+    assert first.json()["snapshot_size"] == 4
+
+    second = _put_autosave(scenario, {"kind": "title_pattern", "value": "product 1"})
+    assert second.status_code == 200, second.text
+    assert second.json()["id"] == first.json()["id"], "one autosave, updated in place"
+    assert second.json()["snapshot_size"] == 1
+
+    listed = scenario["client"].get(f"/stores/{store}/bulk/saved-actions").json()
+    assert [row["status"] for row in listed] == ["autosave"]
+
+
+def test_an_unknown_selection_kind_is_a_422(scenario):
+    r = _put_autosave(scenario, {"kind": "everything_please"})
+    assert r.status_code == 422
+    assert "unknown selection kind" in r.text
+
+
+def test_a_collection_rule_pdpd_has_not_measured_is_refused_not_silently_empty(scenario):
+    r = _put_autosave(scenario, {"kind": "collection", "value": "Sale"})
+    assert r.status_code == 422
+    assert "has not measured" in r.text
+
+
+def test_promoting_the_autosave_keeps_it_and_stores_the_exemplar_as_a_reference(scenario):
+    store = scenario["store_id"]
+    _put_autosave(scenario, {"kind": "catalog"}, exemplar=scenario["exemplar_version_id"])
+
+    promoted = scenario["client"].post(
+        f"/stores/{store}/bulk/saved-actions",
+        json={"label": "Winter refresh"},
+        headers=_headers(scenario),
+    )
+    assert promoted.status_code == 201, promoted.text
+    body = promoted.json()
+    assert body["status"] == "named" and body["label"] == "Winter refresh"
+    assert body["exemplar_version_id"] == scenario["exemplar_version_id"]
+    # A reference: the version's content is nowhere in the response.
+    assert "the evidence page" not in promoted.text
+
+    saved = scenario["client"].get(f"/stores/{store}/bulk/saved-actions").json()
+    statuses = sorted(row["status"] for row in saved)
+    assert statuses == ["autosave", "named"]
+
+
+def test_a_non_member_cannot_read_or_write_the_bulk_surface(scenario):
+    store = scenario["store_id"]
+    assert scenario["outsider"].get(f"/stores/{store}/bulk/autosave").status_code == 403
+    assert (
+        scenario["outsider"]
+        .put(f"/stores/{store}/bulk/autosave", json={"rule": {"kind": "catalog"}})
+        .status_code
+        == 403
+    )
+
+
+# --- the evidence gate ---------------------------------------------------------------------------
+def test_a_run_opens_in_pending_evidence_and_reports_why_it_cannot_fan_out(scenario):
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run = _open_run(scenario, action["id"])
+    assert run.status_code == 201, run.text
+    body = run.json()
+
+    assert body["state"] == "pending_evidence"
+    assert body["can_fan_out"] is False
+    assert body["evidence"]["complete"] is False
+    assert "verified by hand" in body["evidence"]["reason"]
+
+
+def test_no_route_moves_a_run_out_of_pending_evidence(scenario):
+    """Attempt **every** mutating bulk route against an un-evidenced run: none may advance it."""
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    client, headers = scenario["client"], _headers(scenario)
+
+    attempts = [
+        client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers),
+        # Evidence without the explicit approval is not evidence.
+        client.post(
+            f"/stores/{store}/bulk-runs/{run_id}/evidence",
+            json={"exemplar_version_id": scenario["exemplar_version_id"], "approved": False},
+            headers=headers,
+        ),
+        # A version that never went live is not evidence either.
+        client.post(
+            f"/stores/{store}/bulk-runs/{run_id}/evidence",
+            json={"exemplar_version_id": str(uuid.uuid4()), "approved": True},
+            headers=headers,
+        ),
+        client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=headers),
+        client.post(
+            f"/stores/{store}/bulk-runs/{run_id}/buckets/order",
+            json={"bucket_ids": []},
+            headers=headers,
+        ),
+        client.post(
+            f"/stores/{store}/bulk-runs",
+            json={"saved_bulk_action_id": action["id"]},
+            headers=headers,
+        ),
+    ]
+    assert all(r.status_code != 500 for r in attempts), [r.status_code for r in attempts]
+
+    scenario["db"].expire_all()
+    run = scenario["db"].get(BulkRun, uuid.UUID(run_id))
+    assert run.state == "pending_evidence"
+    assert run.approved_by is None and run.verified_at is None
+    assert client.get(f"/stores/{store}/bulk-runs/{run_id}").json()["can_fan_out"] is False
+
+
+def test_approving_the_exemplar_opens_the_gate_and_start_moves_the_run(scenario):
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+
+    approved = scenario["client"].post(
+        f"/stores/{store}/bulk-runs/{run_id}/evidence",
+        json={"exemplar_version_id": scenario["exemplar_version_id"], "approved": True},
+        headers=_headers(scenario),
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["state"] == "approved"
+    assert approved.json()["can_fan_out"] is True
+    assert approved.json()["evidence"]["stale"] is False
+
+    started = scenario["client"].post(
+        f"/stores/{store}/bulk-runs/{run_id}/start", headers=_headers(scenario)
+    )
+    assert started.status_code == 200, started.text
+    assert started.json()["state"] == "running"
+
+
+def test_evidence_that_has_changed_since_verification_reblocks_the_run(scenario):
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    scenario["client"].post(
+        f"/stores/{store}/bulk-runs/{run_id}/evidence",
+        json={"exemplar_version_id": scenario["exemplar_version_id"], "approved": True},
+        headers=_headers(scenario),
+    )
+
+    # The evidence page is published again — what was verified is no longer what is live.
+    db = scenario["db"]
+    old = db.get(PdpVersion, uuid.UUID(scenario["exemplar_version_id"]))
+    old.live_until = old.live_from
+    db.flush()
+    db.add(
+        PdpVersion(
+            store_id=uuid.UUID(store),
+            pdp_id=old.pdp_id,
+            content_hash="f" * 64,
+            fields={"description": "changed since you looked"},
+            kind="published",
+            provenance="pdpd_push",
+        )
+    )
+    db.commit()
+
+    report = scenario["client"].get(f"/stores/{store}/bulk-runs/{run_id}").json()
+    assert report["evidence"]["stale"] is True
+    assert report["can_fan_out"] is False
+
+    blocked = scenario["client"].post(
+        f"/stores/{store}/bulk-runs/{run_id}/start", headers=_headers(scenario)
+    )
+    assert blocked.status_code == 409
+    assert "re-verify" in blocked.text
+
+
+# --- run-time re-resolution ----------------------------------------------------------------------
+def test_the_run_report_re_resolves_the_rule_against_the_catalog_now(scenario):
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    assert action["snapshot_size"] == 4
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+
+    db = scenario["db"]
+    db.add(
+        Pdp(
+            store_id=uuid.UUID(store),
+            platform_product_id="gid://shopify/Product/B-NEW",
+            sku="B-NEW",
+            title="Added after the save",
+            url="https://bulk.example/products/b-new",
+            template_ref="pagefly",
+        )
+    )
+    db.commit()
+
+    resolution = scenario["client"].get(f"/stores/{store}/bulk-runs/{run_id}").json()["resolution"]
+    assert resolution["snapshot_size"] == 4
+    assert resolution["size"] == 5, "the rule re-resolves at run time, never replaying a snapshot"
+    assert resolution["added"] == 1 and resolution["removed"] == 0
+    assert resolution["changed"] is True
+
+
+# --- buckets -------------------------------------------------------------------------------
+def test_buckets_are_derived_disjoint_and_ordered_from_the_exemplars_bucket(scenario):
+    store = scenario["store_id"]
+    action = _put_autosave(
+        scenario, {"kind": "catalog"}, exemplar=scenario["exemplar_version_id"]
+    ).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    scenario["client"].post(
+        f"/stores/{store}/bulk-runs/{run_id}/evidence",
+        json={"exemplar_version_id": scenario["exemplar_version_id"], "approved": True},
+        headers=_headers(scenario),
+    )
+
+    derived = scenario["client"].post(
+        f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=_headers(scenario)
+    )
+    assert derived.status_code == 200, derived.text
+    plan = derived.json()
+
+    # The tags of the fixture products are the natural break pdpd found.
+    assert plan["derivation"] == "tag"
+    assert plan["size_fallback"] is False
+    assert plan["total_pages"] == 4, "every page in the selection is in exactly one bucket"
+    assert sum(b["size"] for b in plan["buckets"]) == 4
+    assert all(b["size"] > 0 for b in plan["buckets"])
+    assert [b["user_order"] for b in plan["buckets"]] == list(range(len(plan["buckets"])))
+    assert plan["announcement"]
+
+    # Default order: the exemplar's own bucket first, then rising measured uncertainty.
+    assert [b["value"] for b in plan["buckets"]] == ["brakes", "filters", "air"]
+    assert [b["uncertainty"] for b in plan["buckets"]] == [0.5, 0.0, 1.0]
+
+    read_back = scenario["client"].get(f"/stores/{store}/bulk-runs/{run_id}/buckets").json()
+    assert [b["id"] for b in read_back] == [b["id"] for b in plan["buckets"]]
+
+
+def test_the_user_may_reorder_buckets_but_not_redefine_them(scenario):
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    plan = (
+        scenario["client"]
+        .post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=_headers(scenario))
+        .json()
+    )
+    ids = [b["id"] for b in plan["buckets"]]
+    assert len(ids) >= 2
+
+    reordered = scenario["client"].post(
+        f"/stores/{store}/bulk-runs/{run_id}/buckets/order",
+        json={"bucket_ids": list(reversed(ids))},
+        headers=_headers(scenario),
+    )
+    assert reordered.status_code == 200, reordered.text
+    assert [b["id"] for b in reordered.json()] == list(reversed(ids))
+
+    # A partial order, or one naming a bucket pdpd did not derive, is refused.
+    for bad in ([ids[0]], ids + [str(uuid.uuid4())]):
+        r = scenario["client"].post(
+            f"/stores/{store}/bulk-runs/{run_id}/buckets/order",
+            json={"bucket_ids": bad},
+            headers=_headers(scenario),
+        )
+        assert r.status_code == 422, r.text
+        assert "you order them" in r.text

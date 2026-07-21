@@ -1,0 +1,210 @@
+"""Bucket derivation — disjoint, non-empty, rising uncertainty, announced fallback (#75).
+
+Pure-function tests over :func:`pdpd.stores.bulk_buckets.derive_buckets` (no database, no
+platform). What is asserted is exactly what spec 01 §12.5 promises the user:
+
+* every page lands in **exactly one** bucket and no bucket is empty;
+* the buckets come from the catalog's natural breaks, tried in the spec's order;
+* with no usable structure the plan falls back to size tranches **and says so**;
+* the default order starts at the exemplar's own bucket and rises in *measured* uncertainty;
+* an uncertainty pdpd cannot measure is ``None`` — absent, never a fabricated 0.0.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+import pytest
+
+from pdpd.stores.bulk_buckets import (
+    DEFAULT_TRANCHE_SIZE,
+    PageFacts,
+    derive_buckets,
+    url_segment,
+)
+
+pytestmark = pytest.mark.unit
+
+
+def _page(**kwargs) -> PageFacts:
+    return PageFacts(pdp_id=uuid.uuid4(), **kwargs)
+
+
+def _assert_partition(plan, pages) -> None:
+    """The two structural guarantees, asserted together everywhere they are claimed."""
+    seen: list[uuid.UUID] = []
+    for bucket in plan.buckets:
+        assert bucket.size > 0, "a bucket is never empty"
+        seen.extend(bucket.pdp_ids)
+    assert len(seen) == len(set(seen)), "buckets are disjoint — no page in two buckets"
+    assert set(seen) == {p.pdp_id for p in pages}, "buckets cover the whole selection"
+
+
+# --- dimension choice --------------------------------------------------------------------------
+def test_vendor_break_partitions_the_selection():
+    pages = [
+        _page(vendor="Bosch", template_ref="pagefly"),
+        _page(vendor="Bosch", template_ref="pagefly"),
+        _page(vendor="Denso", template_ref="pagefly"),
+    ]
+    plan = derive_buckets(pages)
+
+    assert plan.derivation == "vendor"
+    assert plan.announced is False
+    _assert_partition(plan, pages)
+    assert sorted(b.value for b in plan.buckets) == ["Bosch", "Denso"]
+
+
+def test_the_spec_order_wins_when_several_dimensions_are_usable():
+    # Both tags and vendor split this set; tag comes first in spec 01 §12.5's own order.
+    pages = [
+        _page(tags=("brakes",), vendor="Bosch"),
+        _page(tags=("filters",), vendor="Denso"),
+    ]
+    assert derive_buckets(pages).derivation == "tag"
+
+
+def test_a_dimension_with_an_unmeasured_page_is_not_usable():
+    """One page missing a vendor makes vendor unusable — pdpd does not invent an "other" bucket."""
+    pages = [
+        _page(vendor="Bosch", template_ref="a"),
+        _page(vendor=None, template_ref="b"),
+    ]
+    plan = derive_buckets(pages)
+
+    assert plan.derivation == "template"
+    _assert_partition(plan, pages)
+
+
+def test_a_single_valued_dimension_is_not_a_staged_rollout():
+    """One bucket is not a rollout: a dimension every page shares is skipped for the next one."""
+    pages = [
+        _page(vendor="Bosch", product_type="Brake Pads"),
+        _page(vendor="Bosch", product_type="Filters"),
+    ]
+    plan = derive_buckets(pages)
+
+    assert plan.derivation == "product_type"
+    assert len(plan.buckets) == 2
+
+
+def test_multi_valued_tags_still_land_each_page_in_exactly_one_bucket():
+    pages = [
+        _page(tags=("brakes", "ceramic")),
+        _page(tags=("ceramic", "brakes")),  # same set, different order — same bucket
+        _page(tags=("filters",)),
+    ]
+    plan = derive_buckets(pages)
+
+    assert plan.derivation == "tag"
+    _assert_partition(plan, pages)
+    assert {b.value for b in plan.buckets} == {"brakes", "filters"}
+    assert plan.notes, "the multi-value reduction is explained, not silent"
+
+
+def test_url_structure_is_a_natural_break():
+    pages = [
+        _page(url="https://s.example/products/a"),
+        _page(url="https://s.example/products/b"),
+        _page(url="https://s.example/pages/c"),
+    ]
+    plan = derive_buckets(pages)
+
+    assert plan.derivation == "url"
+    assert {b.value for b in plan.buckets} == {"/products/", "/pages/"}
+    _assert_partition(plan, pages)
+
+
+def test_url_segment_handles_a_bare_root_and_a_missing_url():
+    assert url_segment("https://s.example/") == "/"
+    assert url_segment(None) is None
+
+
+# --- the announced size fallback -----------------------------------------------------------------
+def test_no_usable_structure_falls_back_to_size_tranches_and_announces_it():
+    # Every page identical in every dimension: nothing partitions it.
+    pages = [
+        _page(vendor="Bosch", product_type="Brake Pads", template_ref="pagefly", tags=("brakes",))
+        for _ in range(5)
+    ]
+    plan = derive_buckets(pages, tranche_size=2)
+
+    assert plan.derivation == "size_fallback"
+    assert plan.announced is True
+    assert "no usable structure" in plan.announcement
+    assert all(b.derivation == "size_fallback" for b in plan.buckets)
+    assert [b.size for b in plan.buckets] == [2, 2, 1]
+    _assert_partition(plan, pages)
+
+
+def test_the_size_fallback_is_deterministic():
+    pages = [_page(sku=f"SKU-{i:03d}", vendor="Bosch") for i in range(7)]
+    first = derive_buckets(pages, tranche_size=3)
+    second = derive_buckets(list(reversed(pages)), tranche_size=3)
+
+    assert [(b.value, b.pdp_ids) for b in first.buckets] == [
+        (b.value, b.pdp_ids) for b in second.buckets
+    ]
+
+
+def test_default_tranche_size_is_used_when_unspecified():
+    pages = [_page(vendor="Bosch") for _ in range(DEFAULT_TRANCHE_SIZE + 1)]
+    plan = derive_buckets(pages)
+
+    assert plan.derivation == "size_fallback"
+    assert [b.size for b in plan.buckets] == [DEFAULT_TRANCHE_SIZE, 1]
+
+
+def test_an_empty_selection_produces_no_buckets_and_says_so():
+    plan = derive_buckets([])
+
+    assert plan.buckets == ()
+    assert "nothing to bucket" in plan.announcement
+
+
+# --- default order: the exemplar first, then rising uncertainty ----------------------------------
+def test_default_order_starts_at_the_exemplars_bucket_then_rises_in_uncertainty():
+    exemplar = _page(vendor="Bosch", template_ref="pagefly")
+    pages = [
+        exemplar,
+        # All "pagefly" — most like the evidence page.
+        _page(vendor="Denso", template_ref="pagefly"),
+        _page(vendor="Denso", template_ref="pagefly"),
+        # Half "pagefly".
+        _page(vendor="Mahle", template_ref="pagefly"),
+        _page(vendor="Mahle", template_ref="shogun"),
+        # Nothing like it.
+        _page(vendor="Wix", template_ref="shogun"),
+    ]
+    plan = derive_buckets(pages, exemplar_pdp_id=exemplar.pdp_id)
+
+    assert [b.value for b in plan.buckets] == ["Bosch", "Denso", "Mahle", "Wix"]
+    assert [b.uncertainty for b in plan.buckets] == [0.0, 0.0, 0.5, 1.0]
+    assert plan.buckets[0].is_exemplar_bucket is True
+    assert sum(b.is_exemplar_bucket for b in plan.buckets) == 1
+
+
+def test_uncertainty_is_absent_not_zero_when_the_exemplar_template_is_unknown():
+    exemplar = _page(vendor="Bosch", template_ref=None)
+    pages = [exemplar, _page(vendor="Denso"), _page(vendor="Denso")]
+    plan = derive_buckets(pages, exemplar_pdp_id=exemplar.pdp_id)
+
+    assert all(b.uncertainty is None for b in plan.buckets), "an unmeasurable number is absent"
+    # Exemplar bucket still leads; the rest fall back to largest-first.
+    assert [b.value for b in plan.buckets] == ["Bosch", "Denso"]
+    assert "cannot measure" in plan.announcement
+
+
+def test_without_an_exemplar_no_bucket_is_marked_as_one():
+    pages = [_page(vendor="Bosch"), _page(vendor="Denso")]
+    plan = derive_buckets(pages)
+
+    assert not any(b.is_exemplar_bucket for b in plan.buckets)
+
+
+def test_an_exemplar_outside_the_selection_does_not_invent_a_bucket():
+    pages = [_page(vendor="Bosch", template_ref="pagefly"), _page(vendor="Denso")]
+    plan = derive_buckets(pages, exemplar_pdp_id=uuid.uuid4())
+
+    assert not any(b.is_exemplar_bucket for b in plan.buckets)
+    _assert_partition(plan, pages)

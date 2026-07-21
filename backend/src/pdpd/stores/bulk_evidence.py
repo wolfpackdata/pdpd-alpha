@@ -1,0 +1,234 @@
+"""The evidence gate — fan-out is gated on a published, hand-verified exemplar (spec 01 §12.3).
+
+The rule bulk exists under: **one representative PDP goes all the way to the live site and is
+verified by the user by hand before anything fans out.** A bulk run therefore starts in
+``pending_evidence`` and leaves it only through :func:`approve_evidence`, which requires all three
+of the evidence triple:
+
+1. an **exemplar published version** — a ``pdp_version`` of this store with ``kind='published'``
+   that is *currently live* (``live_until IS NULL``): evidence is a page a human can go look at,
+   not a draft and not a version that has since been superseded;
+2. the **user's explicit approval** — a real user id, recorded;
+3. a **verified-at timestamp** — when the human said they had looked.
+
+The gate is enforced in three places, deliberately redundant:
+
+* here, in :func:`assert_fan_out_allowed`, which every path toward pages must call;
+* in :func:`begin_fan_out`, the **single chokepoint** that moves a run to ``running`` — there is no
+  other way to set that state in the codebase;
+* in the database, by ``ck_bulk_run_evidence_gate``: any state but ``pending_evidence`` requires the
+  triple, so a route that forgot the gate, a future worker, or a hand-written ``UPDATE`` all fail.
+
+**Staleness (spec 01 §12 failure modes).** Evidence is a claim about a page at a moment. If the
+exemplar page has changed since it was verified — a newer published version is live, or the live
+version's content hash differs from the one that was verified — the evidence no longer describes
+what is live, and :func:`assert_fan_out_allowed` refuses with :class:`EvidenceStale` until the user
+re-verifies. That comparison is measured against the recorded ``evidence_content_hash``; pdpd does
+not assume freshness it has not checked.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session as DbSession
+
+from pdpd.db.models.bulk import BulkRun
+from pdpd.db.models.versions import PdpVersion
+
+__all__ = [
+    "PENDING_EVIDENCE",
+    "APPROVED",
+    "RUNNING",
+    "PAUSED_BETWEEN_BUCKETS",
+    "STOPPED_AT_CAP",
+    "DONE",
+    "FAN_OUT_STATES",
+    "EvidenceGateError",
+    "EvidenceStale",
+    "EvidenceStatus",
+    "approve_evidence",
+    "evidence_status",
+    "assert_fan_out_allowed",
+    "begin_fan_out",
+]
+
+PENDING_EVIDENCE = "pending_evidence"
+APPROVED = "approved"
+RUNNING = "running"
+PAUSED_BETWEEN_BUCKETS = "paused_between_buckets"
+STOPPED_AT_CAP = "stopped_at_cap"
+DONE = "done"
+
+#: The states from which a run may touch pages. ``pending_evidence`` is not one of them, and
+#: neither is ``done`` or ``stopped_at_cap`` (a stopped remainder becomes a saved bulk action).
+FAN_OUT_STATES = (APPROVED, RUNNING, PAUSED_BETWEEN_BUCKETS)
+
+
+class EvidenceGateError(RuntimeError):
+    """The gate refused: no exemplar, no approval, or the run is not in a runnable state."""
+
+
+class EvidenceStale(EvidenceGateError):
+    """The evidence page has changed since it was verified — re-verify before fan-out."""
+
+
+@dataclass(frozen=True)
+class EvidenceStatus:
+    """A measured statement about a run's evidence — every field read, none assumed."""
+
+    complete: bool
+    stale: bool
+    exemplar_version_id: uuid.UUID | None
+    exemplar_pdp_id: uuid.UUID | None
+    verified_at: dt.datetime | None
+    approved_by: uuid.UUID | None
+    #: The version currently live on the exemplar page, if any — the staleness comparison's right
+    #: side. ``None`` when the page has no live published version at all.
+    live_version_id: uuid.UUID | None
+    reason: str | None
+
+
+def _live_published_version(db: DbSession, *, pdp_id: uuid.UUID) -> PdpVersion | None:
+    """The published version currently live on a page (``live_until IS NULL``), if any."""
+    return db.execute(
+        select(PdpVersion)
+        .where(
+            PdpVersion.pdp_id == pdp_id,
+            PdpVersion.kind == "published",
+            PdpVersion.live_until.is_(None),
+        )
+        .order_by(PdpVersion.live_from.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+
+def approve_evidence(
+    db: DbSession,
+    *,
+    run: BulkRun,
+    exemplar_version_id: uuid.UUID,
+    approved_by: uuid.UUID,
+    verified_at: dt.datetime | None = None,
+) -> BulkRun:
+    """Record the evidence triple and move the run ``pending_evidence`` → ``approved``.
+
+    This is the **only** function that fills the triple. It validates the exemplar rather than
+    trusting the caller: same store, ``kind='published'``, and currently live — the three things
+    that make the version a page a human could have gone and looked at.
+    """
+    if run.state != PENDING_EVIDENCE:
+        raise EvidenceGateError(
+            f"evidence is submitted while a run is pending evidence; this run is {run.state!r}"
+        )
+    version = db.get(PdpVersion, exemplar_version_id)
+    if version is None or version.store_id != run.store_id:
+        raise EvidenceGateError("exemplar version not found in this store")
+    if version.kind != "published":
+        raise EvidenceGateError(
+            "the exemplar must be a published version — the evidence gate wants a page that went "
+            "to the live site, not a draft"
+        )
+    if version.live_until is not None:
+        raise EvidenceGateError(
+            "that exemplar version is no longer live — verify the page as it stands now"
+        )
+
+    run.exemplar_version_id = version.id
+    run.exemplar_pdp_id = version.pdp_id
+    run.evidence_content_hash = version.content_hash
+    run.approved_by = approved_by
+    run.verified_at = verified_at or dt.datetime.now(dt.UTC)
+    run.state = APPROVED
+    db.flush()
+    return run
+
+
+def evidence_status(db: DbSession, *, run: BulkRun) -> EvidenceStatus:
+    """Whether this run's evidence is complete and still describes the live exemplar page."""
+    complete = (
+        run.exemplar_version_id is not None
+        and run.approved_by is not None
+        and run.verified_at is not None
+    )
+    if not complete:
+        return EvidenceStatus(
+            complete=False,
+            stale=False,
+            exemplar_version_id=run.exemplar_version_id,
+            exemplar_pdp_id=run.exemplar_pdp_id,
+            verified_at=run.verified_at,
+            approved_by=run.approved_by,
+            live_version_id=None,
+            reason=(
+                "this run has no verified exemplar: one representative page must be published to "
+                "the live site and verified by hand before anything fans out"
+            ),
+        )
+
+    live = (
+        _live_published_version(db, pdp_id=run.exemplar_pdp_id)
+        if run.exemplar_pdp_id is not None
+        else None
+    )
+    live_id = live.id if live is not None else None
+    stale = False
+    reason: str | None = None
+    if live is None:
+        stale = True
+        reason = (
+            "the evidence page has no live published version any more — re-publish and re-verify "
+            "before fanning out"
+        )
+    elif live.id != run.exemplar_version_id or live.content_hash != run.evidence_content_hash:
+        stale = True
+        reason = (
+            "the evidence page has changed since it was verified — look at it again and re-verify "
+            "before fanning out"
+        )
+    return EvidenceStatus(
+        complete=True,
+        stale=stale,
+        exemplar_version_id=run.exemplar_version_id,
+        exemplar_pdp_id=run.exemplar_pdp_id,
+        verified_at=run.verified_at,
+        approved_by=run.approved_by,
+        live_version_id=live_id,
+        reason=reason,
+    )
+
+
+def assert_fan_out_allowed(db: DbSession, *, run: BulkRun) -> EvidenceStatus:
+    """Raise unless this run may touch pages. **Every path toward a page calls this.**
+
+    Refuses on three grounds, each with its own message: the run is not in a fan-out state, the
+    evidence triple is incomplete, or the evidence has gone stale.
+    """
+    status = evidence_status(db, run=run)
+    if not status.complete:
+        raise EvidenceGateError(status.reason or "the evidence gate is not satisfied")
+    if run.state not in FAN_OUT_STATES:
+        raise EvidenceGateError(
+            f"a run in state {run.state!r} does not fan out "
+            f"(runnable states: {', '.join(FAN_OUT_STATES)})"
+        )
+    if status.stale:
+        raise EvidenceStale(status.reason or "the evidence page has changed since verification")
+    return status
+
+
+def begin_fan_out(db: DbSession, *, run: BulkRun) -> BulkRun:
+    """The single chokepoint into ``running`` — gate first, state second.
+
+    Nothing else in the codebase sets ``bulk_run.state = 'running'``; the fan-out worker (next
+    unit) starts here, so "no path may fan out without evidence" is one function, not a habit.
+    """
+    assert_fan_out_allowed(db, run=run)
+    if run.state == APPROVED:
+        run.started_at = run.started_at or dt.datetime.now(dt.UTC)
+    run.state = RUNNING
+    db.flush()
+    return run

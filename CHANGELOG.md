@@ -56,6 +56,34 @@ the scannable one.
 
 ### Added
 
+- **Saved bulk actions, the evidence gate, and bucket derivation (M6 unit 1):** the setup half of
+  bulk (spec 01 §12.1–12.3, §12.5; spec 03 §4). A bulk setup **auto-saves as it is built** —
+  there is always a *last setup*, and exactly one, enforced by a partial unique index on
+  `(store_id, created_by) WHERE status = 'autosave'` rather than by care — and may be promoted to a
+  **named saved bulk action** holding its target selection (whole catalog · collection · URL pattern
+  · title pattern), the exemplar as a **reference** (a published `pdp_version` id; nothing copies
+  version content), the save-time resolved set and cost estimate. A saved action is **an intention,
+  not a work order**: the rule **re-resolves at run time** and the run reports the honest diff
+  (added/removed counts of rows actually read), so a catalog that moved since the save is published
+  as it is, never as it was. A collection rule pdpd has not measured is **refused with a reason**,
+  never resolved to a fabricated empty set. **The evidence gate is hard:** a `bulk_run` opens in
+  `pending_evidence` and leaves it only with the full triple — an exemplar published version that is
+  *currently live*, the user's explicit approval, and a verified-at timestamp — enforced in the
+  service, at the single `begin_fan_out` chokepoint, **and** by a database `CHECK`, so a route that
+  forgets the gate, a future worker, or a raw `UPDATE` all fail. Evidence that has gone stale (the
+  page changed since it was verified, measured against the recorded content hash) **re-blocks**
+  fan-out until it is re-verified. **pdpd derives the buckets; the user only orders them:** natural
+  breaks are tried in the spec's order (collection · tag · URL · product type · vendor · template),
+  a dimension is usable only with full coverage and ≥2 values, and no usable structure falls back to
+  size tranches **announced as such**. Buckets are disjoint and non-empty *by construction* —
+  `bulk_bucket.size > 0` is a `CHECK` and `bulk_bucket_member` carries a unique
+  `(bulk_run_id, pdp_id)` — and the default order starts at the exemplar's own bucket then rises in
+  **measured** uncertainty (the fraction of a bucket's pages whose template differs from the
+  exemplar's); when that is not measurable it is `null`, never a fabricated `0.0`. Migration `0016`
+  lands `saved_bulk_action`, `bulk_run`, `bulk_bucket`, `bulk_bucket_member` and `bulk_page_outcome`
+  — the last carrying the unique `(bulk_run_id, pdp_id)` a resumed run consults before touching a
+  page, the anchor exactly-once metering will need. Refs #75.
+
 - **Metrics tracker surface and the M5 acceptance flow (M5 unit 4):** the ROI numbers now have a
   screen. A sortable, filterable, windowed **metrics tracker** built on TanStack Table (ADR 0009)
   with the design-03 tokens, following the ruled sketch

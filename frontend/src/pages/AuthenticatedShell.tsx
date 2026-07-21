@@ -6,6 +6,7 @@ import { AppShell } from "../components/AppShell";
 import { StoreSwitcher } from "../components/StoreSwitcher";
 import { EditorPage } from "../editor/EditorPage";
 import { OnboardingWizard } from "../onboarding/OnboardingWizard";
+import { MetricsTrackerPage } from "../metrics/MetricsTrackerPage";
 import { VersionManagerPage } from "../versions/VersionManagerPage";
 import type { VersionHandoff } from "../versions/VersionHistory";
 import "./AuthenticatedShell.css";
@@ -16,8 +17,8 @@ interface Props {
 }
 
 type Onboarding = "checking" | "needed" | "complete";
-/** The two workspace surfaces that exist today. Bulk, metrics and settings land in later units. */
-type Workspace = "editor" | "versions";
+/** The workspace surfaces that exist today. Bulk actions and settings land in later units. */
+type Workspace = "editor" | "versions" | "metrics";
 
 /**
  * The signed-in surface. Onboarding is a **blocking wizard** (spec 01 §1, IA doc §4): the app
@@ -36,6 +37,7 @@ export function AuthenticatedShell({ instance, onSignOut }: Props) {
   const [stores, setStores] = useState<StoreListing[]>([]);
   const [workspace, setWorkspace] = useState<Workspace>("editor");
   const [handoff, setHandoff] = useState<VersionHandoff | null>(null);
+  const [versionFocus, setVersionFocus] = useState<string | null>(null);
   const [wipDirty, setWipDirty] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -56,6 +58,13 @@ export function AuthenticatedShell({ instance, onSignOut }: Props) {
   const openVersionInEditor = useCallback((next: VersionHandoff) => {
     setHandoff(next);
     setWorkspace("editor");
+  }, []);
+
+  // The M5 → M4 hand-off: a version the tracker attributed a number to, opened where its history
+  // lives. The tracker never renders version content itself — the Version Manager owns that.
+  const openVersionManager = useCallback((_pdpId: string, versionId?: string) => {
+    setVersionFocus(versionId ?? null);
+    setWorkspace("versions");
   }, []);
 
   const store = stores[0];
@@ -99,21 +108,38 @@ export function AuthenticatedShell({ instance, onSignOut }: Props) {
             >
               Version history
             </button>
+            <button
+              type="button"
+              className={workspace === "metrics" ? "workspace-tab is-active" : "workspace-tab"}
+              aria-current={workspace === "metrics"}
+              onClick={() => setWorkspace("metrics")}
+            >
+              Metrics
+            </button>
           </nav>
 
-          {workspace === "editor" ? (
+          {workspace === "editor" && (
             <EditorPage
               storeId={store.store_id}
               storeName={store.name}
               versionHandoff={handoff}
               onWipDirtyChange={setWipDirty}
             />
-          ) : (
+          )}
+          {workspace === "versions" && (
             <VersionManagerPage
+              key={versionFocus ?? "versions"}
               storeId={store.store_id}
               hasUnsavedWip={wipDirty}
               onEditVersion={openVersionInEditor}
               onOpenEditor={() => setWorkspace("editor")}
+              onOpenMetrics={() => setWorkspace("metrics")}
+            />
+          )}
+          {workspace === "metrics" && (
+            <MetricsTrackerPage
+              storeId={store.store_id}
+              onOpenVersionManager={openVersionManager}
             />
           )}
         </>

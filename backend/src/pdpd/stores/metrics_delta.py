@@ -214,13 +214,21 @@ class Attribution:
 
 @dataclass(frozen=True)
 class WindowDelta:
-    """A window's per-KPI Δ vs baseline plus the version attribution over its trailing interval."""
+    """A window's per-KPI Δ vs baseline plus the version attribution over its trailing interval.
+
+    ``supplied_kpis`` / ``baseline_supplied_kpis`` are the **honesty record**: which KPIs the
+    platform declared it could supply for this window, now and at ``t₀``. They are what keeps
+    *"your platform does not report visitors"* distinct from *"visitors were zero"* — a surface
+    that only saw the value bag could not tell those apart, and would be tempted to draw a 0%.
+    """
 
     window: str
     kpis: tuple[KpiDelta, ...]
     attribution: Attribution
     observed_at: dt.datetime | None
     source_report_id: str | None
+    supplied_kpis: tuple[str, ...] = ()
+    baseline_supplied_kpis: tuple[str, ...] = ()
 
     @property
     def has_observation(self) -> bool:
@@ -328,6 +336,15 @@ def window_delta(
         if isinstance(raw, Mapping):
             baseline_kpis = dict(raw)
 
+    # The declared-capability record, both sides. Sorted and narrowed to the fixed vocabulary so
+    # the surface can say *why* a KPI is missing without inventing a value for it.
+    supplied = sorted(set(obs.supplied_kpis or ()) & REPORT_KPIS) if obs is not None else []
+    baseline_supplied: list[str] = []
+    if baseline is not None and baseline.supplied_kpis:
+        raw_supplied = baseline.supplied_kpis.get(window)
+        if isinstance(raw_supplied, (list, tuple)):
+            baseline_supplied = sorted(set(raw_supplied) & REPORT_KPIS)
+
     names = sorted((set(current_kpis) | set(baseline_kpis)) & REPORT_KPIS)
     kpis: list[KpiDelta] = []
     for name in names:
@@ -349,6 +366,8 @@ def window_delta(
         attribution=attribution,
         observed_at=_as_utc(obs.observed_at) if obs is not None else None,
         source_report_id=obs.source_report_id if obs is not None else None,
+        supplied_kpis=tuple(supplied),
+        baseline_supplied_kpis=tuple(baseline_supplied),
     )
 
 
@@ -416,6 +435,8 @@ def window_delta_payload(wd: WindowDelta) -> dict:
         "observed_at": wd.observed_at.isoformat() if wd.observed_at is not None else None,
         "source_report_id": wd.source_report_id,
         "has_observation": wd.has_observation,
+        "supplied_kpis": list(wd.supplied_kpis),
+        "baseline_supplied_kpis": list(wd.baseline_supplied_kpis),
         "kpis": [kpi_delta_payload(k) for k in wd.kpis],
         "attribution": attribution_payload(wd.attribution),
     }

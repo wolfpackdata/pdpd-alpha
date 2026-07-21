@@ -7,10 +7,12 @@ The gate is meant to be un-bypassable, so the test is written as an attempt to b
 than as a check of the one route that enforces it.
 
 The rest covers the surface's promises: the autosave is always there and always one; a named save
-carries the exemplar as a reference; the run report shows the rule **re-resolved now** beside the
-snapshot it was saved with; buckets come back derived, disjoint and ordered, and a reorder is a
-permutation or a 422 — and only before the run starts, after which the order is the work queue and
-the route answers 409.
+carries the exemplar as a reference; the run report shows the rule **re-resolved now** beside **the
+scope the run itself was approved over** — editing the autosave underneath an open run moves
+neither the target set nor the reported diff, and a selection that has grown past the approval
+refuses to start until it is confirmed; buckets come back derived, disjoint and ordered, and a
+reorder is a permutation or a 422 — and only before the run starts, after which the order is the
+work queue and the route answers 409.
 
 Two per-route guards are walked the same way the CSRF one is, because prose is not a test: every
 mutating route is refused on the **mobile** surface (and every read is *not*, so the activity view

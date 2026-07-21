@@ -7,6 +7,10 @@ Service-level coverage of the three rules M6 unit 1 exists to make true:
 * **A saved bulk action is an intention, not a work order** — the rule re-resolves at run time and
   the result differs from the save-time snapshot when the catalog moved. The exemplar is stored as
   a **reference**: the saved row holds a version id and no version content at all.
+* **A run owns the scope it was approved over** — the rule and the resolved page ids are copied
+  onto the run when it opens (and the autosave is frozen into its own record), so the setup
+  carrying on being edited cannot move an open run's target set or fabricate a "nothing changed".
+  A selection that has grown past the approval refuses fan-out until the user confirms it.
 * **The evidence gate is hard** — a run cannot leave ``pending_evidence`` without the exemplar +
   approval + verified-at triple, and the *database* refuses it even when the service is bypassed.
   Evidence that has gone stale (the page changed since it was verified) blocks fan-out until it is

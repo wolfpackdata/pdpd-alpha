@@ -12,6 +12,41 @@ the scannable one.
 
 ### Fixed
 
+- **The bucket plan is part of what the human approved (M6 unit 1):** the scope gate compared the
+  selection rule's **re-resolution** against the run's approved set — but what decides which pages a
+  run touches is the **persisted bucket plan** (`bulk_bucket_member`), which is written once at
+  derivation and then locked, and nothing reconciled the two. So a page could drift *into* the
+  selection, be written into the plan by an ordinary click on *derive buckets*, and drift back
+  *out*: the re-resolution then matched the approval exactly, the gate went quiet, the run started,
+  and the locked plan named a page nobody signed off on. No adversary and no unusual sequence
+  required — a title edit on the store is enough. Two guards now stand where one did.
+  **Derivation cannot admit an unapproved page:** buckets are derived over
+  `approved_scope(run) ∩ re-resolution`, so a transiently selected page never enters the plan.
+  **Fan-out asserts the plan it will actually walk:** `begin_fan_out` checks the persisted
+  `bulk_bucket_member` rows against the approved scope, and the run report shows the same reason
+  before the user clicks *start*. The check is a **subset** rule with a staleness clause, never
+  equality — a plan *smaller* than the approval is inside the human's sign-off and is not blocked,
+  which is exactly the removals-only case that deliberately starts without a re-confirmation. A
+  planned page the rule no longer selects is refused as **stale**, which finally makes
+  `bulk_setup`'s own promise — *a catalog that lost products must not be published to ghosts* —
+  true of the plan and not only of the rule. Both refusals are **satisfiable and specific**: they
+  name re-deriving the buckets, a click the user already has, and past the planning states (where
+  the plan is locked and cannot be re-derived) pdpd says that instead of asking for something it
+  would refuse. Component tests replay both drifts end to end over HTTP and assert against the
+  persisted rows, and a fourth asserts the removals-only case still starts with no scope
+  confirmation anywhere in it, so neither the hole nor an over-correction can return quietly.
+  Refs #75.
+
+- **The bucket announcement states what pdpd did, not a ranking it never made (M6 unit 1):** a
+  derived plan announced the chosen dimension as *"the catalog's clearest natural break here"* — a
+  comparative claim across six dimensions, of which pdpd typically measured two and *looked at*
+  only the ones up to the first that worked (the search stops at its first hit; collection
+  membership it cannot read at all, #80). The announcement now names the dimension it split by and
+  the procedure that chose it, the dimensions it tried first and the measured reason they were not
+  usable, the ones it has no data for, and the ones it stopped before — with no claim about how
+  those compare. Same rule the size-fallback copy already followed: a finding only about what was
+  measured. Refs #75.
+
 - **Cross-milestone hand-offs land on what they named (M5 hardening, unit 2):** both links between
   the metrics tracker and the Version Manager accepted an identifier and threw it away, so a button
   that promised *"open this version"* delivered a tab switch. **Editor/tracker → Version Manager:**
@@ -55,6 +90,62 @@ the scannable one.
   Refs #71. Refs #66. Refs #62.
 
 ### Added
+
+- **Saved bulk actions, the evidence gate, and bucket derivation (M6 unit 1):** the setup half of
+  bulk (spec 01 §12.1–12.3, §12.5; spec 03 §4). A bulk setup **auto-saves as it is built** —
+  there is always a *last setup*, and exactly one, enforced by a partial unique index on
+  `(store_id, created_by) WHERE status = 'autosave'` rather than by care — and may be promoted to a
+  **named saved bulk action** holding its target selection (whole catalog · collection · URL pattern
+  · title pattern), the exemplar as a **reference** (a published `pdp_version` id; nothing copies
+  version content), the save-time resolved set and cost estimate. A saved action is **an intention,
+  not a work order**: the rule **re-resolves at run time** and the run reports the honest diff
+  (added/removed counts of rows actually read), so a catalog that moved since the save is published
+  as it is, never as it was. **A run owns the scope it was approved over.** Because the setup keeps
+  auto-saving, the row a run came from is not a stable record of anything: a run therefore copies
+  the rule *and* a freshly measured page-id list **onto itself** when it is opened (a `CHECK` makes
+  a run with no record of its approved set unrepresentable), and opening a run off the autosave
+  freezes that autosave into its own record first — invisible to the user, never listed as a saved
+  setup, not deletable. Editing a saved action after a run is open therefore cannot move that run's
+  target set, and the added/removed diff is a statement about *the run*, not about a row that was
+  rewritten underneath it. Fan-out then **refuses** when the re-resolution contains a page the
+  approval never covered — any addition is material; a page that has *left* the selection is
+  reported but does not block, since a smaller set is inside the sign-off — and
+  `POST /bulk-runs/{id}/scope` is the satisfiable half: the user confirms the set as it resolves
+  now (optionally against the count they were shown), which re-approves the scope and discards a
+  bucket plan derived over the old one. A collection rule pdpd has not measured is **refused with a
+  reason**, never resolved to a fabricated empty set. **The evidence gate is hard:** a `bulk_run` opens in
+  `pending_evidence` and leaves it only with the full triple — an exemplar published version that is
+  *currently live*, the user's explicit approval, and a verified-at timestamp — enforced in the
+  service, at the single `begin_fan_out` chokepoint, **and** by a database `CHECK`, so a route that
+  forgets the gate, a future worker, or a raw `UPDATE` all fail. Evidence that has gone stale (the
+  page changed since it was verified, measured against the recorded content hash) **re-blocks**
+  fan-out until it is re-verified — and **re-verification is a real path**, not just a refusal:
+  posting the version that is live on the exemplar page *now* rewrites the whole triple and the run
+  keeps the state it was in (a stale `running` run resumes running), so stale evidence never bricks
+  a run. It opens only for evidence pdpd has *measured* as stale, never for a finished run, and only
+  for a version **of the page that was already verified**, so it is not a back door for swapping the
+  exemplar mid-run — the exemplar is the audit record of the human sign-off and the anchor the bucket
+  order was derived against. A run that has left the planning states
+  (`pending_evidence`/`approved`) **cannot have its buckets re-derived _or reordered_**: the plan is
+  the record of a run in flight, replacing it would destroy the user's ordering, the per-bucket
+  progress, and the `bulk_page_outcome.bucket_id` anchor exactly-once publishing resumes from, and
+  `user_order` is the queue the fan-out walks, so rewriting it would move the cursor out from under
+  work already done. **pdpd derives the
+  buckets; the user only orders them:** natural
+  breaks are tried in the spec's order (collection · tag · URL · product type · vendor · template),
+  a dimension is usable only with full coverage and ≥2 values, and no usable structure falls back to
+  size tranches **announced as such** — an announcement that names **only the dimensions pdpd
+  actually measured for this selection**. Anything it holds no data for is reported as unavailable
+  and carries no finding: pdpd ingests no collection membership yet (#80), so it does not tell a
+  merchant their collections fail to split their catalog, having never read them — the same refusal
+  `SelectionRuleUnresolvable` makes on the rule side. Buckets are disjoint and non-empty *by construction* —
+  `bulk_bucket.size > 0` is a `CHECK` and `bulk_bucket_member` carries a unique
+  `(bulk_run_id, pdp_id)` — and the default order starts at the exemplar's own bucket then rises in
+  **measured** uncertainty (the fraction of a bucket's pages whose template differs from the
+  exemplar's); when that is not measurable it is `null`, never a fabricated `0.0`. Migration `0016`
+  lands `saved_bulk_action`, `bulk_run`, `bulk_bucket`, `bulk_bucket_member` and `bulk_page_outcome`
+  — the last carrying the unique `(bulk_run_id, pdp_id)` a resumed run consults before touching a
+  page, the anchor exactly-once metering will need. Refs #75.
 
 - **Metrics tracker surface and the M5 acceptance flow (M5 unit 4):** the ROI numbers now have a
   screen. A sortable, filterable, windowed **metrics tracker** built on TanStack Table (ADR 0009)

@@ -10,6 +10,13 @@ are added by later migrations and later model modules.
 from __future__ import annotations
 
 from pdpd.db.models.audit import AuditLog
+from pdpd.db.models.bulk import (
+    BulkBucket,
+    BulkBucketMember,
+    BulkPageOutcome,
+    BulkRun,
+    SavedBulkAction,
+)
 from pdpd.db.models.catalog import CatalogDimensions, CssTemplate, FieldMapping, Pdp
 from pdpd.db.models.connect import ConnectSession
 from pdpd.db.models.contexts import StoreContext, StoreUserContext
@@ -57,6 +64,11 @@ __all__ = [
     "TrackedSku",
     "MetricsBaseline",
     "MetricsRollup",
+    "SavedBulkAction",
+    "BulkRun",
+    "BulkBucket",
+    "BulkBucketMember",
+    "BulkPageOutcome",
     "JudgeReport",
     "Job",
     "AuditLog",

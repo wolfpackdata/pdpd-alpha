@@ -59,14 +59,17 @@ EXPECTED_TABLES = {
     "metrics_baseline",
     # M5 unit 3 (trailing windows + Δ% vs baseline): the precomputed ROI cache (spec 03 §6, FR-7).
     "metrics_rollup",
+    # M6 unit 1 (bulk setup + evidence gate + buckets): the saved setup, the run, its buckets and
+    # their membership, and the per-page outcome anchor (spec 03 §4).
+    "saved_bulk_action",
+    "bulk_run",
+    "bulk_bucket",
+    "bulk_bucket_member",
+    "bulk_page_outcome",
 }
 
 # Later-milestone tables that later migrations own — none may appear yet.
 FORBIDDEN_TABLES = {
-    "saved_bulk_action",
-    "bulk_run",
-    "bulk_bucket",
-    "bulk_page_outcome",
     "credit_ledger",
     "spend_cap",
     "external_source",
@@ -94,7 +97,7 @@ def test_migration_applies_and_schema_matches_metadata(migrated_instance):
     # The version is stamped at head.
     with migrated_instance.engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0015_metrics_rollup"
+    assert version == "0016_bulk_setup"
 
 
 def test_append_only_triggers_installed(migrated_instance):

@@ -716,9 +716,16 @@ def assert_scope_confirmed(
     to re-authorise. The removal is still *reported* (:attr:`Resolution.removed`) — the user is
     told, they are just not blocked.
 
+    **Only before the run starts.** Past the planning states the run publishes the bucket plan it
+    locked, not a fresh resolution, so a selection that moves underneath it changes nothing it will
+    touch — there is nothing to re-approve, and pdpd does not demand a confirmation it would then
+    refuse (:func:`confirm_run_scope` is closed to a run in flight for the same reason).
+
     The refusal is satisfiable: :func:`confirm_run_scope` is the fresh look.
     """
     resolution = resolve_run_scope(db, run=run, collection_members=collection_members)
+    if run.state not in SCOPE_CONFIRMABLE_STATES:
+        return resolution
     if resolution.added:
         raise ScopeChanged(
             f"this run was approved over {_pages(resolution.snapshot_size)}; the selection now "

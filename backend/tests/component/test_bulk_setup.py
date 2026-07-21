@@ -534,7 +534,13 @@ def test_confirming_a_moved_scope_discards_the_plan_derived_over_the_old_set(gat
         )
 
 
-def test_a_running_runs_scope_is_not_re_confirmable(gated_run):
+def test_a_running_runs_scope_is_neither_re_confirmable_nor_demanded(gated_run):
+    """A run in flight publishes the plan it locked, so a moving selection is not its problem.
+
+    Both halves matter: re-confirming is refused (the scope is the record of work in flight), and
+    pdpd must not *demand* a confirmation it would then refuse — a dead-end refusal is the defect
+    the re-verification path exists to avoid on the evidence side.
+    """
     with _session(gated_run["engine"]) as db:
         run = db.get(BulkRun, gated_run["run_id"])
         evidence.approve_evidence(
@@ -545,6 +551,12 @@ def test_a_running_runs_scope_is_not_re_confirmable(gated_run):
         )
         evidence.begin_fan_out(db, run=run)
         db.commit()
+
+        newcomer = _add_pdp(db, gated_run["store_id"], url="https://s.example/products/late")
+        db.commit()
+        assert setup.resolve_run_scope(db, run=run).added == (newcomer.id,), "and it is reported"
+        # ...but not as a demand: the run fans out over its locked buckets, not this resolution.
+        setup.assert_scope_confirmed(db, run=run)
 
         with pytest.raises(setup.SavedActionError) as exc:
             setup.confirm_run_scope(db, run=run, user_id=gated_run["user_id"])

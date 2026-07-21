@@ -287,6 +287,162 @@ def test_evidence_that_has_changed_since_verification_reblocks_the_run(scenario)
     assert "re-verify" in blocked.text
 
 
+def test_stale_evidence_is_re_verified_through_the_same_route_and_the_run_then_starts(scenario):
+    """The refusal above is satisfiable over HTTP — a stale run is re-openable, not bricked."""
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    client, headers = scenario["client"], _headers(scenario)
+    client.post(
+        f"/stores/{store}/bulk-runs/{run_id}/evidence",
+        json={"exemplar_version_id": scenario["exemplar_version_id"], "approved": True},
+        headers=headers,
+    )
+
+    db = scenario["db"]
+    old = db.get(PdpVersion, uuid.UUID(scenario["exemplar_version_id"]))
+    old.live_until = old.live_from
+    db.flush()
+    replacement = PdpVersion(
+        store_id=uuid.UUID(store),
+        pdp_id=old.pdp_id,
+        content_hash="7" * 64,
+        fields={"description": "re-published, and looked at again"},
+        kind="published",
+        provenance="pdpd_push",
+    )
+    db.add(replacement)
+    db.commit()
+    assert client.get(f"/stores/{store}/bulk-runs/{run_id}").json()["can_fan_out"] is False
+
+    re_verified = client.post(
+        f"/stores/{store}/bulk-runs/{run_id}/evidence",
+        json={"exemplar_version_id": str(replacement.id), "approved": True},
+        headers=headers,
+    )
+    assert re_verified.status_code == 200, re_verified.text
+    body = re_verified.json()
+    assert body["evidence"]["stale"] is False
+    assert body["evidence"]["exemplar_version_id"] == str(replacement.id)
+    assert body["can_fan_out"] is True
+
+    started = client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers)
+    assert started.status_code == 200, started.text
+    assert started.json()["state"] == "running"
+
+
+def test_re_verifying_a_run_whose_evidence_is_current_is_refused(scenario):
+    """No back door: the re-verification path opens only for evidence pdpd has measured as stale."""
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    client, headers = scenario["client"], _headers(scenario)
+    client.post(
+        f"/stores/{store}/bulk-runs/{run_id}/evidence",
+        json={"exemplar_version_id": scenario["exemplar_version_id"], "approved": True},
+        headers=headers,
+    )
+
+    db = scenario["db"]
+    other = PdpVersion(
+        store_id=uuid.UUID(store),
+        pdp_id=uuid.UUID(scenario["pdp_ids"][1]),
+        content_hash="8" * 64,
+        fields={"description": "a different page entirely"},
+        kind="published",
+        provenance="pdpd_push",
+    )
+    db.add(other)
+    db.commit()
+
+    refused = client.post(
+        f"/stores/{store}/bulk-runs/{run_id}/evidence",
+        json={"exemplar_version_id": str(other.id), "approved": True},
+        headers=headers,
+    )
+    assert refused.status_code == 409, refused.text
+    assert "nothing to re-verify" in refused.text
+    report = client.get(f"/stores/{store}/bulk-runs/{run_id}").json()
+    assert report["evidence"]["exemplar_version_id"] == scenario["exemplar_version_id"]
+
+
+def test_buckets_cannot_be_re_derived_once_the_run_is_running(scenario):
+    """A running run's plan is the record of work in flight — the route refuses to replace it."""
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    client, headers = scenario["client"], _headers(scenario)
+
+    plan = client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=headers).json()
+    ids = [b["id"] for b in plan["buckets"]]
+    client.post(
+        f"/stores/{store}/bulk-runs/{run_id}/evidence",
+        json={"exemplar_version_id": scenario["exemplar_version_id"], "approved": True},
+        headers=headers,
+    )
+    started = client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers)
+    assert started.status_code == 200, started.text
+    assert started.json()["state"] == "running"
+
+    again = client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=headers)
+    assert again.status_code == 409, again.text
+    assert "in flight" in again.text
+    read_back = client.get(f"/stores/{store}/bulk-runs/{run_id}/buckets").json()
+    assert [b["id"] for b in read_back] == ids
+
+
+def test_every_mutating_bulk_route_is_refused_without_csrf(scenario):
+    """The surface that fans out to the whole catalog carries the same CSRF gate as publish.
+
+    Written route-by-route rather than once, because the gate is a per-route dependency: dropping it
+    from any one of them — the evidence route above all — has to fail here.
+    """
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    plan = (
+        scenario["client"]
+        .post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=_headers(scenario))
+        .json()
+    )
+    client = scenario["client"]
+
+    unguarded = {
+        "PUT /bulk/autosave": client.put(
+            f"/stores/{store}/bulk/autosave", json={"rule": {"kind": "catalog"}}
+        ),
+        "POST /bulk/saved-actions": client.post(
+            f"/stores/{store}/bulk/saved-actions", json={"label": "no csrf"}
+        ),
+        "DELETE /bulk/saved-actions/{id}": client.delete(
+            f"/stores/{store}/bulk/saved-actions/{action['id']}"
+        ),
+        "POST /bulk-runs": client.post(
+            f"/stores/{store}/bulk-runs", json={"saved_bulk_action_id": action["id"]}
+        ),
+        "POST /bulk-runs/{id}/evidence": client.post(
+            f"/stores/{store}/bulk-runs/{run_id}/evidence",
+            json={"exemplar_version_id": scenario["exemplar_version_id"], "approved": True},
+        ),
+        "POST /bulk-runs/{id}/start": client.post(f"/stores/{store}/bulk-runs/{run_id}/start"),
+        "POST /bulk-runs/{id}/buckets": client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets"),
+        "POST /bulk-runs/{id}/buckets/order": client.post(
+            f"/stores/{store}/bulk-runs/{run_id}/buckets/order",
+            json={"bucket_ids": [b["id"] for b in reversed(plan["buckets"])]},
+        ),
+    }
+    assert {route: r.status_code for route, r in unguarded.items()} == {
+        route: 403 for route in unguarded
+    }, {route: (r.status_code, r.text) for route, r in unguarded.items()}
+
+    # Nothing got through: the run is untouched and the buckets keep pdpd's order.
+    scenario["db"].expire_all()
+    run = scenario["db"].get(BulkRun, uuid.UUID(run_id))
+    assert run.state == "pending_evidence" and run.approved_by is None
+    read_back = client.get(f"/stores/{store}/bulk-runs/{run_id}/buckets").json()
+    assert [b["id"] for b in read_back] == [b["id"] for b in plan["buckets"]]
+
+
 # --- run-time re-resolution ----------------------------------------------------------------------
 def test_the_run_report_re_resolves_the_rule_against_the_catalog_now(scenario):
     store = scenario["store_id"]

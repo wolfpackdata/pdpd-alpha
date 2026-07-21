@@ -41,8 +41,9 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
-from pdpd.db.models.bulk import BulkBucket, BulkBucketMember
+from pdpd.db.models.bulk import BulkBucket, BulkBucketMember, BulkRun
 from pdpd.db.models.catalog import Pdp
+from pdpd.stores.bulk_evidence import APPROVED, PENDING_EVIDENCE
 
 __all__ = [
     "PageFacts",
@@ -57,7 +58,20 @@ __all__ = [
     "bucket_members",
     "reorder_buckets",
     "BucketOrderError",
+    "BucketPlanLocked",
+    "PLANNABLE_STATES",
 ]
+
+#: The run states in which a bucket plan may still be written or replaced — before anything has
+#: touched a page. Once a run is ``running``/``paused_between_buckets`` (or has finished) the
+#: plan is the record of work in flight: ``bulk_page_outcome.bucket_id`` points at these rows,
+#: and replacing them would destroy the per-page exactly-once anchor the fan-out resumes from.
+PLANNABLE_STATES = (PENDING_EVIDENCE, APPROVED)
+
+
+class BucketPlanLocked(RuntimeError):
+    """The run has left the planning states — its buckets are a record, not a draft."""
+
 
 #: The natural breaks of spec 01 §12.5, in the spec's own preference order.
 CANDIDATE_DIMENSIONS = ("collection", "tag", "url", "product_type", "vendor", "template")
@@ -369,7 +383,19 @@ def persist_plan(db: DbSession, *, bulk_run_id: uuid.UUID, plan: BucketPlan) -> 
     Membership rides ``bulk_bucket_member``'s unique ``(bulk_run_id, pdp_id)``, so a plan that put a
     page in two buckets could not be written at all. Empty buckets are impossible by CHECK; this
     function never constructs one. Does not commit — the caller owns the transaction.
+
+    **Only a run that has not started may be planned** (:data:`PLANNABLE_STATES`). Replacing the
+    plan deletes every bucket and membership row for the run, so on a run that is already fanning
+    out it would destroy the ordering the user chose, the per-bucket progress, and — once outcomes
+    exist — the ``bulk_page_outcome.bucket_id`` anchor that makes publishing exactly-once across a
+    worker death. The guard lives here rather than in the route so no future caller can skip it.
     """
+    run = db.get(BulkRun, bulk_run_id)
+    if run is not None and run.state not in PLANNABLE_STATES:
+        raise BucketPlanLocked(
+            f"this run is {run.state!r}: its buckets are the record of a run in flight and cannot "
+            f"be re-derived (plannable states: {', '.join(PLANNABLE_STATES)})"
+        )
     existing = (
         db.execute(select(BulkBucket).where(BulkBucket.bulk_run_id == bulk_run_id)).scalars().all()
     )

@@ -11,7 +11,8 @@ and the database's ``ck_bulk_run_evidence_gate`` backs it up if a future route f
 * ``POST     /stores/{id}/bulk-runs`` — open a run; it starts in ``pending_evidence``, always.
 * ``GET      /stores/{id}/bulk-runs/{run_id}`` — state, evidence status, and the **re-resolved**
   target set beside the saved snapshot (the rule re-resolves at run time).
-* ``POST     /stores/{id}/bulk-runs/{run_id}/evidence`` — the exemplar + approval + verified-at.
+* ``POST     /stores/{id}/bulk-runs/{run_id}/evidence`` — the exemplar + approval + verified-at, and
+  the **re-verification** path for a run whose evidence has since gone stale.
 * ``POST/GET /stores/{id}/bulk-runs/{run_id}/buckets`` — derive / read the buckets.
 * ``POST     /stores/{id}/bulk-runs/{run_id}/buckets/order`` — the user's reorder.
 * ``POST     /stores/{id}/bulk-runs/{run_id}/start`` — the gate chokepoint into ``running``.
@@ -384,7 +385,12 @@ def submit_evidence(
     _desktop: None = Depends(desktop_only),
     db: DbSession = Depends(get_db),
 ):
-    """Supply the exemplar and approve it — the only way out of ``pending_evidence``."""
+    """Supply the exemplar and approve it — the only way out of ``pending_evidence``.
+
+    The same route is how a run whose evidence has gone **stale** is re-verified: post the version
+    that is live on the exemplar page now. The run keeps whatever state it was in and fans out
+    again. A run whose evidence is still current has nothing to re-verify and gets a 409.
+    """
     run = _load_run(db, store_id, run_id)
     if not payload.approved:
         raise HTTPException(
@@ -478,7 +484,11 @@ def derive_run_buckets(
         adapter=_adapter_for_store(db, store_id),
     )
     plan = buckets_service.derive_buckets(facts, exemplar_pdp_id=run.exemplar_pdp_id)
-    rows = buckets_service.persist_plan(db, bulk_run_id=run.id, plan=plan)
+    try:
+        rows = buckets_service.persist_plan(db, bulk_run_id=run.id, plan=plan)
+    except buckets_service.BucketPlanLocked as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     db.commit()
     return _plan_out(plan, rows)
 

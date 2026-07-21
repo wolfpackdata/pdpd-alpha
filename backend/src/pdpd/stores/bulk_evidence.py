@@ -25,6 +25,15 @@ version's content hash differs from the one that was verified — the evidence n
 what is live, and :func:`assert_fan_out_allowed` refuses with :class:`EvidenceStale` until the user
 re-verifies. That comparison is measured against the recorded ``evidence_content_hash``; pdpd does
 not assume freshness it has not checked.
+
+**Re-verification is the other half of staleness, and it is a real path.** A refusal the user cannot
+satisfy would brick the run, so :func:`approve_evidence` also accepts a run that has already left
+``pending_evidence`` — but *only* when pdpd has measured its evidence as stale, and only from a
+fan-out state (a ``done`` or ``stopped_at_cap`` run is finished; re-verifying it does not restart
+it). Re-verification rewrites the whole triple against the page **as it stands now** and leaves the
+run in the state it was already in: a stale ``running`` run resumes running, it does not rewind to
+``approved``. A run whose evidence is current has nothing to re-verify and is refused, so this is
+not a back door for swapping the exemplar mid-run.
 """
 
 from __future__ import annotations
@@ -114,16 +123,29 @@ def approve_evidence(
     approved_by: uuid.UUID,
     verified_at: dt.datetime | None = None,
 ) -> BulkRun:
-    """Record the evidence triple and move the run ``pending_evidence`` → ``approved``.
+    """Record the evidence triple — ``pending_evidence`` → ``approved``, or a re-verification.
 
     This is the **only** function that fills the triple. It validates the exemplar rather than
     trusting the caller: same store, ``kind='published'``, and currently live — the three things
     that make the version a page a human could have gone and looked at.
+
+    Two callers are legitimate. A run in ``pending_evidence`` is being verified for the first time
+    and moves to ``approved``. A run already past the gate whose evidence pdpd has **measured** as
+    stale is being *re*-verified: the triple is rewritten against what is live now and the run keeps
+    its current state. Anything else — a run whose evidence is still current, or one that has
+    finished (``done``/``stopped_at_cap``) — is refused.
     """
     if run.state != PENDING_EVIDENCE:
-        raise EvidenceGateError(
-            f"evidence is submitted while a run is pending evidence; this run is {run.state!r}"
-        )
+        if run.state not in FAN_OUT_STATES:
+            raise EvidenceGateError(
+                f"a run in state {run.state!r} does not take evidence: it is finished, and "
+                "re-verifying it would not restart it"
+            )
+        if not evidence_status(db, run=run).stale:
+            raise EvidenceGateError(
+                f"this run is {run.state!r} and its evidence still describes the live page — "
+                "there is nothing to re-verify"
+            )
     version = db.get(PdpVersion, exemplar_version_id)
     if version is None or version.store_id != run.store_id:
         raise EvidenceGateError("exemplar version not found in this store")
@@ -142,7 +164,8 @@ def approve_evidence(
     run.evidence_content_hash = version.content_hash
     run.approved_by = approved_by
     run.verified_at = verified_at or dt.datetime.now(dt.UTC)
-    run.state = APPROVED
+    if run.state == PENDING_EVIDENCE:
+        run.state = APPROVED
     db.flush()
     return run
 

@@ -72,7 +72,15 @@ the scannable one.
   service, at the single `begin_fan_out` chokepoint, **and** by a database `CHECK`, so a route that
   forgets the gate, a future worker, or a raw `UPDATE` all fail. Evidence that has gone stale (the
   page changed since it was verified, measured against the recorded content hash) **re-blocks**
-  fan-out until it is re-verified. **pdpd derives the buckets; the user only orders them:** natural
+  fan-out until it is re-verified — and **re-verification is a real path**, not just a refusal:
+  posting the version that is live on the exemplar page *now* rewrites the whole triple and the run
+  keeps the state it was in (a stale `running` run resumes running), so stale evidence never bricks
+  a run. It opens only for evidence pdpd has *measured* as stale and never for a finished run, so it
+  is not a back door for swapping the exemplar mid-run. A run that has left the planning states
+  (`pending_evidence`/`approved`) **cannot have its buckets re-derived**: the plan is the record of a
+  run in flight, and replacing it would destroy the user's ordering, the per-bucket progress, and the
+  `bulk_page_outcome.bucket_id` anchor exactly-once publishing resumes from. **pdpd derives the
+  buckets; the user only orders them:** natural
   breaks are tried in the spec's order (collection · tag · URL · product type · vendor · template),
   a dimension is usable only with full coverage and ≥2 values, and no usable structure falls back to
   size tranches **announced as such**. Buckets are disjoint and non-empty *by construction* —

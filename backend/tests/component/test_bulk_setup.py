@@ -394,6 +394,24 @@ def test_a_never_published_exemplar_is_refused(gated_run):
         assert run.state == "pending_evidence"
 
 
+def test_a_superseded_exemplar_is_refused(gated_run):
+    """Published once but no longer live is not evidence: verify the page **as it stands now**."""
+    with _session(gated_run["engine"]) as db:
+        run = db.get(BulkRun, gated_run["run_id"])
+        superseded = _publish(
+            db, gated_run["store_id"], gated_run["pdp_id"], content_hash="c" * 64, live=False
+        )
+        db.flush()
+        assert superseded.kind == "published" and superseded.live_until is not None
+        with pytest.raises(evidence.EvidenceGateError) as exc:
+            evidence.approve_evidence(
+                db, run=run, exemplar_version_id=superseded.id, approved_by=gated_run["user_id"]
+            )
+        assert "no longer live" in str(exc.value)
+        assert run.state == "pending_evidence"
+        assert run.exemplar_version_id is None and run.verified_at is None
+
+
 def test_an_exemplar_from_another_store_is_refused(gated_run):
     other = seed_connected_store(gated_run["engine"], email="other@seed.example")
     with _session(gated_run["engine"]) as db:
@@ -472,6 +490,175 @@ def test_evidence_that_has_since_changed_blocks_fan_out_until_re_verified(gated_
         with pytest.raises(evidence.EvidenceStale):
             evidence.begin_fan_out(db, run=run)
         assert db.get(BulkRun, run.id).state == "approved"
+
+
+def test_stale_evidence_is_re_verifiable_and_the_run_then_fans_out(gated_run):
+    """The other half of staleness: the refusal is satisfiable, so a stale run is not bricked."""
+    with _session(gated_run["engine"]) as db:
+        run = db.get(BulkRun, gated_run["run_id"])
+        evidence.approve_evidence(
+            db,
+            run=run,
+            exemplar_version_id=gated_run["version_id"],
+            approved_by=gated_run["user_id"],
+        )
+        db.commit()
+
+        old = db.get(PdpVersion, gated_run["version_id"])
+        old.live_until = _NOW
+        db.flush()
+        newer = _publish(db, gated_run["store_id"], gated_run["pdp_id"], content_hash="b" * 64)
+        db.commit()
+        with pytest.raises(evidence.EvidenceStale):
+            evidence.assert_fan_out_allowed(db, run=run)
+
+        # Re-verify against what is live *now*. The triple is rewritten, not patched.
+        evidence.approve_evidence(
+            db, run=run, exemplar_version_id=newer.id, approved_by=gated_run["user_id"]
+        )
+        db.commit()
+        assert run.exemplar_version_id == newer.id
+        assert run.evidence_content_hash == "b" * 64
+
+        status = evidence.assert_fan_out_allowed(db, run=run)
+        assert status.complete and not status.stale
+        assert status.live_version_id == newer.id
+
+        evidence.begin_fan_out(db, run=run)
+        db.commit()
+        assert db.get(BulkRun, run.id).state == "running"
+
+
+def test_re_verification_keeps_the_state_the_run_was_already_in(gated_run):
+    """A stale ``running`` run resumes running when re-verified — it does not rewind to approved."""
+    with _session(gated_run["engine"]) as db:
+        run = db.get(BulkRun, gated_run["run_id"])
+        evidence.approve_evidence(
+            db,
+            run=run,
+            exemplar_version_id=gated_run["version_id"],
+            approved_by=gated_run["user_id"],
+        )
+        evidence.begin_fan_out(db, run=run)
+        db.commit()
+        assert run.state == "running"
+
+        old = db.get(PdpVersion, gated_run["version_id"])
+        old.live_until = _NOW
+        db.flush()
+        newer = _publish(db, gated_run["store_id"], gated_run["pdp_id"], content_hash="b" * 64)
+        db.commit()
+
+        evidence.approve_evidence(
+            db, run=run, exemplar_version_id=newer.id, approved_by=gated_run["user_id"]
+        )
+        db.commit()
+        assert db.get(BulkRun, run.id).state == "running"
+
+
+def test_re_verifying_evidence_that_is_not_stale_is_refused(gated_run):
+    """Re-verification is not a back door for swapping the exemplar of a run past the gate."""
+    with _session(gated_run["engine"]) as db:
+        run = db.get(BulkRun, gated_run["run_id"])
+        evidence.approve_evidence(
+            db,
+            run=run,
+            exemplar_version_id=gated_run["version_id"],
+            approved_by=gated_run["user_id"],
+        )
+        db.commit()
+
+        other_pdp = _add_pdp(db, gated_run["store_id"], url="https://s.example/products/z")
+        other_version = _publish(db, gated_run["store_id"], other_pdp.id, content_hash="9" * 64)
+        db.commit()
+
+        with pytest.raises(evidence.EvidenceGateError) as exc:
+            evidence.approve_evidence(
+                db, run=run, exemplar_version_id=other_version.id, approved_by=gated_run["user_id"]
+            )
+        assert "nothing to re-verify" in str(exc.value)
+        db.rollback()
+        assert db.get(BulkRun, run.id).exemplar_version_id == gated_run["version_id"]
+
+
+def test_a_finished_run_neither_fans_out_nor_takes_evidence(gated_run):
+    """``done``/``stopped_at_cap`` are outside :data:`FAN_OUT_STATES` — a stopped run stays so.
+
+    This is the money-shaped half of the rule: in the fan-out unit a run stopped at the spend cap
+    must not be restartable through :func:`begin_fan_out`, and re-verifying it must not restart it
+    either. The remainder becomes a *new* saved bulk action, not a resumed run.
+    """
+    with _session(gated_run["engine"]) as db:
+        run = db.get(BulkRun, gated_run["run_id"])
+        evidence.approve_evidence(
+            db,
+            run=run,
+            exemplar_version_id=gated_run["version_id"],
+            approved_by=gated_run["user_id"],
+        )
+        db.commit()
+
+        for finished in ("done", "stopped_at_cap"):
+            assert finished not in evidence.FAN_OUT_STATES
+            run.state = finished
+            db.flush()
+
+            # The evidence is complete and fresh — the *only* thing refusing is the state.
+            status = evidence.evidence_status(db, run=run)
+            assert status.complete and not status.stale
+            with pytest.raises(evidence.EvidenceGateError) as exc:
+                evidence.assert_fan_out_allowed(db, run=run)
+            assert "does not fan out" in str(exc.value)
+            with pytest.raises(evidence.EvidenceGateError):
+                evidence.begin_fan_out(db, run=run)
+            assert db.get(BulkRun, run.id).state == finished
+
+            with pytest.raises(evidence.EvidenceGateError) as exc:
+                evidence.approve_evidence(
+                    db,
+                    run=run,
+                    exemplar_version_id=gated_run["version_id"],
+                    approved_by=gated_run["user_id"],
+                )
+            assert "does not take evidence" in str(exc.value)
+            assert db.get(BulkRun, run.id).state == finished
+
+
+def test_buckets_cannot_be_re_derived_once_the_run_has_started(gated_run):
+    """The plan of a run in flight is a record, not a draft — re-deriving would destroy it."""
+    with _session(gated_run["engine"]) as db:
+        store_id, exemplar_pdp = gated_run["store_id"], gated_run["pdp_id"]
+        pages = [buckets.PageFacts(pdp_id=exemplar_pdp, vendor="Bosch", template_ref="pagefly")]
+        for vendor in ("Denso", "Mahle"):
+            pdp = _add_pdp(db, store_id, template="pagefly")
+            pages.append(buckets.PageFacts(pdp_id=pdp.id, vendor=vendor, template_ref="pagefly"))
+        db.commit()
+
+        run = db.get(BulkRun, gated_run["run_id"])
+        plan = buckets.derive_buckets(pages, exemplar_pdp_id=exemplar_pdp)
+        first = buckets.persist_plan(db, bulk_run_id=run.id, plan=plan)
+        original_ids = [r.id for r in first]
+
+        evidence.approve_evidence(
+            db,
+            run=run,
+            exemplar_version_id=gated_run["version_id"],
+            approved_by=gated_run["user_id"],
+        )
+        # Still plannable while approved: nothing has touched a page yet.
+        buckets.persist_plan(db, bulk_run_id=run.id, plan=plan)
+        evidence.begin_fan_out(db, run=run)
+        db.commit()
+        assert run.state == "running"
+
+        live_ids = [r.id for r in buckets.list_buckets(db, bulk_run_id=run.id)]
+        with pytest.raises(buckets.BucketPlanLocked) as exc:
+            buckets.persist_plan(db, bulk_run_id=run.id, plan=plan)
+        assert "in flight" in str(exc.value)
+        db.rollback()
+
+        assert [r.id for r in buckets.list_buckets(db, bulk_run_id=run.id)] == live_ids
+        assert len(original_ids) == len(live_ids)
 
 
 # --- bucket persistence ---------------------------------------------------------------------------

@@ -393,9 +393,8 @@ def changed_products(
     a catalog listing filtered down. The version store is the source — a page appears here because
     pdpd published something to it, so the list can never claim a change pdpd has no record of.
 
-    The live-version lookup is a **second, bounded query** over just this page of results rather
-    than a correlated subquery per row: at ``limit`` rows it is one indexed ``IN`` probe, and it
-    keeps the aggregate above a plain group-by that the index can serve.
+    Paged, and deliberately so: see :func:`changed_product` for fetching a single row by id, which
+    is what a hand-off pointing at one page needs.
     """
     counts = _changed_counts(store_id)
     stmt = (
@@ -405,7 +404,37 @@ def changed_products(
     )
     stmt = _search_filter(stmt, q)
     stmt = stmt.order_by(counts.c.last_changed_at.desc(), Pdp.id).limit(limit).offset(offset)
-    rows = list(db.execute(stmt))
+    return _hydrate_changed(db, store_id=store_id, rows=list(db.execute(stmt)))
+
+
+def changed_product(
+    db: DbSession, *, store_id: uuid.UUID, pdp_id: uuid.UUID
+) -> ChangedProduct | None:
+    """One line of that same list, **by id** — the row a hand-off is pointing at.
+
+    The list is paged and sorted most-recently-changed-first, so a page a merchant followed a link
+    to (from an attributed metric, say) is frequently *not* on the first page. Without this, a
+    surface that promised "open this page's history" could only land them back on the list. It is
+    the same aggregate and the same membership rule as :func:`changed_products` — a page pdpd has
+    never published to answers ``None``, not an invented row.
+    """
+    counts = _changed_counts(store_id)
+    stmt = (
+        select(Pdp, counts.c.change_count, counts.c.first_changed_at, counts.c.last_changed_at)
+        .join(counts, Pdp.id == counts.c.pdp_id)
+        .where(Pdp.store_id == store_id, Pdp.id == pdp_id)
+    )
+    rows = _hydrate_changed(db, store_id=store_id, rows=list(db.execute(stmt)))
+    return rows[0] if rows else None
+
+
+def _hydrate_changed(db: DbSession, *, store_id: uuid.UUID, rows: list) -> list[ChangedProduct]:
+    """Attach the live version to each aggregate row and shape the result.
+
+    The live-version lookup is a **second, bounded query** over just these rows rather than a
+    correlated subquery per row: it is one indexed ``IN`` probe, and it keeps the aggregate above
+    a plain group-by that the index can serve.
+    """
     if not rows:
         return []
 

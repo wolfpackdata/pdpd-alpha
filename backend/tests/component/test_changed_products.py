@@ -256,6 +256,48 @@ def test_paging_reports_the_full_total(store):
     assert second["products"][0]["pdp_id"] != body["products"][0]["pdp_id"]
 
 
+# --- one row by id: the hand-off's landing row (issue #72) -------------------------------------
+def _one(store, pdp_id):
+    return store["client"].get(f"/stores/{store['store_id']}/changed-products/{pdp_id}")
+
+
+def test_one_changed_product_by_id_matches_its_row_in_the_list(store):
+    """The by-id row and the list row are the same facts — a hand-off lands on the real thing."""
+    listed = next(
+        p for p in _list(store)["products"] if p["pdp_id"] == str(store["ids"]["changed"])
+    )
+    r = _one(store, store["ids"]["changed"])
+    assert r.status_code == 200, r.text
+    assert r.json() == listed
+
+
+def test_one_changed_product_is_reachable_when_it_sorts_off_the_first_page(store):
+    """The whole point: the row exists by id even when the paged list would not show it.
+
+    ``limit=1`` puts the older page off the first page — exactly the shape that made "open this
+    page's history" silently land on the unfiltered list.
+    """
+    page = _list(store, limit=1)
+    assert [p["pdp_id"] for p in page["products"]] == [str(store["ids"]["reverted"])]
+    off_page = str(store["ids"]["changed"])
+    assert off_page not in {p["pdp_id"] for p in page["products"]}
+
+    r = _one(store, off_page)
+    assert r.status_code == 200, r.text
+    assert r.json()["pdp_id"] == off_page
+
+
+@pytest.mark.parametrize("key", ["untouched", "drafted"])
+def test_a_page_pdpd_never_changed_is_a_404_not_an_invented_row(store, key):
+    """Membership is one rule. A page off the list by id answers nothing, never an empty row."""
+    r = _one(store, store["ids"][key])
+    assert r.status_code == 404, r.text
+
+
+def test_an_unknown_pdp_id_is_a_404(store):
+    assert _one(store, uuid.uuid4()).status_code == 404
+
+
 # --- tenancy ----------------------------------------------------------------------------------
 def test_a_store_never_sees_another_stores_changed_products(store, migrated_instance):
     """The store is the tenant boundary (ADR 0002's fourth invariant), enforced in the query."""
@@ -277,6 +319,10 @@ def test_a_store_never_sees_another_stores_changed_products(store, migrated_inst
     body = _list(store)
     assert body["total"] == 2
     assert "ZZ-999" not in {p["sku"] for p in body["products"]}
+
+    with build_sessionmaker(migrated_instance.engine)() as db:
+        theirs = db.scalar(select(Pdp.id).where(Pdp.sku == "ZZ-999"))
+    assert _one(store, theirs).status_code == 404, "by-id must not cross the tenant boundary"
 
 
 def test_an_empty_store_is_an_empty_list(app_client, migrated_instance):

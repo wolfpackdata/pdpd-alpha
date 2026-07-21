@@ -8,6 +8,8 @@ baseline capture is idempotent.
 * ``GET  /stores/{store_id}/changed-products`` — the Version Manager's list: only pages pdpd
   has actually changed (spec 01 §10). The first screen of the surface, so it is paged and
   index-shaped by construction.
+* ``GET  /stores/{store_id}/changed-products/{pdp_id}`` — one row of that list by id, so a
+  hand-off pointing at a page can land on it even when it sorts off the first page (issue #72).
 * ``GET  /stores/{store_id}/pdps/{pdp_id}/versions`` — per-PDP history, newest first.
 * ``GET  /stores/{store_id}/pdps/{pdp_id}/versions/live-at?at=...`` — what was live at an instant.
 * ``GET  /stores/{store_id}/pdps/{pdp_id}/versions/{version_id}`` — one version, body rehydrated.
@@ -143,6 +145,20 @@ class BaselineOut(BaseModel):
     captured_at: str
 
 
+def _changed_product_out(r: version_service.ChangedProduct) -> ChangedProductOut:
+    return ChangedProductOut(
+        pdp_id=str(r.pdp_id),
+        sku=r.sku,
+        title=r.title,
+        url=r.url,
+        change_count=r.change_count,
+        first_changed_at=r.first_changed_at.isoformat(),
+        last_changed_at=r.last_changed_at.isoformat(),
+        live_version_id=str(r.live_version_id) if r.live_version_id else None,
+        live_since=r.live_since.isoformat() if r.live_since else None,
+    )
+
+
 def _version_out(summary: version_service.VersionSummary) -> VersionOut:
     return VersionOut(
         version_id=str(summary.version_id),
@@ -187,21 +203,32 @@ def changed_products(
         total=total,
         limit=limit,
         offset=offset,
-        products=[
-            ChangedProductOut(
-                pdp_id=str(r.pdp_id),
-                sku=r.sku,
-                title=r.title,
-                url=r.url,
-                change_count=r.change_count,
-                first_changed_at=r.first_changed_at.isoformat(),
-                last_changed_at=r.last_changed_at.isoformat(),
-                live_version_id=str(r.live_version_id) if r.live_version_id else None,
-                live_since=r.live_since.isoformat() if r.live_since else None,
-            )
-            for r in rows
-        ],
+        products=[_changed_product_out(r) for r in rows],
     )
+
+
+@router.get("/{store_id}/changed-products/{pdp_id}", response_model=ChangedProductOut)
+def changed_product(
+    store_id: uuid.UUID,
+    pdp_id: uuid.UUID,
+    _ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    db: DbSession = Depends(get_db),
+) -> ChangedProductOut:
+    """One row of that list, fetched by id — the landing row for a hand-off (issue #72).
+
+    The list above is paged and sorted most-recently-changed-first, so a page a merchant followed
+    a link to is often not on the page they land on. This route lets the surface show *that* page
+    without walking the list. Membership is the same fact: a page pdpd has published nothing to is
+    a **404**, not a fabricated empty row.
+    """
+    row = version_service.changed_product(db, store_id=store_id, pdp_id=pdp_id)
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="pdpd has not changed that page on this store.",
+        )
+    return _changed_product_out(row)
 
 
 # --- history ----------------------------------------------------------------------------------

@@ -13,6 +13,7 @@ import {
   untouchedRow,
   type MetricsServer,
 } from "../test/metricsServer";
+import type { PdpMetrics } from "../api/metrics";
 import * as copy from "./copy";
 import { MetricsTrackerPage } from "./MetricsTrackerPage";
 
@@ -263,5 +264,60 @@ describe("honest empty and partial states", () => {
     expect(await screen.findByText(copy.FORBIDDEN_TITLE)).toBeInTheDocument();
     expect(screen.getByText(copy.FORBIDDEN_BODY)).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+});
+
+// --- the reverse hand-off arrives focused (issue #72) --------------------------------------
+//
+// "See this page's numbers" in the Version Manager used to call `() => setWorkspace("metrics")`,
+// dropping the pdp id, so the merchant landed on the catalog-wide table and had to find the SKU
+// again. The tracker already held the `selected` state that opens the detail panel; these tests
+// assert the identifier actually reaches it.
+describe("the tracker — a hand-off lands on the SKU it named (#72)", () => {
+  const PDP_METRICS: PdpMetrics = {
+    store_id: STORE_ID,
+    pdp_id: "pdp-b",
+    sku: "BBB-2",
+    title: "Granite Rain Shell",
+    url: "https://shop.example/products/BBB-2",
+    tracked: true,
+    tracked_reason: "pdpd_published",
+    tracked_since: "2026-06-01T00:00:00+00:00",
+    baseline: {
+      captured: true,
+      captured_at: "2026-06-01T00:00:00+00:00",
+      sku: "BBB-2",
+      windows: ["30d"],
+    },
+    windows: [],
+  };
+
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+    server = installMetricsServer({
+      byWindow: { "30d": ROWS_30D },
+      pdpMetrics: { "pdp-b": PDP_METRICS },
+    });
+  });
+
+  it("opens the detail panel on the handed SKU, without a click", async () => {
+    render(<MetricsTrackerPage storeId={STORE_ID} focusPdpId="pdp-b" />);
+
+    const panel = await screen.findByRole("complementary", { name: /SKU metrics detail/i });
+    await waitFor(() =>
+      expect(within(panel).getByRole("heading", { level: 2 })).toHaveTextContent("BBB-2"),
+    );
+    // That heading can only come from `pdpMetrics["pdp-b"]`, which the mock serves by pdp id —
+    // so the identifier reached the network, not just a piece of component state.
+    expect(within(panel).getByText("Granite Rain Shell")).toBeInTheDocument();
+  });
+
+  it("opens on the table with no panel when nothing was handed over", async () => {
+    render(<MetricsTrackerPage storeId={STORE_ID} />);
+
+    await screen.findByText("Alpine Daypack 18L");
+    expect(
+      screen.queryByRole("complementary", { name: /SKU metrics detail/i }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -19,6 +19,7 @@ import type { PreservationReport } from "./publish";
 import {
   bulkRunRevertPath,
   bulkRunVersionsPath,
+  changedProductPath,
   changedProductsPath,
   pdpTagPath,
   pdpTagsPath,
@@ -72,6 +73,24 @@ export async function fetchChangedProducts(
     changedProductsPath(storeId, opts),
     "Couldn't load your changed products just now.",
   );
+}
+
+/**
+ * One row of that list, by id — how a hand-off lands on the page it named.
+ *
+ * `null` is a real answer, not a failure: a 404 means pdpd has published nothing to that page, so
+ * it is genuinely not a changed product. The caller shows the list rather than inventing a row.
+ */
+export async function fetchChangedProduct(
+  storeId: string,
+  pdpId: string,
+): Promise<ChangedProduct | null> {
+  const res = await fetch(changedProductPath(storeId, pdpId), {
+    headers: { Accept: "application/json" },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new ApiError(res.status, "Couldn't open that product just now.");
+  return (await res.json()) as ChangedProduct;
 }
 
 // --- versions ------------------------------------------------------------------------------------

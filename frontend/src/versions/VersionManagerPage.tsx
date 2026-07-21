@@ -1,13 +1,30 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 
 import { fetchAuthSession } from "../api/editor";
-import { fetchChangedProducts, type ChangedProduct } from "../api/versions";
+import {
+  fetchChangedProduct,
+  fetchChangedProducts,
+  type ChangedProduct,
+} from "../api/versions";
 import { VersionHistory, type VersionHandoff } from "./VersionHistory";
 import * as copy from "./copy";
 import "./versions.css";
 
+/**
+ * What a hand-off into this surface carries: the page it is about, and — when the caller was
+ * looking at one — the version it is about. The identifier is a **prop**, not a React `key`:
+ * remounting the page would land the merchant on the same unfiltered list they were trying to
+ * skip past, which is exactly the bug this replaced (issue #72).
+ */
+export interface VersionManagerFocus {
+  pdpId: string;
+  versionId?: string | null;
+}
+
 interface Props {
   storeId: string;
+  /** The PDP (and optionally the version) a hand-off arrived pointing at. */
+  focus?: VersionManagerFocus | null;
   /** True when the editor holds unsaved work — gates the hand-off warning on "edit this version". */
   hasUnsavedWip?: boolean;
   /** Hand a chosen version to the editor as the working copy (the M2 preview contract). */
@@ -35,6 +52,7 @@ interface Props {
  */
 export function VersionManagerPage({
   storeId,
+  focus = null,
   hasUnsavedWip,
   onEditVersion,
   onOpenMetrics,
@@ -45,7 +63,8 @@ export function VersionManagerPage({
   const [total, setTotal] = useState(0);
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(focus?.pdpId ?? null);
+  const [focusRow, setFocusRow] = useState<ChangedProduct | null>(null);
   const [csrfToken, setCsrfToken] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -80,6 +99,37 @@ export function VersionManagerPage({
     void load();
   }, [load]);
 
+  const focusPdpId = focus?.pdpId ?? null;
+  const focusVersionId = focus?.versionId ?? null;
+
+  // A hand-off lands on the page it named — and the list alone cannot deliver that. It is paged
+  // (the route serves 50 rows and caps at 200) and sorted most-recently-changed-first, while the
+  // numbers that produce these links are attributed over 30-day, 90-day and 2-year windows — so
+  // the page a merchant follows a link to is routinely one that sorts off the loaded page. Asking
+  // for that row **by id** is what keeps "open this page's history" true instead of degrading it
+  // into a tab switch onto the unfiltered list (issue #72).
+  //
+  // A page pdpd never changed answers `null`, and the surface then just shows the list: there is
+  // no row to show, so it shows none rather than inventing one.
+  useEffect(() => {
+    if (!focusPdpId) {
+      setFocusRow(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const row = await fetchChangedProduct(storeId, focusPdpId);
+        if (!cancelled) setFocusRow(row);
+      } catch {
+        if (!cancelled) setFocusRow(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [storeId, focusPdpId]);
+
   if (products === null) {
     return (
       <div className="version-manager">
@@ -88,9 +138,26 @@ export function VersionManagerPage({
     );
   }
 
+  // The handed page rides at the top of this page of the list when the list does not already
+  // hold it. A search means the merchant has asked their own question, so the pin steps aside
+  // rather than forcing a row into results that did not match.
+  const pinned =
+    focusRow && !search && !products.some((p) => p.pdp_id === focusRow.pdp_id) ? focusRow : null;
+  const rows = pinned ? [pinned, ...products] : products;
+
   // The empty state distinguishes "pdpd hasn't changed anything yet" from "your search found
   // nothing" — collapsing them would tell a merchant with a typo that their history is gone.
-  const neverChanged = products.length === 0 && !search;
+  const neverChanged = rows.length === 0 && !search;
+
+  // Say what is on screen, not just what exists. The list is paged and this surface has no pager
+  // yet, so "60 changed products" over 50 rendered rows would be a count of something the
+  // merchant cannot see — both numbers here are measured.
+  const caption =
+    rows.length < total
+      ? `Showing ${rows.length} of ${total} changed products`
+      : total === 1
+        ? "1 changed product"
+        : `${total} changed products`;
 
   return (
     <div className="version-manager">
@@ -141,13 +208,11 @@ export function VersionManagerPage({
             </button>
           )}
         </section>
-      ) : products.length === 0 ? (
+      ) : rows.length === 0 ? (
         <p className="vm-muted">{copy.SEARCH_EMPTY}</p>
       ) : (
         <table className="vm-table">
-          <caption className="vm-caption">
-            {total === 1 ? "1 changed product" : `${total} changed products`}
-          </caption>
+          <caption className="vm-caption">{caption}</caption>
           <thead>
             <tr>
               <th scope="col">{copy.COL_PRODUCT}</th>
@@ -162,8 +227,9 @@ export function VersionManagerPage({
             </tr>
           </thead>
           <tbody>
-            {products.map((product) => {
+            {rows.map((product) => {
               const open = expanded === product.pdp_id;
+              const isPinned = pinned?.pdp_id === product.pdp_id;
               return (
                 // A Fragment, not `<>`: the expanded history is a sibling `<tr>`, and a table
                 // body cannot hold a wrapper element between it and its rows.
@@ -173,6 +239,7 @@ export function VersionManagerPage({
                       <span className="vm-product-title">
                         {product.title ?? product.sku ?? "Product page"}
                       </span>
+                      {isPinned && <span className="vm-pinned">{copy.FOCUS_PINNED}</span>}
                       {product.url && (
                         <a
                           className="vm-livelink"
@@ -208,6 +275,9 @@ export function VersionManagerPage({
                           hasUnsavedWip={hasUnsavedWip}
                           onEditVersion={onEditVersion}
                           onOpenMetrics={onOpenMetrics}
+                          focusVersionId={
+                            product.pdp_id === focusPdpId ? focusVersionId : null
+                          }
                           bulkPollMs={bulkPollMs}
                         />
                       </td>

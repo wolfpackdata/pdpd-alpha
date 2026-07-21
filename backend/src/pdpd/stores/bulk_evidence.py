@@ -71,7 +71,13 @@ from pdpd.db.models.bulk import (
     BulkRun,
 )
 from pdpd.db.models.versions import PdpVersion
-from pdpd.stores.bulk_setup import assert_plan_within_scope, assert_scope_confirmed
+from pdpd.stores.bulk_setup import (
+    approved_scope,
+    assert_exemplar_in_scope,
+    assert_plan_exists,
+    assert_plan_within_scope,
+    assert_scope_confirmed,
+)
 
 __all__ = [
     "PENDING_EVIDENCE",
@@ -183,6 +189,17 @@ def approve_evidence(
             "re-verification is for the page you already verified — this version is on a "
             "different page; to change the exemplar, open a new run"
         )
+    # The evidence must be a page **this run will publish to**. An exemplar outside the run's
+    # approved set proves the transformation somewhere else: the buckets' default order is measured
+    # against its template, and the human's "I looked at it and it's fine" is about a page the run
+    # would never touch. Refused here, at the moment the evidence is supplied, because that is
+    # where the user can just pick another page.
+    if version.pdp_id not in set(approved_scope(run)):
+        raise EvidenceGateError(
+            "that page is not in this run's selection — the evidence has to be one of the pages "
+            "the run will publish to. Publish and verify a page inside the selection, or change "
+            "the selection so this page is in it."
+        )
 
     run.exemplar_version_id = version.id
     run.exemplar_pdp_id = version.pdp_id
@@ -275,16 +292,24 @@ def begin_fan_out(db: DbSession, *, run: BulkRun) -> BulkRun:
     unit) starts here, so "no path may fan out without evidence" is one function, not a habit.
 
     Three things are approved before a run touches pages, and all three are checked here: the
-    **evidence** (a hand-verified exemplar that still describes the live page), the **scope** (the
-    run's re-resolved target set is still inside what the human signed off on — see
-    :func:`pdpd.stores.bulk_setup.assert_scope_confirmed`), and the **plan** (the persisted
-    ``bulk_bucket_member`` rows the fan-out will actually walk — see
+    **evidence** (a hand-verified exemplar that still describes the live page **and is one of the
+    pages this run covers**), the **scope** (the run's re-resolved target set is still inside what
+    the human signed off on — see :func:`pdpd.stores.bulk_setup.assert_scope_confirmed`), and the
+    **plan** (the persisted ``bulk_bucket_member`` rows the fan-out will actually walk — see
     :func:`pdpd.stores.bulk_setup.assert_plan_within_scope`). Approving a page says nothing about a
     set that has grown since, and a re-resolution that has settled back says nothing about a plan
     written while it had not.
+
+    **And there must be a plan** (:func:`pdpd.stores.bulk_setup.assert_plan_exists`, issue #81).
+    Unit 1 left that question open, which let a run whose scope had been re-confirmed — the plan
+    is dropped with the old set — start ``running`` with zero buckets and then never be plannable,
+    because the plan lock closes at ``running``. Start refuses instead, and the refusal is
+    satisfiable: the run has not started, so its buckets can still be derived and ordered.
     """
     assert_fan_out_allowed(db, run=run)
+    assert_exemplar_in_scope(db, run=run)
     resolution = assert_scope_confirmed(db, run=run)
+    assert_plan_exists(db, run=run)
     assert_plan_within_scope(db, run=run, resolution=resolution)
     if run.state == APPROVED:
         run.started_at = run.started_at or dt.datetime.now(dt.UTC)

@@ -107,9 +107,13 @@ __all__ = [
     "confirm_run_scope",
     "SCOPE_CONFIRMABLE_STATES",
     "PlanOutOfScope",
+    "PlanMissing",
+    "ExemplarOutOfScope",
     "scope_for_planning",
     "planned_scope",
     "assert_plan_within_scope",
+    "assert_plan_exists",
+    "assert_exemplar_in_scope",
 ]
 
 CATALOG = "catalog"
@@ -164,6 +168,38 @@ class PlanOutOfScope(ScopeChanged):
     what a fan-out actually walks, so it is the set that has to be inside the sign-off.
     Satisfiable — re-deriving the buckets is the fresh plan (see
     :func:`assert_plan_within_scope`).
+    """
+
+
+class PlanMissing(ScopeChanged):
+    """The run has **no** bucket plan, so there is nothing for a fan-out to walk (issue #81).
+
+    Unit 1 left "must a run have a plan?" open, and the open question had a reachable cost: a run
+    whose scope was re-confirmed loses its plan (the buckets described the old set), and starting
+    it then produced a ``running`` run with zero ``bulk_bucket_member`` rows — unplannable, because
+    the plan lock closes at ``running``, and therefore unable ever to publish anything.
+
+    **The answer is yes: a run must have a plan before it starts, and Start refuses without one.**
+    The alternative — deriving the plan implicitly at Start — was rejected because bucket *order*
+    is the user's one decision about the plan (spec 01 §12.5: pdpd defines the buckets, the user
+    orders them), and a plan derived by the Start click would be published in pdpd's default order
+    without the human ever seeing it. Refusing keeps the staged rollout something a person agreed
+    to bucket by bucket.
+
+    Satisfiable, always: a run that has not started is in a plannable state, so ``POST
+    …/buckets`` derives the plan the refusal asks for. That is the same door #81 requires the
+    refusal to point at.
+    """
+
+
+class ExemplarOutOfScope(ScopeChanged):
+    """The hand-verified evidence page is not one of the pages this run's scope covers.
+
+    The evidence gate's whole claim is *"this transformation worked on a page from this set, live,
+    and a human looked at it"*. An exemplar outside the selection weakens that to "it worked on
+    some page", and the buckets' default order — rising uncertainty measured against the
+    exemplar's template — is then anchored to a page the run will never touch. Satisfiable: verify
+    a page inside the selection, or widen/confirm the scope so the verified page is in it.
     """
 
 
@@ -867,6 +903,42 @@ def assert_plan_within_scope(
     return planned
 
 
+def assert_plan_exists(db: DbSession, *, run: BulkRun) -> tuple[uuid.UUID, ...]:
+    """Raise :class:`PlanMissing` unless this run has a persisted bucket plan (issue #81).
+
+    The companion to :func:`assert_plan_within_scope`, which answers *is the plan inside the
+    approval?* and deliberately passes an empty plan (nothing can be out of scope). This one
+    answers the question unit 1 left open — *must there be a plan at all?* — and the answer is yes,
+    checked at the fan-out chokepoint (:func:`pdpd.stores.bulk_evidence.begin_fan_out`) rather than
+    in a route, so no future caller can start a run that cannot publish.
+    """
+    planned = planned_scope(db, run=run)
+    if planned:
+        return planned
+    raise PlanMissing(
+        "this run has no buckets, so there is nothing for it to publish — derive its buckets "
+        "(and order them) before starting it."
+    )
+
+
+def assert_exemplar_in_scope(db: DbSession, *, run: BulkRun) -> uuid.UUID | None:
+    """Raise :class:`ExemplarOutOfScope` unless the evidence page is inside the approved scope.
+
+    Returns the exemplar's page id, or ``None`` when the run has no exemplar yet — *that* refusal
+    belongs to the evidence gate, which states it far better than this check could
+    (:func:`pdpd.stores.bulk_evidence.assert_fan_out_allowed`).
+    """
+    if run.exemplar_pdp_id is None:
+        return None
+    if run.exemplar_pdp_id in set(approved_scope(run)):
+        return run.exemplar_pdp_id
+    raise ExemplarOutOfScope(
+        "the page this run's evidence was verified on is not in the selection this run covers — "
+        "the exemplar has to be one of the pages the run will publish to. Verify a page inside "
+        "the selection, or confirm a scope that includes the page you verified."
+    )
+
+
 def confirm_run_scope(
     db: DbSession,
     *,
@@ -880,6 +952,10 @@ def confirm_run_scope(
     ``expected_size`` is the number the user was shown when they confirmed; when it is supplied and
     the catalog has moved again in between, the confirmation is refused rather than applied to a
     set the user never saw.
+
+    A confirmation that would drop the run's **evidence page** out of the approved set is refused
+    (:class:`ExemplarOutOfScope`) rather than applied: the exemplar is the sign-off the whole run
+    rides on, and a set it is not in is a set nobody's hand-verification covers.
 
     Confirming a scope that has actually moved discards the run's bucket plan: those buckets were
     derived over the old set, and a plan that does not cover the approved set would be a stale
@@ -896,6 +972,16 @@ def confirm_run_scope(
         raise ScopeChanged(
             f"the selection now matches {_pages(resolution.size)}, not the {expected_size} you "
             "were shown — look again before confirming"
+        )
+    if run.exemplar_pdp_id is not None and run.exemplar_pdp_id not in set(resolution.pdp_ids):
+        # Confirming here would leave the run approved over a set its evidence page is not in —
+        # exactly the state `assert_exemplar_in_scope` refuses at fan-out. Refusing at the
+        # confirmation is the same rule stated where the user can still act on it.
+        raise ExemplarOutOfScope(
+            "the selection no longer includes the page this run's evidence was verified on, so "
+            "confirming it would leave this run approved over pages its evidence says nothing "
+            "about. Adjust the selection so the verified page is in it, or open a new run and "
+            "verify a page inside the new selection."
         )
     moved = resolution.changed
     run.approved_snapshot = _snapshot(resolution.pdp_ids, at=resolution.resolved_at)

@@ -322,6 +322,12 @@ class BulkPageOutcome(Base):
     pdp_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("pdp.id"), nullable=False, index=True)
     outcome: Mapped[str] = mapped_column(BULK_PAGE_OUTCOME, nullable=False)
     version_id: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("pdp_version.id"))
+    #: Which judge tier this page actually reached — 1, or 2 when tier 2 was escalated to. NULL
+    #: means the judge never ran on this page (it was skipped before it, or it failed earlier), and
+    #: NULL is what keeps the run's escalation rate an honest fraction: the denominator is pages
+    #: pdpd judged, not pages it walked. The D2 NFR ceiling (≥95% tier-1-only) is read off this
+    #: column, so it is per-page measured data rather than a counter anybody could increment.
+    judge_tier: Mapped[int | None] = mapped_column(sa.SmallInteger)
     sampled: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, server_default=sa.false())
     detail: Mapped[str | None] = mapped_column(sa.Text)
     created_at: Mapped[dt.datetime] = created_at()

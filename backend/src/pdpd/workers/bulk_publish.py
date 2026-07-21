@@ -1,0 +1,391 @@
+"""The staged-rollout worker — a bulk run published **one bucket at a time** (spec 01 §12.6).
+
+The riskiest thing in the milestone lives here: a run that fans out over a live storefront must be
+resumable and must never double-publish or double-bill. Four properties, each mechanical rather
+than careful:
+
+* **One claim publishes one bucket, then stops.** The stop between buckets is a product promise
+  (spec 01 §12.6: *"stop between buckets for the user's look at catalog scale"*), so it is the
+  worker's shape, not a flag: when a bucket finishes and another remains, the run goes
+  ``paused_between_buckets`` and the job **succeeds**. Continuing is a human act
+  (:func:`pdpd.stores.bulk_progress.continue_run`) that enqueues the next claim. Stop and continue
+  are state transitions over a plan and a ledger that never move — nothing is lost either way.
+
+* **The fan-out walks the persisted plan, never a fresh resolution.** Buckets in ``user_order``,
+  pages from ``bulk_bucket_member``. The selection rule is not re-run here: unit 1 established that
+  a started run's plan is the subset of the approved snapshot the human signed off on, and
+  re-resolving mid-run would silently move the target set out from under that sign-off.
+
+* **One page, one transaction, one outcome row.** Each page's ``bulk_page_outcome`` row commits
+  with the version, the judge report and the publish meter event that page produced (they are one
+  ``publish_pdp`` call), plus the job's resume cursor. So a worker killed anywhere leaves a page
+  either wholly done or wholly not started — and a resumed run reads
+  :func:`pdpd.stores.bulk_pipeline.settled_pages` before touching anything. The unique
+  ``(bulk_run_id, pdp_id)`` is the backstop: a second outcome for a page cannot be written even if
+  that read were wrong.
+
+* **Rate-limit pressure slows the run; it never becomes a retry storm.** A
+  :class:`~pdpd.adapters.errors.RateBudgetExceeded` from any adapter call parks the job in
+  ``paused`` with its cursor at the page it could not do (:func:`pdpd.workers.queue.pause_job`);
+  the queue's cooldown returns it to ``pending`` later. No page is retried in a tight loop, no
+  outcome is recorded for the page that did not happen, and the budget is not spent proving it is
+  exhausted.
+
+**What is not here.** The cost forecast, the spend caps and the confidence sample are issue #77;
+this worker records the per-page outcomes and per-run judge tiers those surfaces read, and stops
+at ``done`` rather than at a cap it does not yet know about.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session as DbSession
+
+from pdpd.adapters.errors import RateBudgetExceeded
+from pdpd.adapters.interface import PlatformAdapter
+from pdpd.catalog.css import store_has_preview_css
+from pdpd.db.models.bulk import (
+    DONE,
+    PAUSED_BETWEEN_BUCKETS,
+    RUNNING,
+    BulkBucket,
+    BulkBucketMember,
+    BulkRun,
+)
+from pdpd.db.models.catalog import Pdp
+from pdpd.db.models.jobs import Job
+from pdpd.seams import Seams
+from pdpd.stores import bulk_pipeline as pipeline
+from pdpd.workers import queue
+
+__all__ = [
+    "BULK_PUBLISH_ACTION",
+    "BulkPublishOutcome",
+    "enqueue_bulk_publish",
+    "run_bulk_publish",
+]
+
+#: The ``job.payload["action"]`` discriminator for a staged rollout. ``job.kind`` stays the generic
+#: ``bulk``, alongside the run revert of issue #56.
+BULK_PUBLISH_ACTION = "publish_run"
+
+#: Platform calls the fan-out **reserves** before starting a page: the pre-flight read, the publish
+#: pipeline's own pre-read and public-page read, the baseline/metrics reads it takes on a page's
+#: first edit, the field write, and the read-back. A page is not started unless this much budget is
+#: left, so an exhausted budget stops the run *between* pages rather than in the middle of one —
+#: which is the difference between "the run slowed down" and "a page failed for a reason that was
+#: really a throttle". ``tests/component/test_bulk_rollout.py`` measures the true per-page cost
+#: against this number, so it cannot drift silently.
+PAGE_CALL_RESERVE = 16
+
+
+@dataclass(frozen=True)
+class BulkPublishOutcome:
+    """What one claim of a run job did: the bucket it worked and where the run now stands."""
+
+    state: str  # "succeeded" | "paused"
+    run_state: str
+    bucket_id: uuid.UUID | None
+    published: int
+    skipped: int
+    failed: int
+    #: True when the claim finished a bucket and the run is waiting for the user's look.
+    stopped_between_buckets: bool = False
+
+
+def enqueue_bulk_publish(
+    db: DbSession,
+    *,
+    store_id: uuid.UUID,
+    bulk_run_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> Job:
+    """Queue the next stretch of a run, **coalescing** onto one already pending or running.
+
+    Two jobs for the same run would walk the same bucket against the same storefront; the ledger
+    would stop them double-publishing, but they would still both read and both contend. One job
+    per run at a time is the simpler truth, and it makes "continue" idempotent — a double click
+    gets the job that already exists.
+    """
+    existing = db.scalars(
+        select(Job)
+        .where(
+            Job.store_id == store_id,
+            Job.kind == "bulk",
+            Job.state.in_(("pending", "running", "paused")),
+            Job.payload["action"].astext == BULK_PUBLISH_ACTION,
+            Job.payload["bulk_run_id"].astext == str(bulk_run_id),
+        )
+        .order_by(Job.created_at)
+        .limit(1)
+    ).first()
+    if existing is not None:
+        return existing
+    return queue.enqueue(
+        db,
+        store_id=store_id,
+        kind="bulk",
+        payload={
+            "action": BULK_PUBLISH_ACTION,
+            "bulk_run_id": str(bulk_run_id),
+            # Whose approval this run publishes under — the versions and meter rows are attributed
+            # to them, so a resumed claim must carry it rather than re-derive it.
+            "user_id": str(user_id),
+        },
+    )
+
+
+def _next_bucket(
+    db: DbSession, *, run: BulkRun, settled: dict[uuid.UUID, str]
+) -> tuple[BulkBucket | None, list[uuid.UUID]]:
+    """The first bucket in the user's order with pages left to do, and those pages.
+
+    Buckets whose every page already has an outcome are marked ``done`` on the way past — that is
+    how a resumed run re-establishes bucket state without re-deriving anything.
+    """
+    buckets = (
+        db.execute(
+            select(BulkBucket)
+            .where(BulkBucket.bulk_run_id == run.id)
+            .order_by(BulkBucket.user_order)
+        )
+        .scalars()
+        .all()
+    )
+    for bucket in buckets:
+        members = list(
+            db.execute(
+                select(BulkBucketMember.pdp_id)
+                .where(BulkBucketMember.bucket_id == bucket.id)
+                .order_by(BulkBucketMember.pdp_id)
+            )
+            .scalars()
+            .all()
+        )
+        remaining = [pdp_id for pdp_id in members if pdp_id not in settled]
+        if remaining:
+            return bucket, remaining
+        if bucket.state != "done":
+            bucket.state = "done"
+            db.flush()
+    return None, []
+
+
+def _progress(db: DbSession, *, run: BulkRun, bucket_id: uuid.UUID | None) -> dict:
+    """The job's progress payload — counted from the outcome rows, never from a running tally."""
+    reports = pipeline.bucket_reports(db, bulk_run_id=run.id)
+    totals = pipeline.run_totals(reports)
+    escalation = pipeline.escalation_accounting(db, bulk_run_id=run.id)
+    return {
+        "action": BULK_PUBLISH_ACTION,
+        "bulk_run_id": str(run.id),
+        "bucket_id": str(bucket_id) if bucket_id else None,
+        "totals": totals,
+        "buckets": [
+            {
+                "bucket_id": str(r.bucket_id),
+                "value": r.value,
+                "user_order": r.user_order,
+                "state": r.state,
+                "size": r.size,
+                "published": r.published,
+                "skipped": r.skipped,
+                "failed": r.failed,
+                "remaining": r.remaining,
+            }
+            for r in reports
+        ],
+        "judge": {
+            "judged": escalation.judged,
+            "tier1": escalation.tier1,
+            "tier2": escalation.tier2,
+            "unjudged": escalation.unjudged,
+            "tier1_only_rate": escalation.tier1_only_rate,
+        },
+    }
+
+
+def run_bulk_publish(
+    db: DbSession, job: Job, adapter: PlatformAdapter, seams: Seams
+) -> BulkPublishOutcome:
+    """Publish the run's next unfinished bucket, page by page, then stop.
+
+    Returns when the bucket is finished (``succeeded`` — the run is either
+    ``paused_between_buckets`` or ``done``) or when the store's platform budget is exhausted
+    (``paused``, cursor preserved).
+    """
+    payload = job.payload or {}
+    run_id = uuid.UUID(str(payload["bulk_run_id"]))
+    user_id = uuid.UUID(str(payload["user_id"]))
+
+    run = db.get(BulkRun, run_id)
+    if run is None or run.store_id != job.store_id:
+        queue.fail_job(db, job, error=f"bulk run {run_id} is not in this store")
+        db.commit()
+        return BulkPublishOutcome(
+            state="failed", run_state="unknown", bucket_id=None, published=0, skipped=0, failed=0
+        )
+
+    if run.state != RUNNING:
+        # The user stopped the run, or it finished, between the enqueue and this claim. Not an
+        # error and not something to force: the job simply has nothing to do.
+        queue.finish_job(db, job, progress=_progress(db, run=run, bucket_id=None))
+        db.commit()
+        return BulkPublishOutcome(
+            state="succeeded",
+            run_state=run.state,
+            bucket_id=None,
+            published=0,
+            skipped=0,
+            failed=0,
+        )
+
+    try:
+        evidence = pipeline.load_evidence(db, run=run, blobs=seams.blobs)
+    except pipeline.EvidenceUnavailable as exc:
+        queue.fail_job(db, job, error=f"{type(exc).__name__}: {exc}")
+        db.commit()
+        return BulkPublishOutcome(
+            state="failed", run_state=run.state, bucket_id=None, published=0, skipped=0, failed=0
+        )
+
+    has_stylesheet = store_has_preview_css(db, run.store_id)
+    settled = pipeline.settled_pages(db, bulk_run_id=run.id)
+    bucket, remaining = _next_bucket(db, run=run, settled=settled)
+    if bucket is None:
+        return _finish_run(db, job=job, run=run)
+
+    if bucket.state != "running":
+        bucket.state = "running"
+    db.flush()
+    db.commit()
+
+    published = skipped = failed = 0
+    for pdp_id in remaining:
+        pdp = db.get(Pdp, pdp_id)
+        if pdp is None:  # pragma: no cover - a member row's FK guarantees the page exists
+            continue
+        left = adapter.budget.remaining
+        if left is not None and left < PAGE_CALL_RESERVE:
+            # Not enough platform allowance left to carry a page all the way through. Stop here,
+            # before the page is touched: a run throttled mid-page would record an outcome for
+            # work the throttle caused, and that page would never be retried.
+            queue.pause_job(
+                db,
+                job,
+                progress=_progress(db, run=run, bucket_id=bucket.id),
+                item_cursor=str(pdp_id),
+            )
+            db.commit()
+            return BulkPublishOutcome(
+                state="paused",
+                run_state=run.state,
+                bucket_id=bucket.id,
+                published=published,
+                skipped=skipped,
+                failed=failed,
+            )
+        try:
+            result = pipeline.publish_page(
+                db,
+                run=run,
+                pdp=pdp,
+                evidence=evidence,
+                adapter=adapter,
+                blobs=seams.blobs,
+                gateway=seams.model,
+                user_id=user_id,
+                has_stylesheet=has_stylesheet,
+            )
+        except RateBudgetExceeded:
+            # Slow down, do not spin: nothing is recorded for a page that did not happen, and the
+            # cursor is the page the run will pick up from.
+            db.rollback()
+            queue.pause_job(
+                db,
+                job,
+                progress=_progress(db, run=run, bucket_id=bucket.id),
+                item_cursor=str(pdp_id),
+            )
+            db.commit()
+            return BulkPublishOutcome(
+                state="paused",
+                run_state=run.state,
+                bucket_id=bucket.id,
+                published=published,
+                skipped=skipped,
+                failed=failed,
+            )
+
+        pipeline.record_outcome(db, run=run, bucket=bucket, result=result)
+        # THE durable per-page boundary: the version, its judge report, its meter event, the
+        # outcome row that anchors them, and the job's cursor — one commit.
+        queue.heartbeat(
+            db,
+            job,
+            progress=_progress(db, run=run, bucket_id=bucket.id),
+            item_cursor=str(pdp_id),
+        )
+        db.commit()
+
+        if result.outcome == pipeline.PUBLISHED:
+            published += 1
+        elif result.outcome == pipeline.ERROR:
+            failed += 1
+        else:
+            skipped += 1
+
+    bucket.state = "done"
+    db.flush()
+
+    # Is there another bucket? If so this is the stop the user is owed.
+    next_bucket, _next_pages = _next_bucket(
+        db, run=run, settled=pipeline.settled_pages(db, bulk_run_id=run.id)
+    )
+    if next_bucket is None:
+        outcome = _finish_run(db, job=job, run=run)
+        return BulkPublishOutcome(
+            state=outcome.state,
+            run_state=outcome.run_state,
+            bucket_id=bucket.id,
+            published=published,
+            skipped=skipped,
+            failed=failed,
+        )
+
+    run.state = PAUSED_BETWEEN_BUCKETS
+    run.totals = pipeline.run_totals(pipeline.bucket_reports(db, bulk_run_id=run.id))
+    queue.finish_job(db, job, progress=_progress(db, run=run, bucket_id=bucket.id))
+    db.commit()
+    return BulkPublishOutcome(
+        state="succeeded",
+        run_state=run.state,
+        bucket_id=bucket.id,
+        published=published,
+        skipped=skipped,
+        failed=failed,
+        stopped_between_buckets=True,
+    )
+
+
+def _finish_run(db: DbSession, *, job: Job, run: BulkRun) -> BulkPublishOutcome:
+    """Every bucket settled: the run is ``done`` and carries its measured totals."""
+    reports = pipeline.bucket_reports(db, bulk_run_id=run.id)
+    totals = pipeline.run_totals(reports)
+    run.state = DONE
+    run.totals = totals
+    run.started_at = run.started_at or dt.datetime.now(dt.UTC)
+    queue.finish_job(db, job, progress=_progress(db, run=run, bucket_id=None))
+    db.commit()
+    return BulkPublishOutcome(
+        state="succeeded",
+        run_state=run.state,
+        bucket_id=None,
+        published=totals["published"],
+        skipped=totals["flagged_skipped"] + totals["css_mismatch"] + totals["judge_failed"],
+        failed=totals["error"],
+    )

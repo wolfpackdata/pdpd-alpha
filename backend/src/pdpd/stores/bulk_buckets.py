@@ -21,6 +21,11 @@ produces). This module turns a resolved page set into a bucket plan with three g
   collections do not split their catalog, having never read their collections, is the same defect
   :class:`pdpd.stores.bulk_setup.SelectionRuleUnresolvable` exists to refuse. Collection membership
   is unavailable on every path today (pdpd ingests none — issue #80).
+  **And a finding says how much data it rests on.** "Examined" means *at least one page carried a
+  value*, which can be one page in ten thousand — so the plan carries the counted coverage
+  (:attr:`BucketPlan.coverage` over :attr:`BucketPlan.coverage_of` pages) and the announcement
+  states it inline ("tags (3 of 480 pages)"). The merchant reads how strong the finding is instead
+  of being asked to assume it.
 
 **Choosing the dimension.** The candidates are tried in the spec's own order — collection, tag,
 URL, product type, vendor, template. A dimension is *usable* when every page in the set has a value
@@ -163,6 +168,11 @@ class BucketPlan:
     #: dimension that failed to split the catalog: that would be a finding about something nobody
     #: measured.
     unavailable_dimensions: tuple[str, ...] = field(default_factory=tuple)
+    #: dimension → how many pages of this selection carry a value for it. The strength of every
+    #: statement in :attr:`announcement` about an examined dimension, in numbers pdpd counted.
+    coverage: Mapping[str, int] = field(default_factory=dict)
+    #: The pages the coverage counts were taken over — the denominator, counted, never assumed.
+    coverage_of: int = 0
 
     @property
     def total_pages(self) -> int:
@@ -210,6 +220,11 @@ def _partition(pages: Sequence[PageFacts], dimension: str) -> dict[str, list[Pag
     return groups if len(groups) >= 2 else None
 
 
+def _measured_coverage(pages: Sequence[PageFacts]) -> dict[str, int]:
+    """How many pages of this selection carry a value for each candidate dimension — counted."""
+    return {d: sum(1 for p in pages if _value_for(p, d) is not None) for d in CANDIDATE_DIMENSIONS}
+
+
 def _coverage(pages: Sequence[PageFacts]) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Split the candidate dimensions into the ones pdpd measured here and the ones it did not.
 
@@ -218,22 +233,47 @@ def _coverage(pages: Sequence[PageFacts]) -> tuple[tuple[str, ...], tuple[str, .
     at and can report on (it did not cover the set, or it did not split it); a dimension **no** page
     has is one pdpd never saw data for, and it gets no finding at all.
 
+    **Weak is not the same as hidden.** One page in ten thousand carrying a tag is thin grounds for
+    "tags did not split this selection", so the plan also carries the *counts*
+    (:attr:`BucketPlan.coverage`) and the announcement states them
+    (:func:`_phrase`: "tags (3 of 480 pages)"). The finding is then exactly as strong as the data
+    it rests on, and the merchant can see how strong that is instead of taking pdpd's word for it.
+
     Collection membership is currently in the second group on every production path: pdpd ingests
     none (the caller has no ``collections_by_pdp`` to pass), tracked as issue #80. Until that lands,
     the announcement must say collections were *unavailable* — never that they do not split the
     catalog, which for a Shopify store is exactly the wrong claim to guess at.
     """
-    examined = tuple(
-        d for d in CANDIDATE_DIMENSIONS if any(_value_for(p, d) is not None for p in pages)
-    )
+    coverage = _measured_coverage(pages)
+    examined = tuple(d for d in CANDIDATE_DIMENSIONS if coverage[d] > 0)
     return examined, tuple(d for d in CANDIDATE_DIMENSIONS if d not in examined)
 
 
-def _phrase(dimensions: Sequence[str]) -> str:
-    labels = [DIMENSION_LABELS[d] for d in dimensions]
+def _phrase(
+    dimensions: Sequence[str],
+    coverage: Mapping[str, int] | None = None,
+    total: int = 0,
+) -> str:
+    """Name dimensions to the user; with ``coverage``, name how many pages backed each one.
+
+    The counts are the honesty half: a dimension "pdpd examined" may have been carried by a single
+    page, and a finding about it is only worth what its coverage says it is.
+    """
+    labels = [
+        (
+            DIMENSION_LABELS[d]
+            if coverage is None
+            else f"{DIMENSION_LABELS[d]} ({_of_pages(coverage.get(d, 0), total)})"
+        )
+        for d in dimensions
+    ]
     if len(labels) == 1:
         return labels[0]
     return ", ".join(labels[:-1]) + f" and {labels[-1]}"
+
+
+def _of_pages(carrying: int, total: int) -> str:
+    return f"{carrying} of {total} {'page' if total == 1 else 'pages'}"
 
 
 def _uncertainty(pages: Sequence[PageFacts], exemplar_template: str | None) -> float | None:
@@ -276,6 +316,8 @@ def derive_buckets(
         )
 
     examined, unavailable = _coverage(pages)
+    coverage = _measured_coverage(pages)
+    total = len(pages)
     by_id = {p.pdp_id: p for p in pages}
     exemplar = by_id.get(exemplar_pdp_id) if exemplar_pdp_id is not None else None
     exemplar_template = exemplar.template_ref if exemplar is not None else None
@@ -308,8 +350,8 @@ def derive_buckets(
         if examined:
             finding = (
                 f"pdpd found no usable structure in the dimensions it measured for this selection "
-                f"— {_phrase(examined)} — so these buckets are size-based tranches of up to "
-                f"{tranche_size} pages, not natural breaks."
+                f"— {_phrase(examined, coverage, total)} — so these buckets are size-based "
+                f"tranches of up to {tranche_size} pages, not natural breaks."
             )
         else:
             finding = (
@@ -330,6 +372,8 @@ def derive_buckets(
             announcement=finding + caveat,
             examined_dimensions=examined,
             unavailable_dimensions=unavailable,
+            coverage=coverage,
+            coverage_of=total,
         )
 
     if chosen in ("collection", "tag"):
@@ -365,8 +409,8 @@ def derive_buckets(
         "takes the dimensions it buckets on in a fixed order and stops at the first that has a "
         "value for every page in the selection and yields more than one bucket."
         + (
-            f" It measured {_phrase(tried_first)} first, which did not both cover every page and "
-            "split it in two."
+            f" It measured {_phrase(tried_first, coverage, total)} first, which did not both "
+            "cover every page and split it in two."
             if tried_first
             else ""
         )
@@ -398,6 +442,8 @@ def derive_buckets(
         notes=tuple(notes),
         examined_dimensions=examined,
         unavailable_dimensions=unavailable,
+        coverage=coverage,
+        coverage_of=total,
     )
 
 

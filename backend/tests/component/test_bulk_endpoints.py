@@ -252,14 +252,35 @@ def test_approving_the_exemplar_opens_the_gate_and_start_moves_the_run(scenario)
     )
     assert approved.status_code == 200, approved.text
     assert approved.json()["state"] == "approved"
-    assert approved.json()["can_fan_out"] is True
     assert approved.json()["evidence"]["stale"] is False
+
+    # Evidence is not the last gate: a run with no bucket plan has nothing to publish, so it may
+    # not start (issue #81). The report says so *before* the click, and names the door.
+    assert approved.json()["can_fan_out"] is False
+    assert approved.json()["bucket_derivation_required"] is True
+    assert "derive its buckets" in approved.json()["blocked_reason"]
+
+    refused = scenario["client"].post(
+        f"/stores/{store}/bulk-runs/{run_id}/start", headers=_headers(scenario)
+    )
+    assert refused.status_code == 409, refused.text
+    assert "derive its buckets" in refused.text
+    assert (
+        scenario["client"].get(f"/stores/{store}/bulk-runs/{run_id}").json()["state"] == "approved"
+    ), "a run that cannot publish was moved into running anyway"
+
+    # …and the refusal is satisfiable by the route it names.
+    planned = scenario["client"].post(
+        f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=_headers(scenario)
+    )
+    assert planned.status_code == 200, planned.text
 
     started = scenario["client"].post(
         f"/stores/{store}/bulk-runs/{run_id}/start", headers=_headers(scenario)
     )
     assert started.status_code == 200, started.text
     assert started.json()["state"] == "running"
+    assert started.json()["job_id"], "a started run must have a job driving it"
 
 
 def test_evidence_that_has_changed_since_verification_reblocks_the_run(scenario):
@@ -337,8 +358,9 @@ def test_stale_evidence_is_re_verified_through_the_same_route_and_the_run_then_s
     body = re_verified.json()
     assert body["evidence"]["stale"] is False
     assert body["evidence"]["exemplar_version_id"] == str(replacement.id)
-    assert body["can_fan_out"] is True
 
+    client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=headers)
+    assert client.get(f"/stores/{store}/bulk-runs/{run_id}").json()["can_fan_out"] is True
     started = client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers)
     assert started.status_code == 200, started.text
     assert started.json()["state"] == "running"
@@ -441,6 +463,10 @@ def test_every_mutating_bulk_route_is_refused_without_csrf(scenario):
             f"/stores/{store}/bulk-runs/{run_id}/scope", json={"confirmed": True}
         ),
         "POST /bulk-runs/{id}/start": client.post(f"/stores/{store}/bulk-runs/{run_id}/start"),
+        "POST /bulk-runs/{id}/continue": client.post(
+            f"/stores/{store}/bulk-runs/{run_id}/continue"
+        ),
+        "POST /bulk-runs/{id}/stop": client.post(f"/stores/{store}/bulk-runs/{run_id}/stop"),
         "POST /bulk-runs/{id}/buckets": client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets"),
         "POST /bulk-runs/{id}/buckets/order": client.post(
             f"/stores/{store}/bulk-runs/{run_id}/buckets/order",
@@ -503,6 +529,12 @@ def test_every_mutating_bulk_route_is_refused_on_the_mobile_surface(scenario):
         "POST /bulk-runs/{id}/start": client.post(
             f"/stores/{store}/bulk-runs/{run_id}/start", headers=mobile
         ),
+        "POST /bulk-runs/{id}/continue": client.post(
+            f"/stores/{store}/bulk-runs/{run_id}/continue", headers=mobile
+        ),
+        "POST /bulk-runs/{id}/stop": client.post(
+            f"/stores/{store}/bulk-runs/{run_id}/stop", headers=mobile
+        ),
         "POST /bulk-runs/{id}/buckets": client.post(
             f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=mobile
         ),
@@ -525,6 +557,9 @@ def test_every_mutating_bulk_route_is_refused_on_the_mobile_surface(scenario):
         "GET /bulk-runs/{id}": client.get(f"/stores/{store}/bulk-runs/{run_id}", headers=mobile),
         "GET /bulk-runs/{id}/buckets": client.get(
             f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=mobile
+        ),
+        "GET /bulk-runs/{id}/report": client.get(
+            f"/stores/{store}/bulk-runs/{run_id}/report", headers=mobile
         ),
     }
     assert {route: r.status_code for route, r in reads.items()} == {
@@ -586,6 +621,7 @@ def test_re_verifying_with_a_different_page_is_refused_over_http(scenario):
         json={"exemplar_version_id": scenario["exemplar_version_id"], "approved": True},
         headers=headers,
     )
+    client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=headers)
     assert (
         client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers).json()["state"]
         == "running"
@@ -668,6 +704,7 @@ def test_a_run_whose_selection_grew_refuses_to_start_until_the_new_scope_is_conf
         json={"exemplar_version_id": scenario["exemplar_version_id"], "approved": True},
         headers=headers,
     )
+    client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=headers)
     assert client.get(f"/stores/{store}/bulk-runs/{run_id}").json()["can_fan_out"] is True
 
     db = scenario["db"]
@@ -721,7 +758,12 @@ def test_a_run_whose_selection_grew_refuses_to_start_until_the_new_scope_is_conf
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["scope_confirmation_required"] is False
     assert confirmed.json()["resolution"]["snapshot_size"] == 5
-    assert confirmed.json()["can_fan_out"] is True
+    # Confirming a moved scope discards the plan derived over the old set, so the report now asks
+    # for buckets rather than claiming the run can fan out (issue #81).
+    assert confirmed.json()["can_fan_out"] is False
+    assert confirmed.json()["bucket_derivation_required"] is True
+    client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=headers)
+    assert client.get(f"/stores/{store}/bulk-runs/{run_id}").json()["can_fan_out"] is True
 
     started = client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers)
     assert started.status_code == 200, started.text
@@ -1061,3 +1103,85 @@ def test_a_plan_smaller_than_the_approval_starts_without_a_re_confirmation(scena
     assert started.status_code == 200, started.text
     assert started.json()["state"] == "running"
     assert departed not in _planned_pdp_ids(scenario, run_id)
+
+
+# --- carried forward from #75's verification (issue #76's comment) --------------------------------
+def test_a_throttled_bucket_derivation_is_a_retryable_answer_not_a_500(scenario, monkeypatch):
+    """Derivation talks to the platform through a **real** per-store budget (spec 04 §1).
+
+    Two things are under test at once, because they are the same defect from two sides: the route
+    builds its adapter with a budget at all, and an exhausted budget comes back as an honest,
+    retryable answer rather than an unhandled 500.
+
+    **Counterfactual:** build the adapter with no budget (``build_adapter(store.platform)``) and
+    this fails — the derivation sails through on an unlimited allowance and answers 200. Remove the
+    ``except RateBudgetExceeded`` and it fails the other way, with a 500.
+    """
+    import pdpd.adapters.budgets as budgets
+
+    monkeypatch.setattr(budgets, "INTERACTIVE_CALL_BUDGET", 0)
+
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    client, headers = scenario["client"], _headers(scenario)
+
+    throttled = client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=headers)
+    assert throttled.status_code == 503, throttled.text
+    assert "allowance" in throttled.text and "again" in throttled.text
+    # Nothing was half-written: no plan exists, so the run still asks for one.
+    report = client.get(f"/stores/{store}/bulk-runs/{run_id}").json()
+    assert report["bucket_derivation_required"] is True
+
+
+def test_a_platform_that_will_not_answer_is_a_502_not_a_500(scenario, monkeypatch):
+    """A failing platform read leaves pdpd with no buckets to make up — and it says so.
+
+    **Counterfactual:** drop the ``except AdapterError`` in the derive route and this fails with a
+    500, which tells the user nothing and reads as a pdpd fault.
+    """
+    from pdpd.adapters.errors import AdapterError
+    from pdpd.adapters.shopify import MockShopifyAdapter
+
+    def _explode(self, product_id):
+        raise AdapterError("the storefront API is not answering")
+
+    monkeypatch.setattr(MockShopifyAdapter, "read_product", _explode)
+
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    client, headers = scenario["client"], _headers(scenario)
+
+    failed = client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=headers)
+    assert failed.status_code == 502, failed.text
+    assert "has not made up any buckets" in failed.text
+
+
+def test_the_evidence_must_be_a_page_the_run_will_publish_to(scenario):
+    """An exemplar outside the selection proves the treatment somewhere the run never goes.
+
+    The run's buckets are also ordered by uncertainty *measured against the exemplar's template*,
+    so an out-of-scope exemplar anchors the plan to a page the run will not touch.
+
+    **Counterfactual:** remove the scope check from ``approve_evidence`` and this fails — the
+    evidence is accepted, and a run fans out over pages whose only sign-off is a page that is not
+    among them.
+    """
+    store = scenario["store_id"]
+    # A selection of exactly one page — and the exemplar is on a different one.
+    action = _put_autosave(scenario, {"kind": "title_pattern", "value": "Bulk product 1"}).json()
+    assert action["snapshot_size"] == 1
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    client, headers = scenario["client"], _headers(scenario)
+
+    refused = client.post(
+        f"/stores/{store}/bulk-runs/{run_id}/evidence",
+        json={"exemplar_version_id": scenario["exemplar_version_id"], "approved": True},
+        headers=headers,
+    )
+    assert refused.status_code == 409, refused.text
+    assert "not in this run's selection" in refused.text
+    report = client.get(f"/stores/{store}/bulk-runs/{run_id}").json()
+    assert report["state"] == "pending_evidence"
+    assert report["can_fan_out"] is False

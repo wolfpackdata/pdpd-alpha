@@ -114,6 +114,16 @@ class PlatformAdapter(ABC):
     def __init__(self, budget: RateBudget | None = None) -> None:
         self._budget: RateBudget = budget if budget is not None else UnlimitedRateBudget()
 
+    @property
+    def budget(self) -> RateBudget:
+        """The per-store budget every call on this adapter charges (spec 04 §1).
+
+        Readable, not settable: a caller may ask how much room is left — the bulk fan-out does,
+        so it never *starts* a page it cannot finish (:mod:`pdpd.workers.bulk_publish`) — but it
+        cannot swap the budget out from under the calls it is about to make.
+        """
+        return self._budget
+
     # --- connect (spec 04 §1) --------------------------------------------------------------
 
     def connect_read(self, oauth: OAuthGrant) -> ConnectionGrant:

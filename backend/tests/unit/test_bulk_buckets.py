@@ -231,8 +231,9 @@ def test_the_chosen_dimension_is_announced_as_a_procedure_not_a_ranking():
     assert "pdpd split this selection by URL shape (2 buckets)" in announcement
     assert "stops at the first that has a value for every page" in announcement
 
-    # Which dimensions were examined first, and the measured reason they were not used.
-    assert "It measured tags first" in announcement
+    # Which dimensions were examined first, and the measured reason they were not used — with the
+    # coverage the claim rests on, in counted pages (issue #76 carry-forward).
+    assert "It measured tags (2 of 2 pages) first" in announcement
     assert "did not both cover every page and split it in two" in announcement
 
     # Which were never reached — named as unexamined, with no claim about how they compare.

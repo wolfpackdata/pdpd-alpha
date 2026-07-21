@@ -406,9 +406,20 @@ def test_opening_a_run_freezes_the_autosave_into_its_own_record(migrated_instanc
 
 
 # --- the evidence gate ----------------------------------------------------------------------------
+def _plan_over(db, run, pdp_ids):
+    """Derive and persist a plan over ``pdp_ids`` — the step #81 makes a precondition of Start.
+
+    A run with no ``bulk_bucket_member`` rows cannot start (``PlanMissing``), so every test that
+    expects a fan-out to begin has to have planned one, exactly as a user does by clicking *derive
+    buckets*. Confirming a moved scope drops the plan, so it is re-derived after that too.
+    """
+    plan = buckets.derive_buckets([buckets.PageFacts(pdp_id=pdp_id) for pdp_id in pdp_ids])
+    return buckets.persist_plan(db, bulk_run_id=run.id, plan=plan)
+
+
 @pytest.fixture
 def gated_run(migrated_instance):
-    """A store with a run in ``pending_evidence`` and one published, live exemplar page."""
+    """A store with a run in ``pending_evidence``, one published exemplar page, and a plan."""
     engine = migrated_instance.engine
     seeded = seed_connected_store(engine)
     with _session(engine) as db:
@@ -421,6 +432,7 @@ def gated_run(migrated_instance):
             rule=setup.SelectionRule("catalog"),
         )
         run = setup.create_run(db, store_id=seeded.store_id, action=action, user_id=seeded.user_id)
+        _plan_over(db, run, setup.approved_scope(run))
         db.commit()
         return {
             "engine": engine,
@@ -477,6 +489,9 @@ def test_a_selection_that_grew_past_the_approval_refuses_fan_out_until_it_is_con
         assert set(setup.approved_scope(run)) == {gated_run["pdp_id"], newcomer.id}
         assert run.scope_confirmed_by == gated_run["user_id"]
 
+        # Confirming a moved scope dropped the plan derived over the old set, so the buckets are
+        # re-derived before the run may start (issue #81: Start refuses a run with no plan).
+        _plan_over(db, run, setup.approved_scope(run))
         evidence.begin_fan_out(db, run=run)
         db.commit()
         assert db.get(BulkRun, run.id).state == "running"
@@ -506,6 +521,9 @@ def test_pages_leaving_the_selection_are_reported_but_do_not_block(gated_run):
         assert drift.changed is True, "the user is told the set shrank"
         # ...and is not blocked by it: nothing here is a page nobody approved.
         setup.assert_scope_confirmed(db, run=run)
+        # The confirmation above moved the scope, which drops the plan; re-derive over what is
+        # left (the departed page is gone from the selection, so it is not in the new plan).
+        _plan_over(db, run, [gated_run["pdp_id"]])
         evidence.begin_fan_out(db, run=run)
         db.commit()
         assert db.get(BulkRun, run.id).state == "running"

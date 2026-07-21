@@ -228,7 +228,7 @@ def test_the_service_returns_correct_answers_over_the_corpus(migrated_instance, 
         db.close()
 
 
-def test_the_population_count_is_measured_and_stays_index_shaped(migrated_instance, seeded_corpus):
+def test_the_population_count_is_measured_and_scoped(migrated_instance, seeded_corpus):
     """The store-level population is **counted**, not inferred from a page (issue #71, F1).
 
     Over 2,000 tracked SKUs a page is 50 or 200 rows; its length says nothing about the catalog.

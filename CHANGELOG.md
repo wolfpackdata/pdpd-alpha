@@ -16,8 +16,8 @@ the scannable one.
   places where the metrics surface — or its own tests — stated something nobody measured. **(1)**
   The tracker's footer read *"Showing N of M tracked SKUs"* with `M` taken from the length of one
   API page, so a 5,000-SKU store confidently read *"Showing 200 of 200"*. `GET /stores/{id}/metrics`
-  now returns a **measured `total`** (a `count(*)` over the same indexed `(store_id, window)`
-  predicate the page reads) plus `has_more`, and the footer states the counted population; when the
+  now returns a **measured `total`** (a `count(*)` over the same per-store, per-window predicate
+  the page reads) plus `has_more`, and the footer states the counted population; when the
   store is larger than one load the surface says so outright and warns that sorting, filtering and
   search apply to the loaded rows only — a fabricated **count** is the same defect class as a
   fabricated `0%`. **(2)** The flat/negative Δ threshold lived in two places: the cell rendered

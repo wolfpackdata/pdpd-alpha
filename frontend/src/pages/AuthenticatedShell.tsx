@@ -7,7 +7,10 @@ import { StoreSwitcher } from "../components/StoreSwitcher";
 import { EditorPage } from "../editor/EditorPage";
 import { OnboardingWizard } from "../onboarding/OnboardingWizard";
 import { MetricsTrackerPage } from "../metrics/MetricsTrackerPage";
-import { VersionManagerPage } from "../versions/VersionManagerPage";
+import {
+  VersionManagerPage,
+  type VersionManagerFocus,
+} from "../versions/VersionManagerPage";
 import type { VersionHandoff } from "../versions/VersionHistory";
 import "./AuthenticatedShell.css";
 
@@ -37,7 +40,8 @@ export function AuthenticatedShell({ instance, onSignOut }: Props) {
   const [stores, setStores] = useState<StoreListing[]>([]);
   const [workspace, setWorkspace] = useState<Workspace>("editor");
   const [handoff, setHandoff] = useState<VersionHandoff | null>(null);
-  const [versionFocus, setVersionFocus] = useState<string | null>(null);
+  const [versionFocus, setVersionFocus] = useState<VersionManagerFocus | null>(null);
+  const [metricsFocus, setMetricsFocus] = useState<string | null>(null);
   const [wipDirty, setWipDirty] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -62,9 +66,18 @@ export function AuthenticatedShell({ instance, onSignOut }: Props) {
 
   // The M5 → M4 hand-off: a version the tracker attributed a number to, opened where its history
   // lives. The tracker never renders version content itself — the Version Manager owns that.
-  const openVersionManager = useCallback((_pdpId: string, versionId?: string) => {
-    setVersionFocus(versionId ?? null);
+  // Both identifiers travel as a focus **prop**: routing them through a React `key` only forced a
+  // remount and landed the merchant on the unfiltered list (issue #72).
+  const openVersionManager = useCallback((pdpId: string, versionId?: string) => {
+    setVersionFocus({ pdpId, versionId: versionId ?? null });
     setWorkspace("versions");
+  }, []);
+
+  // The M4 → M5 direction: "see this page's numbers" opens the tracker with that SKU's detail
+  // panel already open, rather than the catalog-wide table the merchant would have to re-find it in.
+  const openMetrics = useCallback((pdpId: string) => {
+    setMetricsFocus(pdpId);
+    setWorkspace("metrics");
   }, []);
 
   const store = stores[0];
@@ -128,17 +141,18 @@ export function AuthenticatedShell({ instance, onSignOut }: Props) {
           )}
           {workspace === "versions" && (
             <VersionManagerPage
-              key={versionFocus ?? "versions"}
               storeId={store.store_id}
+              focus={versionFocus}
               hasUnsavedWip={wipDirty}
               onEditVersion={openVersionInEditor}
               onOpenEditor={() => setWorkspace("editor")}
-              onOpenMetrics={() => setWorkspace("metrics")}
+              onOpenMetrics={openMetrics}
             />
           )}
           {workspace === "metrics" && (
             <MetricsTrackerPage
               storeId={store.store_id}
+              focusPdpId={metricsFocus}
               onOpenVersionManager={openVersionManager}
             />
           )}

@@ -6,8 +6,21 @@ import { VersionHistory, type VersionHandoff } from "./VersionHistory";
 import * as copy from "./copy";
 import "./versions.css";
 
+/**
+ * What a hand-off into this surface carries: the page it is about, and — when the caller was
+ * looking at one — the version it is about. The identifier is a **prop**, not a React `key`:
+ * remounting the page would land the merchant on the same unfiltered list they were trying to
+ * skip past, which is exactly the bug this replaced (issue #72).
+ */
+export interface VersionManagerFocus {
+  pdpId: string;
+  versionId?: string | null;
+}
+
 interface Props {
   storeId: string;
+  /** The PDP (and optionally the version) a hand-off arrived pointing at. */
+  focus?: VersionManagerFocus | null;
   /** True when the editor holds unsaved work — gates the hand-off warning on "edit this version". */
   hasUnsavedWip?: boolean;
   /** Hand a chosen version to the editor as the working copy (the M2 preview contract). */
@@ -35,6 +48,7 @@ interface Props {
  */
 export function VersionManagerPage({
   storeId,
+  focus = null,
   hasUnsavedWip,
   onEditVersion,
   onOpenMetrics,
@@ -45,7 +59,7 @@ export function VersionManagerPage({
   const [total, setTotal] = useState(0);
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(focus?.pdpId ?? null);
   const [csrfToken, setCsrfToken] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -79,6 +93,19 @@ export function VersionManagerPage({
   useEffect(() => {
     void load();
   }, [load]);
+
+  const focusPdpId = focus?.pdpId ?? null;
+  const focusVersionId = focus?.versionId ?? null;
+
+  // A hand-off lands on the page it named: its history opens, and any search that would have
+  // hidden it is dropped — a filtered-out row would put the merchant back on a list, which is the
+  // outcome following the link was meant to avoid.
+  useEffect(() => {
+    if (!focusPdpId) return;
+    setExpanded(focusPdpId);
+    setQuery("");
+    setSearch("");
+  }, [focusPdpId, focusVersionId]);
 
   if (products === null) {
     return (
@@ -208,6 +235,9 @@ export function VersionManagerPage({
                           hasUnsavedWip={hasUnsavedWip}
                           onEditVersion={onEditVersion}
                           onOpenMetrics={onOpenMetrics}
+                          focusVersionId={
+                            product.pdp_id === focusPdpId ? focusVersionId : null
+                          }
                           bulkPollMs={bulkPollMs}
                         />
                       </td>

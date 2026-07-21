@@ -12,6 +12,21 @@ the scannable one.
 
 ### Fixed
 
+- **Cross-milestone hand-offs land on what they named (M5 hardening, unit 2):** both links between
+  the metrics tracker and the Version Manager accepted an identifier and threw it away, so a button
+  that promised *"open this version"* delivered a tab switch. **Editor/tracker → Version Manager:**
+  the shell dropped the `pdpId` outright and carried the version id as a React `key`, whose only
+  effect was to force a remount — the merchant arrived on the unfiltered list. `VersionManagerPage`
+  now takes a real `focus` prop (PDP + optional version), expands that page's history on arrival,
+  drops a search that would have hidden it, and opens the version dropdown **on the handed
+  version** rather than on whatever is live; an id the store does not hold falls back to the live
+  version instead of faking one. **Version Manager → metrics:** `onOpenMetrics` was wired as
+  `() => setWorkspace("metrics")`, dropping the `pdpId` even though the tracker already held the
+  `selected` state that opens the detail panel — the id now reaches it, so *"see this page's
+  numbers"* opens on that SKU. Component tests assert each direction arrives **focused**, so
+  dropping an identifier again fails the suite rather than quietly degrading into navigation.
+  Refs #72. Refs #66. Refs #57.
+
 - **The metrics tracker reports a population it actually counted (M5 hardening, unit 1):** three
   places where the metrics surface — or its own tests — stated something nobody measured. **(1)**
   The tracker's footer read *"Showing N of M tracked SKUs"* with `M` taken from the length of one

@@ -460,3 +460,70 @@ describe("Version Manager — the 3-dot menu (design 05 §3)", () => {
     expect(screen.queryByText(copy.UNSAVED_WIP_TITLE)).not.toBeInTheDocument();
   });
 });
+
+// --- the hand-off arrives focused (issue #72) ---------------------------------------------
+//
+// "Open in Version Manager" on a specific attributed version used to land on the unfiltered list:
+// the shell passed the version id as a React `key` and dropped the pdp id entirely. These tests
+// assert the identifiers are *carried*, so dropping one again fails the suite rather than quietly
+// degrading the button into a tab switch.
+describe("Version Manager — a hand-off lands on what it named (#72)", () => {
+  let store: VersionStore;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    store = seeded();
+    installVersionsServer({ store });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("opens the history of the page it was handed, without a click", async () => {
+    render(<VersionManagerPage storeId="store-1" focus={{ pdpId: "pdp-2" }} />);
+
+    expect(await screen.findByTestId("history-pdp-2")).toBeInTheDocument();
+    // Only that page — a hand-off is not "expand everything".
+    expect(screen.queryByTestId("history-pdp-1")).not.toBeInTheDocument();
+  });
+
+  it("opens the dropdown on the version it was handed, not on the live one", async () => {
+    const versions = store.pdps.get("pdp-1")!.versions;
+    const baseline = versions[0];
+    const live = versions[versions.length - 1];
+    expect(baseline.version_id).not.toBe(live.version_id);
+
+    render(
+      <VersionManagerPage
+        storeId="store-1"
+        focus={{ pdpId: "pdp-1", versionId: baseline.version_id }}
+      />,
+    );
+
+    const history = await screen.findByTestId("history-pdp-1");
+    await waitFor(() =>
+      expect(within(history).getByRole("combobox")).toHaveValue(baseline.version_id),
+    );
+    // The default — the live version — is what it would have shown had the id been dropped.
+    expect(within(history).getByRole("combobox")).not.toHaveValue(live.version_id);
+  });
+
+  it("falls back to the live version when the store does not hold the handed id", async () => {
+    const live = assertOneLiveVersion(store, "pdp-1");
+
+    render(
+      <VersionManagerPage storeId="store-1" focus={{ pdpId: "pdp-1", versionId: "v-nope" }} />,
+    );
+
+    const history = await screen.findByTestId("history-pdp-1");
+    await waitFor(() =>
+      expect(within(history).getByRole("combobox")).toHaveValue(live.version_id),
+    );
+  });
+
+  it("no hand-off still opens on the unfiltered list", async () => {
+    render(<VersionManagerPage storeId="store-1" />);
+
+    expect(await screen.findByText(/Billet wheel hub/)).toBeInTheDocument();
+    expect(screen.queryByTestId("history-pdp-1")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("history-pdp-2")).not.toBeInTheDocument();
+  });
+});

@@ -99,6 +99,11 @@ interface Props {
   storeId: string;
   /** Open the Version Manager on a page (optionally on a specific version) — the M4 hand-off. */
   onOpenVersionManager?: (pdpId: string, versionId?: string) => void;
+  /**
+   * The PDP a hand-off arrived pointing at (the M4 → M5 direction): the detail panel opens on
+   * that SKU rather than dropping the merchant on the catalog-wide table (issue #72).
+   */
+  focusPdpId?: string | null;
 }
 
 /**
@@ -115,7 +120,11 @@ interface Props {
  * Sorting inherits the same rule via `sortUndefined: "last"`: a SKU with no figure sinks to the
  * bottom **in both directions**, because an absence is not a small number.
  */
-export function MetricsTrackerPage({ storeId, onOpenVersionManager }: Props) {
+export function MetricsTrackerPage({
+  storeId,
+  onOpenVersionManager,
+  focusPdpId = null,
+}: Props) {
   const [window, setWindow] = useState("30d");
   const [rows, setRows] = useState<StoreMetricsRow[] | null>(null);
   /** The server's measured population for the window — never inferred from `rows.length`. */
@@ -129,7 +138,7 @@ export function MetricsTrackerPage({ storeId, onOpenVersionManager }: Props) {
   const [rules, setRules] = useState<Rule[]>([]);
   const [filterOpen, setFilterOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(focusPdpId);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(() =>
     Object.fromEntries(IDENTITY_COLUMNS.map((c) => [c.id, c.defaultOn])),
   );
@@ -159,6 +168,12 @@ export function MetricsTrackerPage({ storeId, onOpenVersionManager }: Props) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // A later hand-off re-points the panel while this surface is already mounted. Closing the panel
+  // only clears `selected`, so a caller that hands the same SKU over again still lands on it.
+  useEffect(() => {
+    if (focusPdpId) setSelected(focusPdpId);
+  }, [focusPdpId]);
 
   const allRows = useMemo(() => (rows ?? []).map(toTrackerRow), [rows]);
 

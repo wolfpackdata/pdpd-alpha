@@ -34,6 +34,13 @@ interface Props {
   onEditVersion?: (handoff: VersionHandoff) => void;
   /** The 3-dot metrics entry. Absent until M5 lands the tracker — then this opens it. */
   onOpenMetrics?: (pdpId: string) => void;
+  /**
+   * The version a hand-off arrived pointing at (the M5 → M4 direction). When the store holds it,
+   * the dropdown opens **on that version** instead of on whatever is live — the whole point of
+   * following "Open in Version Manager" from an attributed number. An id the store does not hold
+   * is ignored rather than faked: the history falls back to the live version, which is true.
+   */
+  focusVersionId?: string | null;
   /** Poll interval for a batch revert job, ms. Test seam. */
   bulkPollMs?: number;
 }
@@ -60,6 +67,7 @@ export function VersionHistory({
   hasUnsavedWip = false,
   onEditVersion,
   onOpenMetrics,
+  focusVersionId = null,
   bulkPollMs,
 }: Props) {
   const [versions, setVersions] = useState<Version[] | null>(null);
@@ -82,13 +90,17 @@ export function VersionHistory({
     try {
       const rows = await fetchVersions(storeId, product.pdp_id);
       setVersions(rows);
-      // Open on the version that is live right now — the merchant's actual starting point.
+      // A hand-off wins over both: the merchant asked for *that* version. Otherwise open on the
+      // version that is live right now — the merchant's actual starting point.
+      const focused = rows.find((v) => v.version_id === focusVersionId)?.version_id;
       const live = rows.find((v) => v.is_live);
-      setSelectedId((current) => current || live?.version_id || rows[0]?.version_id || "");
+      setSelectedId(
+        (current) => focused ?? (current || live?.version_id || rows[0]?.version_id || ""),
+      );
     } catch {
       setLoadError("Couldn't load this page's versions just now.");
     }
-  }, [storeId, product.pdp_id]);
+  }, [storeId, product.pdp_id, focusVersionId]);
 
   useEffect(() => {
     void load();

@@ -298,7 +298,14 @@ export function installVersionsServer(
   let pendingRevert = revertOutcome;
   const pollCounts = new Map<string, number>();
 
-  const changedProducts = (q: string | null): ChangedProductsPage => {
+  // The real route (`backend/.../routers/versions.py`) serves `limit=50` by default and caps at
+  // 200. A mock that ignored paging would be *more generous than the API it stands in for*, which
+  // is how a hand-off that silently lands on the wrong page can pass a full green suite.
+  const changedProducts = (
+    q: string | null,
+    limit: number | null,
+    offset: number | null,
+  ): ChangedProductsPage => {
     let rows = Array.from(store.pdps.values()).filter((p) =>
       p.versions.some((v) => v.kind === "published"),
     );
@@ -311,23 +318,28 @@ export function installVersionsServer(
           p.url.toLowerCase().includes(needle),
       );
     }
-    const products = rows.map((p) => {
-      const published = p.versions.filter((v) => v.kind === "published");
-      const live = p.versions.find((v) => v.is_live);
-      return {
-        pdp_id: p.pdp_id,
-        sku: p.sku,
-        title: p.title,
-        url: p.url,
-        change_count: published.length,
-        first_changed_at: published[0]?.live_from ?? new Date().toISOString(),
-        last_changed_at: published[published.length - 1]?.live_from ?? new Date().toISOString(),
-        live_version_id: live?.version_id ?? null,
-        live_since: live?.live_from ?? null,
-      };
-    });
-    return { total: products.length, limit: 50, offset: 0, products };
+    const total = rows.length;
+    const take = Math.min(Math.max(limit ?? 50, 1), 200);
+    const skip = Math.max(offset ?? 0, 0);
+    const products = rows.slice(skip, skip + take).map(productRow);
+    return { total, limit: take, offset: skip, products };
   };
+
+  function productRow(p: StoredPdp) {
+    const published = p.versions.filter((v) => v.kind === "published");
+    const live = p.versions.find((v) => v.is_live);
+    return {
+      pdp_id: p.pdp_id,
+      sku: p.sku,
+      title: p.title,
+      url: p.url,
+      change_count: published.length,
+      first_changed_at: published[0]?.live_from ?? new Date().toISOString(),
+      last_changed_at: published[published.length - 1]?.live_from ?? new Date().toISOString(),
+      live_version_id: live?.version_id ?? null,
+      live_since: live?.live_from ?? null,
+    };
+  }
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const raw = typeof input === "string" ? input : input.toString();
@@ -347,7 +359,19 @@ export function installVersionsServer(
     }
 
     if (method === "GET" && path.endsWith("/changed-products")) {
-      return json(changedProducts(query.get("q")));
+      const num = (k: string) => (query.get(k) == null ? null : Number(query.get(k)));
+      return json(changedProducts(query.get("q"), num("limit"), num("offset")));
+    }
+
+    // One row by id. Membership is the same rule as the list's: a page pdpd never published to
+    // is a 404 here, exactly as the real route answers it — never an invented row.
+    const oneChanged = path.match(/\/changed-products\/([^/]+)$/);
+    if (method === "GET" && oneChanged) {
+      const target = store.pdps.get(decodeURIComponent(oneChanged[1]));
+      if (!target || !target.versions.some((v) => v.kind === "published")) {
+        return json({ detail: "pdpd has not changed that page on this store." }, 404);
+      }
+      return json(productRow(target));
     }
 
     // The editor's load, which the Version Manager reaches for to get the merchant's stylesheet

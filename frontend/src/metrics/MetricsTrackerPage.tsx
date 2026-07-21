@@ -102,6 +102,10 @@ interface Props {
   /**
    * The PDP a hand-off arrived pointing at (the M4 → M5 direction): the detail panel opens on
    * that SKU rather than dropping the merchant on the catalog-wide table (issue #72).
+   *
+   * Read **at mount only** — the shell renders one workspace at a time, so a hand-off always
+   * arrives with this page freshly mounted. It is deliberately not re-applied while mounted: an
+   * effect that did would have been unreachable code claiming a behaviour nothing could exercise.
    */
   focusPdpId?: string | null;
 }
@@ -168,12 +172,6 @@ export function MetricsTrackerPage({
   useEffect(() => {
     void load();
   }, [load]);
-
-  // A later hand-off re-points the panel while this surface is already mounted. Closing the panel
-  // only clears `selected`, so a caller that hands the same SKU over again still lands on it.
-  useEffect(() => {
-    if (focusPdpId) setSelected(focusPdpId);
-  }, [focusPdpId]);
 
   const allRows = useMemo(() => (rows ?? []).map(toTrackerRow), [rows]);
 

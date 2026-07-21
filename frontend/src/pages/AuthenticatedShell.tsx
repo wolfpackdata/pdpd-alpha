@@ -59,6 +59,16 @@ export function AuthenticatedShell({ instance, onSignOut }: Props) {
     void refresh();
   }, [refresh]);
 
+  // Switching tabs by hand is not a hand-off, so it carries no focus — and it **clears** the one
+  // a previous hand-off left behind. Focus is a one-shot instruction ("open on this page"), not a
+  // setting: kept, it would re-apply on every later visit, re-expanding a page the merchant did
+  // not ask for and re-opening the dropdown on a stale, non-live version each time.
+  const goToWorkspace = useCallback((next: Workspace) => {
+    setVersionFocus(null);
+    setMetricsFocus(null);
+    setWorkspace(next);
+  }, []);
+
   const openVersionInEditor = useCallback((next: VersionHandoff) => {
     setHandoff(next);
     setWorkspace("editor");
@@ -69,6 +79,7 @@ export function AuthenticatedShell({ instance, onSignOut }: Props) {
   // Both identifiers travel as a focus **prop**: routing them through a React `key` only forced a
   // remount and landed the merchant on the unfiltered list (issue #72).
   const openVersionManager = useCallback((pdpId: string, versionId?: string) => {
+    setMetricsFocus(null);
     setVersionFocus({ pdpId, versionId: versionId ?? null });
     setWorkspace("versions");
   }, []);
@@ -76,6 +87,7 @@ export function AuthenticatedShell({ instance, onSignOut }: Props) {
   // The M4 → M5 direction: "see this page's numbers" opens the tracker with that SKU's detail
   // panel already open, rather than the catalog-wide table the merchant would have to re-find it in.
   const openMetrics = useCallback((pdpId: string) => {
+    setVersionFocus(null);
     setMetricsFocus(pdpId);
     setWorkspace("metrics");
   }, []);
@@ -109,7 +121,7 @@ export function AuthenticatedShell({ instance, onSignOut }: Props) {
               type="button"
               className={workspace === "editor" ? "workspace-tab is-active" : "workspace-tab"}
               aria-current={workspace === "editor"}
-              onClick={() => setWorkspace("editor")}
+              onClick={() => goToWorkspace("editor")}
             >
               Editor
             </button>
@@ -117,7 +129,7 @@ export function AuthenticatedShell({ instance, onSignOut }: Props) {
               type="button"
               className={workspace === "versions" ? "workspace-tab is-active" : "workspace-tab"}
               aria-current={workspace === "versions"}
-              onClick={() => setWorkspace("versions")}
+              onClick={() => goToWorkspace("versions")}
             >
               Version history
             </button>
@@ -125,7 +137,7 @@ export function AuthenticatedShell({ instance, onSignOut }: Props) {
               type="button"
               className={workspace === "metrics" ? "workspace-tab is-active" : "workspace-tab"}
               aria-current={workspace === "metrics"}
-              onClick={() => setWorkspace("metrics")}
+              onClick={() => goToWorkspace("metrics")}
             >
               Metrics
             </button>
@@ -145,7 +157,7 @@ export function AuthenticatedShell({ instance, onSignOut }: Props) {
               focus={versionFocus}
               hasUnsavedWip={wipDirty}
               onEditVersion={openVersionInEditor}
-              onOpenEditor={() => setWorkspace("editor")}
+              onOpenEditor={() => goToWorkspace("editor")}
               onOpenMetrics={openMetrics}
             />
           )}

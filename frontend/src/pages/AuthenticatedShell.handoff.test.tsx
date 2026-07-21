@@ -108,4 +108,39 @@ describe("AuthenticatedShell — hand-offs carry their identifier (#72)", () => 
     await screen.findByTestId("mt-stub");
     expect(metricsFocusSeen).toBeNull();
   });
+
+  // Focus is a one-shot instruction, not a setting. Held, it re-applies on every later visit —
+  // the shell renders one workspace at a time, so each visit is a fresh mount that would re-open
+  // a page the merchant never asked for, on a version that is by then stale and not live.
+  it("a hand-off's focus does not survive plain tab navigation afterwards", async () => {
+    const user = await workspace();
+
+    await user.click(screen.getByRole("button", { name: /^metrics$/i }));
+    await user.click(await screen.findByRole("button", { name: /open in Version Manager/i }));
+    await screen.findByTestId("vm-stub");
+    expect(versionFocusSeen).toEqual({ pdpId: "pdp-42", versionId: "ver-9" });
+
+    await user.click(screen.getByRole("button", { name: /^editor$/i }));
+    await user.click(screen.getByRole("button", { name: /version history/i }));
+
+    await screen.findByTestId("vm-stub");
+    expect(versionFocusSeen).toBeNull();
+    expect(screen.getByTestId("vm-focus")).toHaveTextContent("null");
+  });
+
+  it("the metrics focus likewise does not survive plain tab navigation", async () => {
+    const user = await workspace();
+
+    await user.click(screen.getByRole("button", { name: /version history/i }));
+    await user.click(await screen.findByRole("button", { name: /see this page's numbers/i }));
+    await screen.findByTestId("mt-stub");
+    expect(metricsFocusSeen).toBe("pdp-77");
+
+    await user.click(screen.getByRole("button", { name: /^editor$/i }));
+    await user.click(screen.getByRole("button", { name: /^metrics$/i }));
+
+    await screen.findByTestId("mt-stub");
+    expect(metricsFocusSeen).toBeNull();
+    expect(screen.getByTestId("mt-focus")).toHaveTextContent("null");
+  });
 });

@@ -45,6 +45,9 @@ export const EMPTY_BODY =
 export const EMPTY_CTA = "Open the editor";
 
 export const SEARCH_EMPTY = "No changed products match that search.";
+// Why a row is sitting above the list out of date order: the merchant followed a link to it, and
+// it is further down a list this screen shows one page of. Saying so beats an unexplained row.
+export const FOCUS_PINNED = "The page you opened";
 export const LIST_ERROR = "Couldn't load your changed products just now. Try again in a moment.";
 
 // --- versions ---------------------------------------------------------------------------------

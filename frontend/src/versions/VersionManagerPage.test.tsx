@@ -517,6 +517,49 @@ describe("Version Manager — a hand-off lands on what it named (#72)", () => {
     await waitFor(() =>
       expect(within(history).getByRole("combobox")).toHaveValue(live.version_id),
     );
+    // `toHaveValue` alone cannot see a faked selection: a controlled <select> holding an id that
+    // matches no option reports selectedIndex 0, and option 0 here IS the live version. These two
+    // read what the merchant is actually looking at — a written-through fake selects nothing, so
+    // `selected` is null and the whole version-detail block below the dropdown disappears.
+    expect(within(history).getByText("What this is")).toBeInTheDocument();
+    const cb = within(history).getByRole("combobox") as HTMLSelectElement;
+    expect(cb.options[cb.selectedIndex]?.value).toBe(live.version_id);
+  });
+
+  it("lands on the handed page even when it sorts off the loaded page of the list", async () => {
+    // The list route serves 50 rows, newest-changed first, and this surface has no pager. The
+    // pages metrics attribute numbers to are changed *a while ago*, so the row a hand-off names
+    // is routinely past the end of the loaded page — which is exactly where the hand-off used to
+    // silently degrade into "here is the unfiltered list".
+    vi.restoreAllMocks();
+    const big = new VersionStore();
+    for (let i = 0; i < 60; i += 1) {
+      big.addPdp(`pdp-${i}`, `SKU-${i}`, `Part number ${i}`);
+      big.publish(`pdp-${i}`, `<p>rewrite ${i}</p>`);
+    }
+    installVersionsServer({ store: big });
+
+    render(<VersionManagerPage storeId="store-1" focus={{ pdpId: "pdp-55" }} />);
+
+    // The proof it is the paged case: the list itself stopped short of this row.
+    expect(await screen.findByText("Part number 0")).toBeInTheDocument();
+    expect(screen.queryByText("Part number 59")).not.toBeInTheDocument();
+
+    expect(await screen.findByTestId("history-pdp-55")).toBeInTheDocument();
+    expect(screen.getByText("Part number 55")).toBeInTheDocument();
+    // And the caption counts what is on screen against the whole list — both numbers measured.
+    expect(screen.getByText("Showing 51 of 60 changed products")).toBeInTheDocument();
+  });
+
+  it("does not invent a row for a page pdpd has never changed", async () => {
+    // `pdp-3` is ingested and read, never published to — it is not a changed product, and a
+    // hand-off naming it must leave the list telling the truth rather than manufacture a line.
+    render(<VersionManagerPage storeId="store-1" focus={{ pdpId: "pdp-3" }} />);
+
+    expect(await screen.findByText(/Billet wheel hub/)).toBeInTheDocument();
+    expect(screen.queryByText(/Nitrile lip seal/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("history-pdp-3")).not.toBeInTheDocument();
+    expect(screen.getByText("2 changed products")).toBeInTheDocument();
   });
 
   it("no hand-off still opens on the unfiltered list", async () => {

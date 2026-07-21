@@ -129,6 +129,12 @@ export const changedProductsPath = (
   return `${store(storeId)}/changed-products${query ? `?${query}` : ""}`;
 };
 
+// One row of that list by id. The list is paged (50 by default, 200 max) and sorted
+// most-recently-changed-first, so a page a hand-off points at is frequently *not* on the first
+// page — this is how the surface lands on it anyway instead of on the list (issue #72).
+export const changedProductPath = (storeId: string, pdpId: string): string =>
+  `${store(storeId)}/changed-products/${encodeURIComponent(pdpId)}`;
+
 // Per-PDP history — the dropdown. The baseline always exists, so there is always a dropdown.
 export const pdpVersionsPath = (storeId: string, pdpId: string): string =>
   `${store(storeId)}/pdps/${encodeURIComponent(pdpId)}/versions`;

@@ -350,9 +350,39 @@ def derive_buckets(
     )
     buckets = _order(buckets)
     measured = exemplar_template is not None
+    # What pdpd may say here is exactly what it did: walk CANDIDATE_DIMENSIONS in the spec's fixed
+    # order and stop at the first that covers every page and yields more than one bucket. It ranked
+    # no split against any other — it never even looked at the dimensions after the one it stopped
+    # on — so "the catalog's clearest natural break here" was a comparative claim across dimensions
+    # pdpd had not compared, and several it had not measured at all. The announcement now names the
+    # dimension it split by, the ones it examined first and why they were not usable, the ones it
+    # had no data for, and the ones it never got to; no superlative survives.
+    index = CANDIDATE_DIMENSIONS.index(chosen)
+    tried_first = tuple(d for d in CANDIDATE_DIMENSIONS[:index] if d in examined)
+    never_reached = tuple(d for d in CANDIDATE_DIMENSIONS[index + 1 :] if d in examined)
     announcement = (
-        f"pdpd split this selection by {chosen}, the catalog's clearest natural break here "
-        f"({len(buckets)} buckets). "
+        f"pdpd split this selection by {DIMENSION_LABELS[chosen]} ({len(buckets)} buckets): it "
+        "takes the dimensions it buckets on in a fixed order and stops at the first that has a "
+        "value for every page in the selection and yields more than one bucket."
+        + (
+            f" It measured {_phrase(tried_first)} first, which did not both cover every page and "
+            "split it in two."
+            if tried_first
+            else ""
+        )
+        + (
+            f" pdpd has no data for {_phrase(unavailable)} on these pages, so it was not examined "
+            "and pdpd says nothing about how it would have split this selection."
+            if unavailable
+            else ""
+        )
+        + (
+            f" pdpd stopped before {_phrase(never_reached)}, so it makes no claim about how this "
+            "split compares with those."
+            if never_reached
+            else ""
+        )
+        + " "
         + (
             "They are ordered from the bucket your evidence page is in outward, most like it first."
             if measured

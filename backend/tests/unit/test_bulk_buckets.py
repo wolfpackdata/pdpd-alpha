@@ -198,6 +198,52 @@ def test_a_chosen_dimension_still_reports_what_was_unavailable():
     _assert_no_unmeasured_finding(plan)
 
 
+def test_the_chosen_dimension_is_announced_as_a_procedure_not_a_ranking():
+    """pdpd stops at the first usable dimension — so it may not claim the split is the *best* one.
+
+    The copy called the chosen dimension "the catalog's clearest natural break here": a comparative
+    claim across six dimensions, four of which pdpd had not measured at all here and two of which it
+    never even looked at (the search stops at the first hit). "Clearest" is a ranking, and pdpd
+    ranked nothing. What it may state is what it did: which dimension it split by, which ones it
+    tried first and why they were not usable, which it had no data for, and where it stopped.
+
+    **Counterfactual:** restore the old sentence — ``f"pdpd split this selection by {chosen}, the
+    catalog's clearest natural break here ({len(buckets)} buckets). "`` — and this test fails on the
+    superlative check, on the mechanism sentence, and on every "which dimensions" assertion.
+    """
+    pages = [
+        _page(url="https://s.example/products/a", tags=("x",), vendor="Bosch", template_ref="pf"),
+        _page(url="https://s.example/pages/b", tags=("x",), vendor="Denso", template_ref="shogun"),
+    ]
+    plan = derive_buckets(pages)
+    announcement = plan.announcement
+
+    # URL shape is the first candidate that both covers every page and yields >1 bucket.
+    assert plan.derivation == "url"
+    assert plan.examined_dimensions == ("tag", "url", "vendor", "template")
+    assert plan.unavailable_dimensions == ("collection", "product_type")
+
+    # No ranking claim survives, in any of its usual clothes.
+    for superlative in ("clearest", "cleanest", "best", "strongest", "sharpest", "obvious"):
+        assert superlative not in announcement.lower(), superlative
+
+    # What it split by, and the procedure that chose it — a statement of what pdpd did.
+    assert "pdpd split this selection by URL shape (2 buckets)" in announcement
+    assert "stops at the first that has a value for every page" in announcement
+
+    # Which dimensions were examined first, and the measured reason they were not used.
+    assert "It measured tags first" in announcement
+    assert "did not both cover every page and split it in two" in announcement
+
+    # Which were never reached — named as unexamined, with no claim about how they compare.
+    assert "pdpd stopped before vendor and template" in announcement
+    assert "makes no claim about how this split compares with those" in announcement
+
+    # And the ones it has no data for keep the no-finding caveat.
+    assert "no data for collection membership and product type" in announcement
+    _assert_no_unmeasured_finding(plan)
+
+
 def test_the_size_fallback_is_deterministic():
     pages = [_page(sku=f"SKU-{i:03d}", vendor="Bosch") for i in range(7)]
     first = derive_buckets(pages, tranche_size=3)

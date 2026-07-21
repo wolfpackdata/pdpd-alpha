@@ -35,6 +35,7 @@ from pdpd.adapters.normalized import ReportWindow
 from pdpd.db.models.identity import Store
 from pdpd.db.models.jobs import Job
 from pdpd.stores import metrics as metrics_store
+from pdpd.stores import metrics_rollup as metrics_rollup_service
 from pdpd.stores import tracked_sku as tracked_sku_service
 from pdpd.workers import queue
 
@@ -146,6 +147,11 @@ def run_metrics_ingest(db: DbSession, job: Job, adapter: PlatformAdapter) -> Met
     # job resumes and refreshes when it completes), reads the mirror rather than the platform (no
     # rate-budget charge), and never touches captured baselines. It commits with finish_job.
     refresh_population(db, store_id=job.store_id)
+    # The trailing-window ROI rollup (FR-7, issue #65): with the mirror current and the population
+    # reconciled, precompute each tracked SKU's Δ-vs-baseline + version-attribution answer into the
+    # ``metrics_rollup`` cache, so the interactive store-level surface is an index scan rather than
+    # an O(catalog) recompute (spec 02 §4). Reads pdpd's own tables only — no platform, no budget.
+    metrics_rollup_service.refresh_rollups(db, store_id=job.store_id)
     queue.finish_job(db, job, progress=_progress(written, reads, "done", None))
     db.commit()
     return MetricsIngestOutcome(state="succeeded", observations_written=written, reads=reads)

@@ -28,6 +28,7 @@ from .routers.editor import router as editor_router
 from .routers.free_publish import router as free_publish_router
 from .routers.mappings import router as mappings_router
 from .routers.media import router as media_router
+from .routers.metrics import router as metrics_router
 from .routers.omnibox import router as omnibox_router
 from .routers.publish import router as publish_router
 from .routers.revert import router as revert_router
@@ -81,6 +82,7 @@ def create_app(
     app.include_router(free_publish_router)
     app.include_router(versions_router)
     app.include_router(revert_router)
+    app.include_router(metrics_router)
     app.include_router(webhooks_router)
     mount_spa(app)  # serves frontend/dist when built; no-op when absent (see app/spa.py)
     return app

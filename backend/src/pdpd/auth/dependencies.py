@@ -9,6 +9,8 @@ The chain, smallest to largest:
 * :func:`require_membership` — the caller holds a ``store_user`` seat on the path's store.
   403 for a non-member.
 * :func:`require_admin` — that seat's role is ``admin``. 403 for a ``regular`` member.
+* :func:`require_metrics_visibility` — admin, or a ``regular`` member an admin has granted
+  metrics access (R7 Q25). 403 otherwise — the server-side half of the admin-by-default split.
 * :func:`count_seats` — seats on a store (the seat-band count).
 
 The store-scoped guards read ``store_id`` from the path, so the tenant boundary is enforced by
@@ -158,3 +160,18 @@ def require_admin(
     if membership.role != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="admin role required")
     return membership
+
+
+def require_metrics_visibility(
+    membership: StoreUser = Depends(require_membership),
+) -> StoreUser:
+    """The caller may see this store's metrics/ROI, or 403 (spec 08 §6, R7 Q25).
+
+    Metrics are an **admin surface by default**: an ``admin`` always passes. A ``regular`` member
+    passes only when an admin has explicitly granted them access (``store_user.metrics_visibility``
+    — default false). The gate is **server-side** so a hidden UI is never the only control: a
+    regular member without the grant gets a 403 from the API itself.
+    """
+    if membership.role == "admin" or membership.metrics_visibility:
+        return membership
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="metrics access not granted")

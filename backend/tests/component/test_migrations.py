@@ -57,6 +57,8 @@ EXPECTED_TABLES = {
     # KPI t₀ snapshot (spec 03 §6).
     "tracked_sku",
     "metrics_baseline",
+    # M5 unit 3 (trailing windows + Δ% vs baseline): the precomputed ROI cache (spec 03 §6, FR-7).
+    "metrics_rollup",
 }
 
 # Later-milestone tables that later migrations own — none may appear yet.
@@ -92,7 +94,7 @@ def test_migration_applies_and_schema_matches_metadata(migrated_instance):
     # The version is stamped at head.
     with migrated_instance.engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0014_tracked_sku_baseline"
+    assert version == "0015_metrics_rollup"
 
 
 def test_append_only_triggers_installed(migrated_instance):

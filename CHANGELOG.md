@@ -12,6 +12,27 @@ the scannable one.
 
 ### Added
 
+- **Trailing windows, Δ% vs baseline, and version attribution (M5 unit 3):** pdpd now answers the
+  number the whole product exists to prove — *did this content change earn anything?* (FR-7, spec
+  03 §6). Per tracked SKU and trailing window (30/90/365), it computes **Δ% vs the pre-edit
+  baseline** for each KPI, with exact `Decimal` arithmetic. The join from a metric to the version
+  that earned it is **temporal**, via `live_from`/`live_until` (ADR 0002): an observation covers a
+  trailing interval, and where that interval spanned a publish — or a revert — it is marked
+  **mixed** (the platform's single window aggregate is never silently credited to one version),
+  with the per-version live *fractions* reported as honest "split" evidence. **Honesty is enforced
+  end to end:** a window or KPI with no current value or no baseline reads as *not enough data yet*
+  (never a fabricated 0%); a KPI neither side supplied is absent, not zero; a genuinely-zero
+  baseline yields no percentage (`baseline_zero`) rather than a divide. Metrics are an **admin
+  surface by default** (spec 08 §6, R7 Q25): a new `require_metrics_visibility` gate lets an admin
+  grant per-user access, enforced **server-side** — a regular member without the grant gets a 403
+  from the API, and the grant is a real seat flag set via `POST
+  /stores/{id}/team/{user}/metrics-visibility`, not a hidden button. **Scale:** a new
+  `metrics_rollup` cache (a *derived* table, not a record — no immutability trigger) is filled by a
+  **rollup pass** at the tail of the metrics ingest job, so the store-level ROI list is a single
+  index range scan on `(store_id, window)` rather than an O(catalog) recompute; the per-SKU detail
+  view recomputes live off the indexed mirror/baseline/version primitives. Both interactive shapes
+  are proven index-shaped by EXPLAIN on a seeded corpus of thousands of tracked SKUs, with a
+  negative control. New API: `GET /stores/{id}/pdps/{pdp}/metrics` and `GET /stores/{id}/metrics`.
 - **Tracked-SKU population and metrics-baseline capture (M5 unit 2):** pdpd now records *who* it
   measures and captures the pre-edit ROI `t₀`, per R8 (FR-7, summary 01 R8). Two tables land beside
   the observation mirror. `tracked_sku` holds the population as **temporal membership intervals**:

@@ -24,7 +24,12 @@ from pdpd.db.models.identity import (
 from pdpd.db.models.jobs import Job
 from pdpd.db.models.judge import JudgeReport
 from pdpd.db.models.media import MediaItem
-from pdpd.db.models.metrics import MetricsBaseline, MetricsObservation, TrackedSku
+from pdpd.db.models.metrics import (
+    MetricsBaseline,
+    MetricsObservation,
+    MetricsRollup,
+    TrackedSku,
+)
 from pdpd.db.models.session import Session
 from pdpd.db.models.usage import EntityTriage, UsageEvent
 from pdpd.db.models.version_tag import VersionTag
@@ -51,6 +56,7 @@ __all__ = [
     "MetricsObservation",
     "TrackedSku",
     "MetricsBaseline",
+    "MetricsRollup",
     "JudgeReport",
     "Job",
     "AuditLog",

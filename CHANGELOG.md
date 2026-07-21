@@ -75,11 +75,15 @@ the scannable one.
   fan-out until it is re-verified — and **re-verification is a real path**, not just a refusal:
   posting the version that is live on the exemplar page *now* rewrites the whole triple and the run
   keeps the state it was in (a stale `running` run resumes running), so stale evidence never bricks
-  a run. It opens only for evidence pdpd has *measured* as stale and never for a finished run, so it
-  is not a back door for swapping the exemplar mid-run. A run that has left the planning states
-  (`pending_evidence`/`approved`) **cannot have its buckets re-derived**: the plan is the record of a
-  run in flight, and replacing it would destroy the user's ordering, the per-bucket progress, and the
-  `bulk_page_outcome.bucket_id` anchor exactly-once publishing resumes from. **pdpd derives the
+  a run. It opens only for evidence pdpd has *measured* as stale, never for a finished run, and only
+  for a version **of the page that was already verified**, so it is not a back door for swapping the
+  exemplar mid-run — the exemplar is the audit record of the human sign-off and the anchor the bucket
+  order was derived against. A run that has left the planning states
+  (`pending_evidence`/`approved`) **cannot have its buckets re-derived _or reordered_**: the plan is
+  the record of a run in flight, replacing it would destroy the user's ordering, the per-bucket
+  progress, and the `bulk_page_outcome.bucket_id` anchor exactly-once publishing resumes from, and
+  `user_order` is the queue the fan-out walks, so rewriting it would move the cursor out from under
+  work already done. **pdpd derives the
   buckets; the user only orders them:** natural
   breaks are tried in the spec's order (collection · tag · URL · product type · vendor · template),
   a dimension is usable only with full coverage and ≥2 values, and no usable structure falls back to

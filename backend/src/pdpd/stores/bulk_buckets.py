@@ -62,10 +62,11 @@ __all__ = [
     "PLANNABLE_STATES",
 ]
 
-#: The run states in which a bucket plan may still be written or replaced — before anything has
-#: touched a page. Once a run is ``running``/``paused_between_buckets`` (or has finished) the
-#: plan is the record of work in flight: ``bulk_page_outcome.bucket_id`` points at these rows,
-#: and replacing them would destroy the per-page exactly-once anchor the fan-out resumes from.
+#: The run states in which a bucket plan may still be written, replaced, or **reordered** — before
+#: anything has touched a page. Once a run is ``running``/``paused_between_buckets`` (or has
+#: finished) the plan is the record of work in flight: ``bulk_page_outcome.bucket_id`` points at
+#: these rows, so replacing them would destroy the per-page exactly-once anchor the fan-out resumes
+#: from, and ``user_order`` is the queue the worker walks, so rewriting it would move the cursor.
 PLANNABLE_STATES = (PENDING_EVIDENCE, APPROVED)
 
 
@@ -458,7 +459,19 @@ def reorder_buckets(
 
     ``ordering`` must be a permutation of the run's buckets: a reorder cannot add, drop, merge or
     split one, which is what "the user orders them, never defines them" means mechanically.
+
+    **Only a run that has not started may be reordered** (:data:`PLANNABLE_STATES`), for the same
+    reason :func:`persist_plan` is gated: ``user_order`` *is* the work queue the fan-out worker
+    reads, so reshuffling it under a live run would move the cursor out from under work already
+    done. The order is chosen before the run starts and is then part of the record. Like the
+    planning guard, this lives in the store rather than the route so no future caller can skip it.
     """
+    run = db.get(BulkRun, bulk_run_id)
+    if run is not None and run.state not in PLANNABLE_STATES:
+        raise BucketPlanLocked(
+            f"this run is {run.state!r}: its bucket order is the work queue of a run in flight and "
+            f"cannot be rewritten (reorderable states: {', '.join(PLANNABLE_STATES)})"
+        )
     buckets = list_buckets(db, bulk_run_id=bulk_run_id)
     known = {b.id for b in buckets}
     proposed = list(ordering)

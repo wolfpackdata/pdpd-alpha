@@ -27,6 +27,7 @@ from seed import seed_connected_store
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from pdpd.adapters.errors import AdapterError, RateBudgetExceeded
 from pdpd.db.models.bulk import BulkBucket, BulkBucketMember, BulkRun, SavedBulkAction
 from pdpd.db.models.catalog import CatalogDimensions, Pdp
 from pdpd.db.models.versions import PdpVersion
@@ -556,6 +557,60 @@ def test_re_verification_keeps_the_state_the_run_was_already_in(gated_run):
         assert db.get(BulkRun, run.id).state == "running"
 
 
+def test_re_verifying_with_a_different_page_is_refused_even_while_stale(gated_run):
+    """The stale case is the one the re-verification branch actually reaches — pin page identity.
+
+    Staleness is a real, reachable event (someone republishes the exemplar), and it is the *only*
+    door into re-verification. If that door does not check the page, a user who posts the wrong
+    version id swaps the run's evidence of record — the human sign-off unit 2 meters from, and the
+    anchor the bucket order was derived against — onto a page nobody verified, silently.
+    """
+    with _session(gated_run["engine"]) as db:
+        run = db.get(BulkRun, gated_run["run_id"])
+        evidence.approve_evidence(
+            db,
+            run=run,
+            exemplar_version_id=gated_run["version_id"],
+            approved_by=gated_run["user_id"],
+        )
+        evidence.begin_fan_out(db, run=run)
+        db.commit()
+        assert run.state == "running"
+
+        # Make the evidence genuinely stale: the verified version stops being live.
+        old = db.get(PdpVersion, gated_run["version_id"])
+        old.live_until = _NOW
+        db.flush()
+        # ...and publish a completely unrelated product.
+        other_pdp = _add_pdp(db, gated_run["store_id"], url="https://s.example/products/z")
+        other_version = _publish(db, gated_run["store_id"], other_pdp.id, content_hash="9" * 64)
+        db.commit()
+        assert evidence.evidence_status(db, run=run).stale is True
+
+        with pytest.raises(evidence.EvidenceGateError) as exc:
+            evidence.approve_evidence(
+                db, run=run, exemplar_version_id=other_version.id, approved_by=gated_run["user_id"]
+            )
+        assert "different page" in str(exc.value)
+        db.rollback()
+
+        reloaded = db.get(BulkRun, run.id)
+        assert reloaded.exemplar_pdp_id == gated_run["pdp_id"], "the exemplar page never moved"
+        assert reloaded.exemplar_version_id == gated_run["version_id"]
+        # And the run is still blocked — the refusal did not quietly open the gate either.
+        with pytest.raises(evidence.EvidenceStale):
+            evidence.assert_fan_out_allowed(db, run=reloaded)
+
+        # Re-verifying the *same* page still works: the refusal is about identity, not staleness.
+        newer = _publish(db, gated_run["store_id"], gated_run["pdp_id"], content_hash="b" * 64)
+        db.flush()
+        evidence.approve_evidence(
+            db, run=reloaded, exemplar_version_id=newer.id, approved_by=gated_run["user_id"]
+        )
+        db.commit()
+        assert db.get(BulkRun, run.id).exemplar_version_id == newer.id
+
+
 def test_re_verifying_evidence_that_is_not_stale_is_refused(gated_run):
     """Re-verification is not a back door for swapping the exemplar of a run past the gate."""
     with _session(gated_run["engine"]) as db:
@@ -769,6 +824,59 @@ def test_reorder_is_a_permutation_and_nothing_else(gated_run):
             db.rollback()
 
 
+def test_buckets_cannot_be_reordered_once_the_run_has_started(gated_run):
+    """``user_order`` is the fan-out work queue — a live run's queue is not reshuffleable.
+
+    ``persist_plan`` is already locked on a run in flight; the order is the same plan through a
+    different door. A bucket already ``done`` must not be able to move behind the cursor.
+    """
+    with _session(gated_run["engine"]) as db:
+        store_id = gated_run["store_id"]
+        pages = [buckets.PageFacts(pdp_id=gated_run["pdp_id"], vendor="Bosch")]
+        for vendor in ("Denso", "Mahle"):
+            pdp = _add_pdp(db, store_id)
+            pages.append(buckets.PageFacts(pdp_id=pdp.id, vendor=vendor))
+        db.commit()
+
+        run = db.get(BulkRun, gated_run["run_id"])
+        rows = buckets.persist_plan(
+            db,
+            bulk_run_id=run.id,
+            plan=buckets.derive_buckets(pages, exemplar_pdp_id=gated_run["pdp_id"]),
+        )
+        ids = [r.id for r in rows]
+
+        # Reordering is fine while the run is still plannable.
+        buckets.reorder_buckets(db, bulk_run_id=run.id, ordering=[ids[1], ids[0], ids[2]])
+        db.commit()
+        settled = [r.id for r in buckets.list_buckets(db, bulk_run_id=run.id)]
+        assert settled == [ids[1], ids[0], ids[2]]
+
+        evidence.approve_evidence(
+            db,
+            run=run,
+            exemplar_version_id=gated_run["version_id"],
+            approved_by=gated_run["user_id"],
+        )
+        evidence.begin_fan_out(db, run=run)
+        # The head of the queue has already been worked.
+        first = buckets.list_buckets(db, bulk_run_id=run.id)[0]
+        first.state = "done"
+        first.published_count = 1
+        db.commit()
+        assert run.state == "running"
+
+        with pytest.raises(buckets.BucketPlanLocked) as exc:
+            buckets.reorder_buckets(db, bulk_run_id=run.id, ordering=list(reversed(settled)))
+        assert "in flight" in str(exc.value)
+        db.rollback()
+
+        after = buckets.list_buckets(db, bulk_run_id=run.id)
+        assert [r.id for r in after] == settled, "the work queue is unchanged"
+        assert [r.user_order for r in after] == [0, 1, 2]
+        assert after[0].state == "done" and after[0].published_count == 1
+
+
 def test_collect_page_facts_reads_the_measured_index(gated_run):
     with _session(gated_run["engine"]) as db:
         store_id = gated_run["store_id"]
@@ -786,3 +894,88 @@ def test_collect_page_facts_reads_the_measured_index(gated_run):
         assert by_id[extra.id].url == "https://s.example/pages/x"
         # No adapter supplied → no taxonomy invented.
         assert by_id[extra.id].tags == () and by_id[extra.id].vendor is None
+
+
+class _FakeProduct:
+    def __init__(self, *, tags=(), vendor=None, product_type=None):
+        self.tags = tuple(tags)
+        self.vendor = vendor
+        self.product_type = product_type
+
+
+class _FakeAdapter:
+    """Reads the recorded taxonomy, or raises whatever the test told it to for a given product."""
+
+    def __init__(self, products, raises=None):
+        self._products = products
+        self._raises = raises or {}
+        self.calls = []
+
+    def read_product(self, platform_product_id):
+        self.calls.append(platform_product_id)
+        if platform_product_id in self._raises:
+            raise self._raises[platform_product_id]
+        return self._products[platform_product_id]
+
+
+def test_a_deleted_product_contributes_no_taxonomy_and_disqualifies_its_dimension(gated_run):
+    """``KeyError`` — the platform no longer has the product — is absence, never an invented value.
+
+    And absence is not free: a dimension is usable only with full coverage, so the page the
+    platform would not serve takes ``vendor`` out of the running rather than quietly bucketing on
+    a guess.
+    """
+    with _session(gated_run["engine"]) as db:
+        store_id = gated_run["store_id"]
+        here = _add_pdp(db, store_id, gid="gid://shopify/Product/HERE", template="pagefly")
+        gone = _add_pdp(db, store_id, gid="gid://shopify/Product/GONE", template="pagefly")
+        db.commit()
+
+        adapter = _FakeAdapter(
+            {"gid://shopify/Product/HERE": _FakeProduct(vendor="Bosch", tags=("brakes",))},
+            raises={"gid://shopify/Product/GONE": KeyError("gid://shopify/Product/GONE")},
+        )
+        facts = buckets.collect_page_facts(
+            db, store_id=store_id, pdp_ids=[here.id, gone.id], adapter=adapter
+        )
+        by_id = {f.pdp_id: f for f in facts}
+
+        assert by_id[here.id].vendor == "Bosch" and by_id[here.id].tags == ("brakes",)
+        assert by_id[gone.id].vendor is None and by_id[gone.id].tags == ()
+
+        plan = buckets.derive_buckets(facts, exemplar_pdp_id=here.id)
+        assert plan.derivation not in ("vendor", "tag"), (
+            "a dimension one page could not be measured on is not usable"
+        )
+        assert plan.derivation == "size_fallback" and plan.announced is True
+        assert sum(b.size for b in plan.buckets) == 2, "the partition still covers every page"
+
+
+@pytest.mark.parametrize(
+    "boom",
+    [
+        RateBudgetExceeded("the store's read budget for this window is spent"),
+        AdapterError("the platform hung up"),
+    ],
+    ids=["rate-budget", "transport"],
+)
+def test_a_throttled_or_broken_read_propagates_rather_than_bucketing_blind(gated_run, boom):
+    """A throttled read is a reason to slow down, not a reason to bucket on partial taxonomy.
+
+    Swallowing this is the regression that matters: the derivation would silently proceed on the
+    products that happened to answer, and pdpd would bucket a catalog it did not measure.
+    """
+    with _session(gated_run["engine"]) as db:
+        store_id = gated_run["store_id"]
+        first = _add_pdp(db, store_id, gid="gid://shopify/Product/AAA")
+        second = _add_pdp(db, store_id, gid="gid://shopify/Product/BBB")
+        db.commit()
+
+        adapter = _FakeAdapter(
+            {"gid://shopify/Product/AAA": _FakeProduct(vendor="Bosch")},
+            raises={"gid://shopify/Product/BBB": boom},
+        )
+        with pytest.raises(type(boom)):
+            buckets.collect_page_facts(
+                db, store_id=store_id, pdp_ids=[first.id, second.id], adapter=adapter
+            )

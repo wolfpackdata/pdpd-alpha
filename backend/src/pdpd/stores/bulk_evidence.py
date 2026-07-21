@@ -32,8 +32,12 @@ satisfy would brick the run, so :func:`approve_evidence` also accepts a run that
 fan-out state (a ``done`` or ``stopped_at_cap`` run is finished; re-verifying it does not restart
 it). Re-verification rewrites the whole triple against the page **as it stands now** and leaves the
 run in the state it was already in: a stale ``running`` run resumes running, it does not rewind to
-``approved``. A run whose evidence is current has nothing to re-verify and is refused, so this is
-not a back door for swapping the exemplar mid-run.
+``approved``. A run whose evidence is current has nothing to re-verify and is refused, and a
+re-verification must name a version **of the page that was already verified** — so this is not a
+back door for swapping the exemplar mid-run. Both halves of that are load-bearing: the exemplar is
+the audit record of the human sign-off the fan-out meters from, and it is also the anchor the
+bucket order was derived against, so a run that changed pages mid-flight would be describing itself
+with a page nobody signed off on.
 """
 
 from __future__ import annotations
@@ -131,11 +135,13 @@ def approve_evidence(
 
     Two callers are legitimate. A run in ``pending_evidence`` is being verified for the first time
     and moves to ``approved``. A run already past the gate whose evidence pdpd has **measured** as
-    stale is being *re*-verified: the triple is rewritten against what is live now and the run keeps
-    its current state. Anything else — a run whose evidence is still current, or one that has
-    finished (``done``/``stopped_at_cap``) — is refused.
+    stale is being *re*-verified: the triple is rewritten against what is live now, on **the same
+    page**, and the run keeps its current state. Anything else — a run whose evidence is still
+    current, one that names a different page, or one that has finished
+    (``done``/``stopped_at_cap``) — is refused.
     """
-    if run.state != PENDING_EVIDENCE:
+    re_verifying = run.state != PENDING_EVIDENCE
+    if re_verifying:
         if run.state not in FAN_OUT_STATES:
             raise EvidenceGateError(
                 f"a run in state {run.state!r} does not take evidence: it is finished, and "
@@ -157,6 +163,11 @@ def approve_evidence(
     if version.live_until is not None:
         raise EvidenceGateError(
             "that exemplar version is no longer live — verify the page as it stands now"
+        )
+    if re_verifying and version.pdp_id != run.exemplar_pdp_id:
+        raise EvidenceGateError(
+            "re-verification is for the page you already verified — this version is on a "
+            "different page; to change the exemplar, open a new run"
         )
 
     run.exemplar_version_id = version.id

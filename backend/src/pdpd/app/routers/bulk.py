@@ -14,7 +14,8 @@ and the database's ``ck_bulk_run_evidence_gate`` backs it up if a future route f
 * ``POST     /stores/{id}/bulk-runs/{run_id}/evidence`` — the exemplar + approval + verified-at, and
   the **re-verification** path for a run whose evidence has since gone stale.
 * ``POST/GET /stores/{id}/bulk-runs/{run_id}/buckets`` — derive / read the buckets.
-* ``POST     /stores/{id}/bulk-runs/{run_id}/buckets/order`` — the user's reorder.
+* ``POST     /stores/{id}/bulk-runs/{run_id}/buckets/order`` — the user's reorder, before the run
+  starts; once it is in flight the order is the work queue and the route refuses with 409.
 * ``POST     /stores/{id}/bulk-runs/{run_id}/start`` — the gate chokepoint into ``running``.
 
 Publishing at catalog scale is a desktop action, so the mutating routes are ``desktop_only`` in the
@@ -527,10 +528,13 @@ def reorder_run_buckets(
     _desktop: None = Depends(desktop_only),
     db: DbSession = Depends(get_db),
 ):
-    """Reorder the buckets — the one thing the user may change about them."""
+    """Reorder the buckets — the one thing the user may change about them, before the run starts."""
     run = _load_run(db, store_id, run_id)
     try:
         rows = buckets_service.reorder_buckets(db, bulk_run_id=run.id, ordering=payload.bucket_ids)
+    except buckets_service.BucketPlanLocked as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except buckets_service.BucketOrderError as exc:
         db.rollback()
         raise HTTPException(

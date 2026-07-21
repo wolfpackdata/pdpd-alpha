@@ -9,7 +9,12 @@ than as a check of the one route that enforces it.
 The rest covers the surface's promises: the autosave is always there and always one; a named save
 carries the exemplar as a reference; the run report shows the rule **re-resolved now** beside the
 snapshot it was saved with; buckets come back derived, disjoint and ordered, and a reorder is a
-permutation or a 422.
+permutation or a 422 — and only before the run starts, after which the order is the work queue and
+the route answers 409.
+
+Two per-route guards are walked the same way the CSRF one is, because prose is not a test: every
+mutating route is refused on the **mobile** surface (and every read is *not*, so the activity view
+still works), and the evidence route refuses a re-verification that names a different page.
 """
 
 from __future__ import annotations
@@ -441,6 +446,162 @@ def test_every_mutating_bulk_route_is_refused_without_csrf(scenario):
     assert run.state == "pending_evidence" and run.approved_by is None
     read_back = client.get(f"/stores/{store}/bulk-runs/{run_id}/buckets").json()
     assert [b["id"] for b in read_back] == [b["id"] for b in plan["buckets"]]
+
+
+def test_every_mutating_bulk_route_is_refused_on_the_mobile_surface(scenario):
+    """Publishing at catalog scale is a desktop action — and the reads stay open to mobile.
+
+    Both halves are asserted: dropping ``desktop_only`` from any one mutating route lets a phone
+    fan out to the whole catalog, and adding it to a read breaks the mobile activity view. The CSRF
+    token is sent on every call here, so the *only* thing that can be refusing is the surface.
+    """
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    client = scenario["client"]
+    plan = client.post(
+        f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=_headers(scenario)
+    ).json()
+
+    mobile = dict(_headers(scenario), **{"X-PDPD-Surface": "mobile"})
+    mutating = {
+        "PUT /bulk/autosave": client.put(
+            f"/stores/{store}/bulk/autosave", json={"rule": {"kind": "catalog"}}, headers=mobile
+        ),
+        "POST /bulk/saved-actions": client.post(
+            f"/stores/{store}/bulk/saved-actions", json={"label": "from a phone"}, headers=mobile
+        ),
+        "DELETE /bulk/saved-actions/{id}": client.delete(
+            f"/stores/{store}/bulk/saved-actions/{action['id']}", headers=mobile
+        ),
+        "POST /bulk-runs": client.post(
+            f"/stores/{store}/bulk-runs",
+            json={"saved_bulk_action_id": action["id"]},
+            headers=mobile,
+        ),
+        "POST /bulk-runs/{id}/evidence": client.post(
+            f"/stores/{store}/bulk-runs/{run_id}/evidence",
+            json={"exemplar_version_id": scenario["exemplar_version_id"], "approved": True},
+            headers=mobile,
+        ),
+        "POST /bulk-runs/{id}/start": client.post(
+            f"/stores/{store}/bulk-runs/{run_id}/start", headers=mobile
+        ),
+        "POST /bulk-runs/{id}/buckets": client.post(
+            f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=mobile
+        ),
+        "POST /bulk-runs/{id}/buckets/order": client.post(
+            f"/stores/{store}/bulk-runs/{run_id}/buckets/order",
+            json={"bucket_ids": [b["id"] for b in reversed(plan["buckets"])]},
+            headers=mobile,
+        ),
+    }
+    assert {route: r.status_code for route, r in mutating.items()} == {
+        route: 403 for route in mutating
+    }, {route: (r.status_code, r.text) for route, r in mutating.items()}
+
+    # The reads are deliberately not desktop-only: the mobile activity view can watch a run.
+    reads = {
+        "GET /bulk/autosave": client.get(f"/stores/{store}/bulk/autosave", headers=mobile),
+        "GET /bulk/saved-actions": client.get(
+            f"/stores/{store}/bulk/saved-actions", headers=mobile
+        ),
+        "GET /bulk-runs/{id}": client.get(f"/stores/{store}/bulk-runs/{run_id}", headers=mobile),
+        "GET /bulk-runs/{id}/buckets": client.get(
+            f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=mobile
+        ),
+    }
+    assert {route: r.status_code for route, r in reads.items()} == {
+        route: 200 for route in reads
+    }, {route: (r.status_code, r.text) for route, r in reads.items()}
+
+    # Nothing got through: the run is untouched and the buckets keep pdpd's order.
+    scenario["db"].expire_all()
+    run = scenario["db"].get(BulkRun, uuid.UUID(run_id))
+    assert run.state == "pending_evidence" and run.approved_by is None
+    read_back = client.get(f"/stores/{store}/bulk-runs/{run_id}/buckets").json()
+    assert [b["id"] for b in read_back] == [b["id"] for b in plan["buckets"]]
+
+
+def test_buckets_cannot_be_reordered_once_the_run_is_running(scenario):
+    """The order is the work queue — the route refuses to reshuffle a run in flight (409)."""
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    client, headers = scenario["client"], _headers(scenario)
+
+    plan = client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=headers).json()
+    reversed_ids = [b["id"] for b in reversed(plan["buckets"])]
+    ok = client.post(
+        f"/stores/{store}/bulk-runs/{run_id}/buckets/order",
+        json={"bucket_ids": reversed_ids},
+        headers=headers,
+    )
+    assert ok.status_code == 200, ok.text
+    assert [b["id"] for b in ok.json()] == reversed_ids
+
+    client.post(
+        f"/stores/{store}/bulk-runs/{run_id}/evidence",
+        json={"exemplar_version_id": scenario["exemplar_version_id"], "approved": True},
+        headers=headers,
+    )
+    started = client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers)
+    assert started.status_code == 200 and started.json()["state"] == "running"
+
+    refused = client.post(
+        f"/stores/{store}/bulk-runs/{run_id}/buckets/order",
+        json={"bucket_ids": list(reversed(reversed_ids))},
+        headers=headers,
+    )
+    assert refused.status_code == 409, refused.text
+    assert "in flight" in refused.text
+    read_back = client.get(f"/stores/{store}/bulk-runs/{run_id}/buckets").json()
+    assert [b["id"] for b in read_back] == reversed_ids, "the queue the run started with"
+
+
+def test_re_verifying_with_a_different_page_is_refused_over_http(scenario):
+    """The exemplar is the audit record of the sign-off — a stale run cannot swap pages here."""
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    client, headers = scenario["client"], _headers(scenario)
+    client.post(
+        f"/stores/{store}/bulk-runs/{run_id}/evidence",
+        json={"exemplar_version_id": scenario["exemplar_version_id"], "approved": True},
+        headers=headers,
+    )
+    assert (
+        client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers).json()["state"]
+        == "running"
+    )
+
+    db = scenario["db"]
+    old = db.get(PdpVersion, uuid.UUID(scenario["exemplar_version_id"]))
+    old.live_until = old.live_from
+    db.flush()
+    elsewhere = PdpVersion(
+        store_id=uuid.UUID(store),
+        pdp_id=uuid.UUID(scenario["pdp_ids"][2]),
+        content_hash="a" * 64,
+        fields={"description": "a page nobody signed off on"},
+        kind="published",
+        provenance="pdpd_push",
+    )
+    db.add(elsewhere)
+    db.commit()
+    assert client.get(f"/stores/{store}/bulk-runs/{run_id}").json()["evidence"]["stale"] is True
+
+    refused = client.post(
+        f"/stores/{store}/bulk-runs/{run_id}/evidence",
+        json={"exemplar_version_id": str(elsewhere.id), "approved": True},
+        headers=headers,
+    )
+    assert refused.status_code == 409, refused.text
+    assert "different page" in refused.text
+
+    report = client.get(f"/stores/{store}/bulk-runs/{run_id}").json()
+    assert report["evidence"]["exemplar_version_id"] == scenario["exemplar_version_id"]
+    assert report["can_fan_out"] is False
 
 
 # --- run-time re-resolution ----------------------------------------------------------------------

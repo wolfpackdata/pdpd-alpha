@@ -25,7 +25,7 @@ import datetime as dt
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session as DbSession
 
@@ -38,6 +38,7 @@ __all__ = [
     "RollupRefresh",
     "refresh_rollups",
     "store_rollups",
+    "store_rollup_total",
     "rollup_for",
 ]
 
@@ -145,6 +146,34 @@ def store_rollups(
             .limit(limit)
             .offset(offset)
         )
+    )
+
+
+def store_rollup_total(db: DbSession, *, store_id: uuid.UUID, window: str) -> int:
+    """How many rolled-up SKUs the store actually has for a window — a **measured** population.
+
+    :func:`store_rollups` returns one bounded page, so the length of its result says nothing about
+    the size of the population it came from. A surface that reports "showing N of M" needs a real
+    M; inferring one from a page's length is pdpd stating a number it did not measure, which is the
+    same defect class as a fabricated 0% (issue #71). This is that measurement: a ``count(*)`` over
+    the same ``(store_id, window)`` predicate the page read.
+
+    Its cost is stated plainly rather than wished away. Counting cannot be cheaper than reading the
+    rows counted, so unlike :func:`store_rollups` this read is O(*this store's* population) rather
+    than page-bounded. What bounds it is scoping, not a plan: the count is per-store *and*
+    per-window over an already-narrow derived cache, so it never grows with other tenants' catalogs
+    and never recomputes over the mirror/baseline/version chain. The plan shape is deliberately
+    **not** pinned — see ``test_the_population_count_is_measured_and_scoped`` in the component scale
+    suite for why (a single-store fixture makes the plan a fact about the fixture; Postgres
+    seq-scans it there).
+    """
+    return int(
+        db.scalar(
+            select(func.count())
+            .select_from(MetricsRollup)
+            .where(MetricsRollup.store_id == store_id, MetricsRollup.window == window)
+        )
+        or 0
     )
 
 

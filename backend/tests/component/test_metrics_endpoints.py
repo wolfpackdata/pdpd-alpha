@@ -18,7 +18,7 @@ from sqlalchemy import select
 
 from pdpd.db.models.catalog import Pdp
 from pdpd.db.models.identity import Store, StoreUser, User
-from pdpd.db.models.metrics import MetricsBaseline, MetricsObservation
+from pdpd.db.models.metrics import MetricsBaseline, MetricsObservation, MetricsRollup
 from pdpd.stores import metrics_rollup, tracked_sku
 
 pytestmark = pytest.mark.component
@@ -215,6 +215,91 @@ def test_bad_window_is_422(scenario):
         ).status_code
         == 422
     )
+
+
+# --- the population is measured, never inferred from a page (issue #71, F1) --------------------
+#: The honest "pdpd hasn't attributed this window to a version" payload the rollup pass writes.
+_NO_ATTRIBUTION = {
+    "mixed": False,
+    "version_ids": [],
+    "live_version_id": None,
+    "sole_version_id": None,
+    "interval_start": None,
+    "interval_end": None,
+    "segments": [],
+}
+
+
+def _pad_store_to(db, store_id: uuid.UUID, window: str, extra: int) -> None:
+    """Add ``extra`` more tracked, rolled-up SKUs so the store is bigger than one API page."""
+    for i in range(extra):
+        pdp = Pdp(
+            store_id=store_id,
+            platform_product_id=f"gid://shopify/Product/PAD-{i}",
+            sku=f"PAD-{i:04d}",
+        )
+        db.add(pdp)
+        db.flush()
+        tracked_sku.track_pdpd_published(
+            db, store_id=store_id, pdp_id=pdp.id, at=_NOW - dt.timedelta(days=1)
+        )
+        db.add(
+            MetricsRollup(
+                store_id=store_id,
+                pdp_id=pdp.id,
+                sku=pdp.sku,
+                window=window,
+                deltas={},
+                attribution=_NO_ATTRIBUTION,
+                current_source_report_id=None,
+                current_observed_at=None,
+                computed_at=_NOW,
+            )
+        )
+    db.commit()
+
+
+def test_the_store_read_reports_a_counted_population_not_a_page_length(scenario, db_session):
+    """A store bigger than the API's own page cap still gets its **real** size back.
+
+    The regression for issue #71 F1. ``limit`` caps at 200, so for any real catalog ``len(rows)``
+    is a page and nothing more. A caller that treats it as the population — as the tracker's footer
+    did, printing "Showing 200 of 200 tracked SKUs" over a 5,000-SKU store — is stating a number
+    nobody counted. Every fixture in the suite was smaller than one page, so nothing could catch it.
+    This store is 251 rolled-up SKUs against a 200-row cap.
+    """
+    store_id = uuid.UUID(scenario["store_id"])
+    _pad_store_to(db_session, store_id, "30d", extra=250)
+    c, _ = scenario["admin"]
+
+    first = c.get(f"/stores/{store_id}/metrics", params={"window": "30d", "limit": 200})
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert len(body["rows"]) == 200, "the API must still page — this is not a fix by loading it all"
+    assert body["total"] == 251, "the population is a count, not the length of the page"
+    assert body["has_more"] is True
+
+    # The last page closes the population out exactly: 200 + 51 == the counted total.
+    last = c.get(
+        f"/stores/{store_id}/metrics", params={"window": "30d", "limit": 200, "offset": 200}
+    )
+    assert last.status_code == 200, last.text
+    tail = last.json()
+    assert len(tail["rows"]) == 51
+    assert tail["total"] == 251
+    assert tail["has_more"] is False
+
+
+def test_the_count_is_per_window_not_per_store(scenario, db_session):
+    """The padded SKUs were rolled up for 30d only — a window with fewer rows must say so."""
+    store_id = uuid.UUID(scenario["store_id"])
+    _pad_store_to(db_session, store_id, "30d", extra=10)
+    c, _ = scenario["admin"]
+
+    assert c.get(f"/stores/{store_id}/metrics", params={"window": "30d"}).json()["total"] == 11
+    ninety = c.get(f"/stores/{store_id}/metrics", params={"window": "90d"}).json()
+    assert ninety["total"] == 1, "a 30d-only pad must not inflate the 90d population"
+    assert ninety["has_more"] is False
 
 
 def test_unknown_pdp_is_404(scenario):

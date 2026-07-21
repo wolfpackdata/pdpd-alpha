@@ -8,6 +8,7 @@
 
 import type { KpiCell } from "./cells";
 import { sortValue } from "./cells";
+import { isDeltaNegative, isDeltaPositive } from "./delta";
 
 export type RuleField =
   | "sku"
@@ -103,10 +104,14 @@ export function evalRule(rule: Rule, row: FilterableRow): boolean {
   // The honesty short-circuit: an unknown satisfies no numeric predicate, in either direction.
   if (v == null) return false;
   switch (rule.op) {
+    // A Δ the table renders as `0.0%` must not be swept into "is positive"/"is negative" — the
+    // direction test is the SAME call the cell makes (`./delta`), so display and filter cannot
+    // disagree about one number (issue #71). Raw-value fields keep the plain sign test: an epsilon
+    // measured in percent means nothing against a revenue figure.
     case "is positive":
-      return v > 0;
+      return type === "delta" ? isDeltaPositive(v) : v > 0;
     case "is negative":
-      return v < 0;
+      return type === "delta" ? isDeltaNegative(v) : v < 0;
     case "≥": {
       const n = Number(rule.value);
       return Number.isFinite(n) ? v >= n : true;

@@ -87,8 +87,8 @@ class Storefront:
     changing its own numbers between two reads.
     """
 
-    def __init__(self) -> None:
-        self.transport = MockShopifyTransport(restate_windows=_WINDOWS)
+    def __init__(self, transport: MockShopifyTransport | None = None) -> None:
+        self.transport = transport or MockShopifyTransport(restate_windows=_WINDOWS)
 
     def build(self, platform: str, *, budget=None):
         assert platform == "shopify"
@@ -105,6 +105,46 @@ class Storefront:
     def report_id(self, window: str) -> str | None:
         snapshot = self.transport.report_snapshot(window)
         return None if snapshot is None else snapshot["report_id"]
+
+
+class PatchyReportTransport(MockShopifyTransport):
+    """A platform that **declares** a KPI it cannot always fill — the shape the fixture never had.
+
+    ``generate.py`` writes all four raw fields on every report row, and ``_project_row`` *drops*
+    undeclared fields rather than nulling them, so against the stock fixture the "an unsupplied KPI
+    is absent, never zero-filled" branch below could never execute: every declared KPI was always
+    present. The assertion guarding it was therefore vacuous — it asserted nothing, while the build
+    report claimed it as verified (issue #71, F4).
+
+    Real platforms are patchier than the fixture. Shopify declares sessions store-wide and still
+    returns rows without one. This transport is exactly that case and nothing more:
+    ``supplied_kpis`` keeps declaring ``sessions``, and every other SKU's row simply does not carry
+    one — so the ingest meets a declared-but-missing KPI and must choose absence or a zero.
+    """
+
+    #: The raw report field withheld from half the rows. ``traffic`` in pdpd's own vocabulary.
+    WITHHELD = "sessions"
+
+    def report_snapshot(self, window: str) -> dict | None:
+        snapshot = super().report_snapshot(window)
+        if snapshot is None:
+            return None
+        rows = dict(snapshot["rows"])
+        for i, sku in enumerate(sorted(rows)):
+            if i % 2 == 0:
+                thinned = dict(rows[sku])
+                thinned.pop(self.WITHHELD, None)
+                rows[sku] = thinned
+        out = dict(snapshot)
+        out["rows"] = rows
+        return out
+
+    def withheld_skus(self, window: str) -> set[str]:
+        """The SKUs this transport served without a ``sessions`` figure — read back for the test."""
+        snapshot = self.report_snapshot(window)
+        if snapshot is None:
+            return set()
+        return {sku for sku, raw in snapshot["rows"].items() if self.WITHHELD not in raw}
 
 
 def _pin(monkeypatch, storefront: Storefront) -> None:
@@ -452,9 +492,16 @@ def test_the_mirror_stores_exactly_what_the_platform_reported(
     The flow test asserts fidelity at the API. This asserts it one layer down, over the *whole*
     ingested corpus, so a surface that happened to round-trip correctly cannot hide a mirror that
     zero-filled underneath it.
+
+    It runs against :class:`PatchyReportTransport` rather than the stock fixture on purpose: the
+    zero-fill half of fidelity is only a *claim* unless the platform actually withholds a KPI it
+    declared. The stock fixture never does, so this test used to assert it against a condition that
+    could not arise (issue #71, F4). Now half of every report's rows arrive without ``sessions``,
+    the branch fires on every one of them, and the count below refuses to let it go vacuous again.
     """
     engine = migrated_instance.engine
-    storefront = Storefront()
+    transport = PatchyReportTransport(restate_windows=_WINDOWS)
+    storefront = Storefront(transport)
     _pin(monkeypatch, storefront)
     client = TestClient(wired_app)
 
@@ -476,6 +523,10 @@ def test_the_mirror_stores_exactly_what_the_platform_reported(
         )
     assert observations, "the ingest recorded nothing to check"
 
+    #: How many times the "declared but not supplied for this row" branch actually ran. A guard that
+    #: never fires proves nothing, so this is asserted non-zero at the end.
+    zero_fill_checks = 0
+
     for obs in observations:
         report_row = storefront.report_rows(obs.window).get(obs.sku)
         assert report_row is not None, f"pdpd mirrored {obs.sku} from a report that has no such row"
@@ -492,10 +543,39 @@ def test_the_mirror_stores_exactly_what_the_platform_reported(
                 raw = report_row[_RAW_FIELD[kpi]]
                 assert value == raw, f"{obs.sku}/{obs.window}/{kpi} was not mirrored"
 
-        # The other half of fidelity: a KPI the platform did not supply is ABSENT, never a 0.
+        # The other half of fidelity: a KPI the platform DECLARED but did not put on this row is
+        # ABSENT from the mirror, never a 0. `PatchyReportTransport` withholds `sessions` from half
+        # the rows precisely so this branch has something to run on.
         for kpi in declared[obs.window]:
             if report_row.get(_RAW_FIELD[kpi]) is None:
+                zero_fill_checks += 1
                 assert kpi not in obs.kpis, f"{kpi} was zero-filled instead of left absent"
+
+    # The guard is not vacuous: it ran, on real declared-but-missing KPIs, over real observations.
+    assert zero_fill_checks > 0, (
+        "the 'never zero-filled' assertion never executed — it is asserting nothing (issue #71 F4)"
+    )
+    withheld = {w: transport.withheld_skus(w) for w in _WINDOWS}
+    assert any(withheld.values()), "the patchy transport withheld nothing — the case is not set up"
+    # And the absence is visible from the other side too: the mirrored rows for a withheld SKU
+    # genuinely carry no `traffic` key, while a SKU the platform did fill still does.
+    by_sku_window = {(o.sku, o.window): o for o in observations}
+    checked_pairs = 0
+    for window, skus in withheld.items():
+        for sku in skus:
+            obs = by_sku_window.get((sku, window))
+            if obs is None:
+                continue  # not in the tracked population — nothing was mirrored, nothing to check
+            assert "traffic" not in obs.kpis, f"{sku}/{window} zero-filled a withheld sessions"
+            checked_pairs += 1
+    assert checked_pairs > 0, "no withheld SKU was in the mirrored population"
+    filled = [
+        o for o in observations if o.sku not in withheld.get(o.window, set()) and "units" in o.kpis
+    ]
+    assert filled, "every row was withheld — the negative half of the case is missing"
+    assert any("traffic" in o.kpis for o in filled), (
+        "no row kept its sessions figure, so 'absent' here would not mean anything"
+    )
 
 
 # --- small readers -----------------------------------------------------------------------------

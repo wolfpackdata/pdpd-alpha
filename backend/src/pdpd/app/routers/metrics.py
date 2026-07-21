@@ -126,6 +126,13 @@ class StoreMetricsOut(BaseModel):
     window: str
     limit: int
     offset: int
+    #: The **measured** size of the rolled-up population for this window — a real ``count(*)``,
+    #: not the length of this page. A surface that says "showing N of M" gets its M from here;
+    #: inferring one from ``len(rows)`` would be pdpd asserting a catalog size it never counted
+    #: (issue #71).
+    total: int
+    #: True when rows beyond this page exist. Derived from ``total``, never guessed from the page.
+    has_more: bool
     rows: list[StoreRollupRowOut]
 
 
@@ -246,6 +253,10 @@ def store_metrics(
     An index range scan on ``(store_id, window)`` — never an O(catalog) recompute on this
     interactive path (spec 02 §4). The rows are as fresh as the last rollup pass (the tail of the
     metrics ingest job); an empty list is the honest "nothing tracked / not rolled up yet" state.
+
+    ``total`` is measured, not inferred: a ``count(*)`` over the same indexed predicate. The caller
+    therefore never has to guess the population size from ``len(rows)``, which for any store larger
+    than ``limit`` would be a confidently wrong statement about the merchant's catalog (issue #71).
     """
     if window not in _VALID_WINDOWS:
         raise HTTPException(
@@ -255,6 +266,7 @@ def store_metrics(
     rows = metrics_rollup.store_rollups(
         db, store_id=store_id, window=window, limit=limit, offset=offset
     )
+    total = metrics_rollup.store_rollup_total(db, store_id=store_id, window=window)
     pdp_ids = [r.pdp_id for r in rows]
     identity = _identity_by_pdp(db, store_id, pdp_ids)
     reasons = _tracked_reason_by_pdp(db, store_id, pdp_ids)
@@ -263,6 +275,8 @@ def store_metrics(
         window=window,
         limit=limit,
         offset=offset,
+        total=total,
+        has_more=offset + len(rows) < total,
         rows=[
             StoreRollupRowOut(
                 pdp_id=str(r.pdp_id),

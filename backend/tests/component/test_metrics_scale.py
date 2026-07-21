@@ -228,6 +228,71 @@ def test_the_service_returns_correct_answers_over_the_corpus(migrated_instance, 
         db.close()
 
 
+def test_the_population_count_is_measured_and_scoped(migrated_instance, seeded_corpus):
+    """The store-level population is **counted**, not inferred from a page (issue #71, F1).
+
+    Over 2,000 tracked SKUs a page is 50 or 200 rows; its length says nothing about the catalog.
+    A surface that reports "showing N of M" needs an M somebody measured, so the count has to exist.
+
+    Its cost is stated plainly rather than wished away. Counting cannot be cheaper than reading the
+    rows being counted, so this is the one interactive read that is O(*this store's* population)
+    rather than page-bounded like the three shapes above. It is deliberately **not** held to the
+    plan-shape guard: with a single store in the fixture the ``store_id`` predicate selects every
+    row, so whichever plan Postgres picks is a fact about the fixture, not about the query, and
+    asserting one would be pinning noise. What is asserted instead is the property that actually
+    bounds the cost — the count is scoped to one store *and* one window, so it never grows with
+    other tenants' catalogs, and it is `count(*)` over an already-narrow derived cache rather than
+    a recompute over the mirror/baseline/version chain.
+    """
+    from pdpd.db.session import build_sessionmaker
+    from pdpd.stores import metrics_rollup
+
+    store_id = uuid.UUID(seeded_corpus["store_id"])
+    db = build_sessionmaker(migrated_instance.engine)()
+    try:
+        page = metrics_rollup.store_rollups(db, store_id=store_id, window="30d", limit=200)
+        total = metrics_rollup.store_rollup_total(db, store_id=store_id, window="30d")
+        assert len(page) == 200, "still a page — the count is not a licence to load the catalog"
+        assert total == PDP_COUNT, "the population must be the corpus, not the page"
+        assert total != len(page), "the fixture is too small to distinguish the two numbers"
+        # A window with nothing rolled up counts zero rather than falling back to another window.
+        assert metrics_rollup.store_rollup_total(db, store_id=store_id, window="365d") == 0
+    finally:
+        db.close()
+
+    # Another tenant, its own rolled-up population: the count must not see a row of it.
+    neighbour = seed_connected_store(migrated_instance.engine, email="metrics-neighbour@seed.test")
+    with migrated_instance.engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO pdp (store_id, platform_product_id, sku)
+                SELECT :s, 'nbr-' || g, 'NBR-' || g FROM generate_series(1, 7) AS g
+                """
+            ),
+            {"s": str(neighbour.store_id)},
+        )
+        conn.execute(
+            text(
+                """
+                INSERT INTO metrics_rollup (store_id, pdp_id, sku, "window", deltas, attribution)
+                SELECT :s, p.id, p.sku, '30d', '{}'::jsonb, '{}'::jsonb
+                FROM pdp p WHERE p.store_id = :s
+                """
+            ),
+            {"s": str(neighbour.store_id)},
+        )
+
+    db = build_sessionmaker(migrated_instance.engine)()
+    try:
+        assert metrics_rollup.store_rollup_total(db, store_id=store_id, window="30d") == PDP_COUNT
+        assert (
+            metrics_rollup.store_rollup_total(db, store_id=neighbour.store_id, window="30d") == 7
+        ), "the count leaked across stores — it is not a population, it is a table size"
+    finally:
+        db.close()
+
+
 # --- the guard is not vacuous -----------------------------------------------------------------
 def test_the_guard_actually_catches_a_scan(migrated_instance, seeded_corpus):
     """A negative control: an unindexed predicate on metrics_rollup DOES seq-scan the table."""

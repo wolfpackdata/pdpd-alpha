@@ -134,6 +134,15 @@ export interface StoreMetricsPage {
   window: string;
   limit: number;
   offset: number;
+  /**
+   * The **measured** size of the tracked population for this window — the server's own `count(*)`,
+   * not the length of `rows`. It exists because a surface that says "showing N of M" needs an M it
+   * actually counted: for any store bigger than `limit`, `rows.length` is one page and reporting it
+   * as the catalog size is a fabricated number, exactly like a fabricated `0%` (issue #71).
+   */
+  total: number;
+  /** True when rows exist beyond this page. Derived from `total`, never inferred from `rows`. */
+  has_more: boolean;
   rows: StoreMetricsRow[];
 }
 

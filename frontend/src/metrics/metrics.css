@@ -1,0 +1,456 @@
+/*
+ * The metrics tracker's styling — design 03 tokens only, following the ruled sketch
+ * `docs/design/references/sketches/metrics-tracker.html`.
+ *
+ * The one colour rule that is a product decision, not a taste one: a negative Δ is **coral**
+ * (--caution, the theme accent), never red. A positive Δ is --success. Nothing here paints a
+ * gap in either colour — an unknown is muted text, because colouring it would imply a direction.
+ */
+
+.metrics-tracker {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  color: var(--text-primary);
+}
+
+.mt-muted {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+.mt-error {
+  color: var(--caution);
+  font-size: 0.82rem;
+  margin: 0.5rem 1.25rem;
+}
+.mt-spacer {
+  flex: 1;
+}
+
+/* --- head ------------------------------------------------------------------------------- */
+.mt-head {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 1rem 1.25rem 0;
+}
+.mt-head h1 {
+  font-size: 1.05rem;
+  letter-spacing: 0.04em;
+  margin: 0;
+}
+.mt-sub {
+  color: var(--text-faint);
+  font-size: 0.72rem;
+}
+.mt-win-label {
+  font-size: 0.62rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.mt-win-toggle {
+  display: flex;
+  background: var(--panel-bg-hover);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.mt-win-toggle button {
+  background: none;
+  border: 0;
+  color: var(--text-muted);
+  padding: 0.36rem 0.8rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mt-win-toggle button:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+.mt-win-toggle button.is-active {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.mt-win-toggle button:disabled {
+  color: var(--placeholder);
+  cursor: not-allowed;
+}
+
+/* --- toolbar ---------------------------------------------------------------------------- */
+.mt-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.75rem 1.25rem;
+}
+.mt-chip {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  padding: 0.3rem 0.75rem;
+  cursor: pointer;
+}
+.mt-chip:hover {
+  color: var(--text-primary);
+}
+.mt-chip.is-active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.mt-search input {
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  padding: 0.34rem 0.6rem;
+  width: 12rem;
+}
+.mt-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  padding: 0.36rem 0.75rem;
+  cursor: pointer;
+}
+.mt-badge {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 700;
+  font-size: 0.62rem;
+  border-radius: 99px;
+  padding: 0 0.32rem;
+}
+
+/* --- panels (columns / filter rules) ----------------------------------------------------- */
+.mt-panel {
+  margin: 0 1.25rem 0.75rem;
+  padding: 0.75rem 0.9rem;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.mt-panel-title {
+  font-size: 0.62rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin: 0 0 0.6rem;
+}
+.mt-panel-note {
+  color: var(--text-faint);
+  font-size: 0.68rem;
+  margin: 0.5rem 0 0;
+}
+.mt-col-opt {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  padding: 0.2rem 0;
+}
+.mt-rule {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+.mt-joiner {
+  color: var(--text-faint);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  width: 2.4rem;
+  text-align: right;
+}
+.mt-rule select,
+.mt-rule input {
+  background: var(--panel-bg-hover);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  padding: 0.3rem 0.45rem;
+}
+.mt-panel-actions {
+  display: flex;
+  gap: 0.75rem;
+}
+.mt-panel-actions button,
+.mt-rule button {
+  background: none;
+  border: 0;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+/* --- table ------------------------------------------------------------------------------- */
+.mt-table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-bg);
+}
+.mt-table-wrap table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font-size: 0.78rem;
+}
+.mt-table-wrap thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel-bg-hover);
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  text-align: left;
+  padding: 0.5rem 0.6rem;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--border);
+}
+.mt-table-wrap thead th button {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.mt-table-wrap th.num,
+.mt-table-wrap td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.mt-table-wrap tbody td {
+  padding: 0.42rem 0.6rem;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+}
+.mt-table-wrap tbody tr:hover td {
+  background: var(--panel-bg-hover);
+}
+.mt-sku-btn {
+  background: none;
+  border: 0;
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+  text-decoration: underline dotted;
+}
+.mt-title {
+  color: var(--text-primary);
+}
+.mt-live-link {
+  color: var(--text-muted);
+}
+.mt-live-link:hover {
+  color: var(--text-primary);
+}
+.mt-value {
+  color: var(--text-primary);
+}
+.mt-delta.is-up {
+  color: var(--success);
+}
+/* Negative is coral — the theme accent — never red. */
+.mt-delta.is-down {
+  color: var(--caution);
+}
+.mt-delta.is-flat {
+  color: var(--text-muted);
+}
+.mt-arrow {
+  font-size: 0.6rem;
+  margin-right: 0.2rem;
+}
+/* A stated gap. Deliberately colourless: colouring an unknown would imply a direction. */
+.mt-gap {
+  color: var(--text-faint);
+  font-style: italic;
+}
+.mt-empty-row {
+  text-align: center;
+  color: var(--text-faint);
+  padding: 2rem 0.6rem;
+}
+
+/* --- empty / forbidden ------------------------------------------------------------------- */
+.mt-empty {
+  margin: 1.5rem 1.25rem;
+  padding: 1.5rem;
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+  max-width: 42rem;
+}
+.mt-empty h2 {
+  font-size: 0.95rem;
+  margin: 0 0 0.5rem;
+}
+.mt-empty p {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  margin: 0;
+}
+
+.mt-foot {
+  display: flex;
+  gap: 1.1rem;
+  align-items: center;
+  padding: 0.6rem 1.4rem 0.75rem;
+  color: var(--text-faint);
+  font-size: 0.7rem;
+}
+
+/* --- detail panel ------------------------------------------------------------------------ */
+.mt-detail {
+  margin: 0 1.25rem 1.25rem;
+  padding: 1rem 1.1rem;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.mt-detail-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+}
+.mt-detail-head h2 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.mt-detail-head button {
+  background: none;
+  border: 0;
+  color: var(--text-muted);
+  font-size: 1rem;
+  cursor: pointer;
+}
+.mt-detail-title {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  margin: 0.2rem 0 0;
+}
+.mt-detail h3 {
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin: 1rem 0 0.4rem;
+}
+.mt-detail h4 {
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin: 0.8rem 0 0.35rem;
+}
+.mt-detail-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+.mt-detail-table th,
+.mt-detail-table td {
+  text-align: left;
+  padding: 0.3rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+.mt-window.is-current {
+  border-left: 2px solid var(--accent);
+  padding-left: 0.75rem;
+}
+.mt-gap-block {
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+  padding: 0.65rem 0.8rem;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+.mt-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mt-timeline li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding: 0.32rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+.mt-timeline-kind {
+  color: var(--text-primary);
+  text-transform: uppercase;
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+}
+.mt-timeline-live {
+  color: var(--accent);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.mt-timeline button {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  padding: 0.2rem 0.5rem;
+  cursor: pointer;
+}
+
+/* --- team settings grant ------------------------------------------------------------------ */
+.mt-visibility h2 {
+  font-size: 0.95rem;
+  margin: 0 0 0.4rem;
+}
+.mt-visibility ul {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+}
+.mt-visibility li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.8rem;
+}
+.mt-role {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}

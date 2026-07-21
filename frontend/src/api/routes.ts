@@ -162,3 +162,34 @@ export const bulkRunVersionsPath = (storeId: string, bulkRunId: string): string 
   `${store(storeId)}/bulk-runs/${encodeURIComponent(bulkRunId)}/versions`;
 export const bulkRunRevertPath = (storeId: string, bulkRunId: string): string =>
   `${store(storeId)}/bulk-runs/${encodeURIComponent(bulkRunId)}/revert`;
+
+// --- Metrics / ROI (M5) --------------------------------------------------------------------------
+// The tracker is an **admin surface by default** (spec 08 §6, R7 Q25). Both reads below are gated
+// server-side by `require_metrics_visibility`, so a member without the grant gets a 403 from the
+// API itself — hiding the tab is a courtesy, never the control.
+
+/** The store-level list over the tracked population, read from the precomputed rollup. */
+export const storeMetricsPath = (
+  storeId: string,
+  opts: { window?: string; limit?: number; offset?: number } = {},
+): string => {
+  const params = new URLSearchParams();
+  if (opts.window) params.set("window", opts.window);
+  if (opts.limit != null) params.set("limit", String(opts.limit));
+  if (opts.offset != null) params.set("offset", String(opts.offset));
+  const query = params.toString();
+  return `${store(storeId)}/metrics${query ? `?${query}` : ""}`;
+};
+
+/** One SKU's Δ-vs-baseline and version attribution across the trailing windows (computed live). */
+export const pdpMetricsPath = (storeId: string, pdpId: string, windows?: string[]): string => {
+  const params = new URLSearchParams();
+  for (const w of windows ?? []) params.append("windows", w);
+  const query = params.toString();
+  return `${store(storeId)}/pdps/${encodeURIComponent(pdpId)}/metrics${query ? `?${query}` : ""}`;
+};
+
+// The team surface — seats, and the per-user metrics grant an admin hands out.
+export const teamPath = (storeId: string): string => `${store(storeId)}/team`;
+export const teamMetricsVisibilityPath = (storeId: string, userId: string): string =>
+  `${teamPath(storeId)}/${encodeURIComponent(userId)}/metrics-visibility`;

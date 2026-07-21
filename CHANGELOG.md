@@ -12,6 +12,32 @@ the scannable one.
 
 ### Added
 
+- **Metrics tracker surface and the M5 acceptance flow (M5 unit 4):** the ROI numbers now have a
+  screen. A sortable, filterable, windowed **metrics tracker** built on TanStack Table (ADR 0009)
+  with the design-03 tokens, following the ruled sketch
+  [`docs/design/references/sketches/metrics-tracker.html`](docs/design/references/sketches/metrics-tracker.html):
+  identity columns kept narrow (choosable via a Columns dropdown) so the metrics read to the right,
+  the ruled three metric columns (Revenue · Units · Visitors) each with a **Δ%** computed within the
+  selected window, every column sortable both ways, a **rule builder** behind the Filter button, the
+  three fixed hot filters (top 50 by revenue · biggest gainers · biggest decliners), and Δ% coloured
+  with an up/down arrow — positive green, **negative theme coral, never red**. A **per-SKU detail**
+  shows the irreplaceable pre-edit baseline beside each window's mirrored figures and the **version
+  timeline**, linking straight into the M4 Version Manager; a window whose trailing interval spanned
+  a publish says so and shows each version's live fraction rather than crediting one of them.
+  Visibility stays **admin-by-default with per-user grants** surfaced in team settings and enforced
+  **server-side** — a 403 from the API, never UI-absence. **Honesty is the surface's whole job:**
+  a tracked SKU with nothing mirrored reads *not enough data yet*, a KPI the platform doesn't report
+  reads *unavailable* **with the reason**, a zero baseline yields no percentage at all, and sorting
+  keeps every gap at the bottom in **both** directions — an absence is not a small number, and there
+  is no code path on this surface that turns one into `0%`. The **M5 acceptance test** runs the
+  milestone end to end on a fresh test instance against the mock adapter: reports ingest → the R8
+  population resolves on **both tiers** → an edit captures the baseline → publish → later
+  (restated) reports ingest → the tracker shows the trailing windows, Δ% vs baseline and the version
+  attribution — with the **fidelity assertion** that every mirrored figure equals the platform's own
+  report exactly (revenue keeping its decimal string and currency) — and a free-tier SKU whose paste
+  was never verified has no baseline and does not appear. New API fields: identity and tracked-reason
+  on the store rollup rows, and the baseline identity plus the platform's declared-KPI record on the
+  per-SKU detail. Refs #66.
 - **Trailing windows, Δ% vs baseline, and version attribution (M5 unit 3):** pdpd now answers the
   number the whole product exists to prove — *did this content change earn anything?* (FR-7, spec
   03 §6). Per tracked SKU and trailing window (30/90/365), it computes **Δ% vs the pre-edit

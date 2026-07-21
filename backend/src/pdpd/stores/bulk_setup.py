@@ -28,6 +28,15 @@ Spec 01 §12.1–12.2, spec 03 §4 (issue #75). Three things live here:
   :func:`assert_scope_confirmed` refuses fan-out when the re-resolution contains a page that
   approval never covered; :func:`confirm_run_scope` is how the user signs off on the new set.
 
+* **The bucket plan is part of that approved record, not a derived convenience.** What a fan-out
+  walks is the persisted ``bulk_bucket_member`` rows, which are written once at derivation and then
+  locked — so re-resolving the *rule* at start time says nothing about the *plan*. Two guards make
+  the promise above ("must not be published to ghosts") true rather than nearly true:
+  :func:`scope_for_planning` derives only over ``approved_scope ∩ re-resolution``, so an unapproved
+  page cannot enter a plan even while it is transiently selected; and
+  :func:`assert_plan_within_scope` re-checks the persisted rows at fan-out. Subset, never equality
+  — a plan smaller than the approval is inside the sign-off and is not blocked.
+
 **The exemplar is a reference, never a copy.** ``exemplar_version_id`` is a foreign key into the
 append-only ``pdp_version``; nothing here copies version content, so the saved action can neither
 drift from nor outlive the evidence it names.
@@ -97,6 +106,10 @@ __all__ = [
     "assert_scope_confirmed",
     "confirm_run_scope",
     "SCOPE_CONFIRMABLE_STATES",
+    "PlanOutOfScope",
+    "scope_for_planning",
+    "planned_scope",
+    "assert_plan_within_scope",
 ]
 
 CATALOG = "catalog"
@@ -139,6 +152,18 @@ class ScopeChanged(RuntimeError):
 
     Raised rather than quietly widening: the human signed off on a *set*, and a different set
     needs a fresh look. Satisfiable — :func:`confirm_run_scope` is the re-confirmation.
+    """
+
+
+class PlanOutOfScope(ScopeChanged):
+    """The **persisted bucket plan** covers a page the run's approved scope does not.
+
+    A subclass of :class:`ScopeChanged` because it is the same class of refusal — pdpd will not
+    touch a page on the strength of an approval given for a different set — but it is about the
+    other half of the record: what the *plan* says, not what the *rule* re-resolves to. The plan is
+    what a fan-out actually walks, so it is the set that has to be inside the sign-off.
+    Satisfiable — re-deriving the buckets is the fresh plan (see
+    :func:`assert_plan_within_scope`).
     """
 
 
@@ -733,6 +758,113 @@ def assert_scope_confirmed(
             "approval for. Confirm the new scope before fanning out."
         )
     return resolution
+
+
+def scope_for_planning(run: BulkRun, resolution: Resolution) -> tuple[uuid.UUID, ...]:
+    """The pages a bucket plan may be derived over: ``approved_scope(run) ∩ re-resolution``.
+
+    Derivation reads the selection *now*, so between approval and the click on *derive buckets* a
+    page can drift into the rule's selection. Deriving over the raw re-resolution would write that
+    page into ``bulk_bucket_member`` — and the plan, not the rule, is what a fan-out walks — so an
+    unapproved page could ride into a started run on a plan derived while it was transiently
+    selected. Intersecting first means an unapproved page cannot enter the plan at all.
+
+    The intersection also drops pages that have *left* the selection: a plan is a description of
+    what pdpd will publish to, and a page the rule no longer selects is not that. Order follows the
+    re-resolution, which is deterministic.
+    """
+    approved = set(approved_scope(run))
+    return tuple(pdp_id for pdp_id in resolution.pdp_ids if pdp_id in approved)
+
+
+def _replan_hint(run: BulkRun) -> str:
+    """The way out of a plan refusal, named for the state the run is actually in.
+
+    A refusal a user cannot act on is a dead end, and a dead end is what makes a guard something
+    people route around. Before the run starts, re-deriving the buckets *is* the way out. Past that
+    the plan is locked (:data:`pdpd.stores.bulk_buckets.PLANNABLE_STATES`), so pdpd says the true
+    thing — this run cannot go on — instead of asking for a re-derivation it would refuse.
+    """
+    if run.state in SCOPE_CONFIRMABLE_STATES:
+        return "Re-derive your buckets before fanning out."
+    return (
+        "This run's plan is locked and cannot be re-derived, so it cannot go on; open a new run "
+        "over the scope you want."
+    )
+
+
+def planned_scope(db: DbSession, *, run: BulkRun) -> tuple[uuid.UUID, ...]:
+    """The pages this run's **persisted** bucket plan covers — read from ``bulk_bucket_member``.
+
+    Read from the rows rather than re-derived: this is the set a fan-out would actually walk, so it
+    is the set the guards have to be about.
+    """
+    return tuple(
+        db.execute(
+            select(BulkBucketMember.pdp_id)
+            .where(BulkBucketMember.bulk_run_id == run.id)
+            .order_by(BulkBucketMember.pdp_id)
+        )
+        .scalars()
+        .all()
+    )
+
+
+def assert_plan_within_scope(
+    db: DbSession,
+    *,
+    run: BulkRun,
+    resolution: Resolution | None = None,
+    collection_members: Callable[[str], Iterable[uuid.UUID]] | None = None,
+) -> tuple[uuid.UUID, ...]:
+    """Raise unless the persisted bucket plan is inside what this run was approved over.
+
+    The scope gate (:func:`assert_scope_confirmed`) compares the *rule's re-resolution* against the
+    approval. That is not the same set as the plan: ``bulk_bucket_member`` is written once, at
+    derivation, and then locked, so a page that was in the selection at derivation time stays in
+    the plan even after the rule stops selecting it. The plan is the record of what will be
+    published to — so it gets its own check, and the two together are what makes "pdpd only
+    publishes to pages a human approved" true rather than nearly true.
+
+    Two refusals, both satisfiable by re-deriving the buckets (a run that has not started may
+    always re-derive):
+
+    * **a planned page outside ``approved_snapshot``** — nobody signed off on it. Blocking always,
+      in every state: there is no reading of the record under which pdpd may publish to it.
+    * **a planned page the rule no longer selects** (a *ghost*) — the plan has gone stale against
+      the catalog, and publishing to it would be publishing to a page that has left the selection.
+      Checked only while the run has not started, because that is where re-deriving is possible;
+      past it the plan is the record of work in flight and a refusal would be a dead end pdpd
+      cannot offer a way out of.
+
+    This is a **subset** rule, not equality: a plan smaller than the approved scope is inside the
+    human's sign-off (the removals-only case), and is not blocked. A run with no plan at all is not
+    blocked either — there is nothing yet to be out of scope, and requiring a plan is a separate
+    question (unit 2's).
+    """
+    planned = planned_scope(db, run=run)
+    if not planned:
+        return planned
+    approved = set(approved_scope(run))
+    unapproved = tuple(pdp_id for pdp_id in planned if pdp_id not in approved)
+    if unapproved:
+        raise PlanOutOfScope(
+            f"this run's bucket plan covers {_pages(len(planned))}, including "
+            f"{len(unapproved)} this run has no approval for — the buckets were derived over a "
+            f"selection that has since moved. {_replan_hint(run)}"
+        )
+    if run.state not in SCOPE_CONFIRMABLE_STATES:
+        return planned
+    if resolution is None:
+        resolution = resolve_run_scope(db, run=run, collection_members=collection_members)
+    selected = set(resolution.pdp_ids)
+    ghosts = tuple(pdp_id for pdp_id in planned if pdp_id not in selected)
+    if ghosts:
+        raise PlanOutOfScope(
+            f"this run's bucket plan covers {_pages(len(planned))}, but {len(ghosts)} of them are "
+            f"no longer in the selection — the plan is stale. {_replan_hint(run)}"
+        )
+    return planned
 
 
 def confirm_run_scope(

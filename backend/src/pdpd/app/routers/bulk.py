@@ -267,10 +267,23 @@ def _run_out(db: DbSession, run: BulkRun) -> RunOut:
     # The scope gate is reported whether or not the evidence gate is already refusing: the user is
     # owed both reasons, not whichever one happens to be checked first.
     scope_required = False
+    resolved: setup_service.Resolution | None = None
     try:
-        setup_service.assert_scope_confirmed(db, run=run)
+        resolved = setup_service.assert_scope_confirmed(db, run=run)
     except setup_service.ScopeChanged as exc:
         can_fan_out, scope_required = False, True
+        blocked = blocked or str(exc)
+    except setup_service.SelectionRuleUnresolvable as exc:
+        can_fan_out = False
+        blocked = blocked or str(exc)
+    # The plan gate is its own reason: it is satisfied by re-deriving the buckets, not by
+    # confirming a scope, so it never sets `scope_confirmation_required`. It is reported even when
+    # the scope gate is already refusing, for the same reason the scope gate is reported when the
+    # evidence gate is: the user is owed every reason, not the first one found.
+    try:
+        setup_service.assert_plan_within_scope(db, run=run, resolution=resolved)
+    except setup_service.PlanOutOfScope as exc:
+        can_fan_out = False
         blocked = blocked or str(exc)
     except setup_service.SelectionRuleUnresolvable as exc:
         can_fan_out = False
@@ -528,9 +541,11 @@ def start_run(
 ):
     """Move a run into ``running`` — through the gates, which are the only door.
 
-    Two approvals are checked, both 409 when they refuse: the **evidence** (a hand-verified
-    exemplar that still describes the live page) and the **scope** (the selection has not grown
-    past the set this run was approved over — ``POST …/scope`` is how that one is satisfied).
+    Three approvals are checked, all 409 when they refuse: the **evidence** (a hand-verified
+    exemplar that still describes the live page), the **scope** (the selection has not grown past
+    the set this run was approved over — ``POST …/scope`` is how that one is satisfied), and the
+    **plan** (the persisted buckets cover only approved pages the rule still selects —
+    ``POST …/buckets`` re-derives, which is how that one is satisfied).
     """
     run = _load_run(db, store_id, run_id)
     try:
@@ -582,10 +597,14 @@ def derive_run_buckets(
     _desktop: None = Depends(desktop_only),
     db: DbSession = Depends(get_db),
 ):
-    """Derive buckets over the **re-resolved** target set — pdpd defines them, you order them.
+    """Derive buckets over the approved scope as it resolves now — pdpd defines them, you order.
 
     The rule re-resolved is the **run's own copy** of it, so a plan is always a plan for the run
-    that asked, not for whatever the saved action has since been edited into.
+    that asked, not for whatever the saved action has since been edited into. The plan is then
+    derived over ``approved_scope(run) ∩ re-resolution``
+    (:func:`pdpd.stores.bulk_setup.scope_for_planning`): the plan is the durable list of pages a
+    fan-out walks, so a page the human never approved must not be able to enter it even while it
+    is transiently in the selection.
     """
     run = _load_run(db, store_id, run_id)
     try:
@@ -600,7 +619,7 @@ def derive_run_buckets(
         # No `collections_by_pdp`: pdpd ingests no collection membership yet (issue #80), which is
         # why the plan's announcement reports collections as unavailable rather than as a break
         # that failed.
-        pdp_ids=resolution.pdp_ids,
+        pdp_ids=setup_service.scope_for_planning(run, resolution),
         adapter=_adapter_for_store(db, store_id),
     )
     plan = buckets_service.derive_buckets(facts, exemplar_pdp_id=run.exemplar_pdp_id)

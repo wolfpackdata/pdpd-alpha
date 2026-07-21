@@ -42,6 +42,14 @@ with a page nobody signed off on.
 **Evidence is not the only approval.** The exemplar is a sign-off on a *page*; the run's
 ``approved_snapshot`` is the sign-off on a *set*. :func:`begin_fan_out` checks both, because a
 selection rule that has since grown covers pages the hand-verified page says nothing about.
+
+**And the plan is part of the record, not a derived convenience.** What a fan-out walks is the
+persisted ``bulk_bucket_member`` rows, not a fresh resolution of the rule, so a scope check that
+only compares the rule's re-resolution against the approval leaves the actual target set
+unchecked: a page that drifted into the selection long enough to be derived into the plan, and
+then back out, would be published to with the gate quiet. :func:`begin_fan_out` therefore also
+asserts the persisted plan against the approved scope
+(:func:`pdpd.stores.bulk_setup.assert_plan_within_scope`).
 """
 
 from __future__ import annotations
@@ -63,7 +71,7 @@ from pdpd.db.models.bulk import (
     BulkRun,
 )
 from pdpd.db.models.versions import PdpVersion
-from pdpd.stores.bulk_setup import assert_scope_confirmed
+from pdpd.stores.bulk_setup import assert_plan_within_scope, assert_scope_confirmed
 
 __all__ = [
     "PENDING_EVIDENCE",
@@ -266,14 +274,18 @@ def begin_fan_out(db: DbSession, *, run: BulkRun) -> BulkRun:
     Nothing else in the codebase sets ``bulk_run.state = 'running'``; the fan-out worker (next
     unit) starts here, so "no path may fan out without evidence" is one function, not a habit.
 
-    Two things are approved before a run touches pages, and both are checked here: the **evidence**
-    (a hand-verified exemplar that still describes the live page) and the **scope** (the run's
-    re-resolved target set is still inside what the human signed off on — see
-    :func:`pdpd.stores.bulk_setup.assert_scope_confirmed`). Approving a page says nothing about a
-    set that has grown since.
+    Three things are approved before a run touches pages, and all three are checked here: the
+    **evidence** (a hand-verified exemplar that still describes the live page), the **scope** (the
+    run's re-resolved target set is still inside what the human signed off on — see
+    :func:`pdpd.stores.bulk_setup.assert_scope_confirmed`), and the **plan** (the persisted
+    ``bulk_bucket_member`` rows the fan-out will actually walk — see
+    :func:`pdpd.stores.bulk_setup.assert_plan_within_scope`). Approving a page says nothing about a
+    set that has grown since, and a re-resolution that has settled back says nothing about a plan
+    written while it had not.
     """
     assert_fan_out_allowed(db, run=run)
-    assert_scope_confirmed(db, run=run)
+    resolution = assert_scope_confirmed(db, run=run)
+    assert_plan_within_scope(db, run=run, resolution=resolution)
     if run.state == APPROVED:
         run.started_at = run.started_at or dt.datetime.now(dt.UTC)
     run.state = RUNNING

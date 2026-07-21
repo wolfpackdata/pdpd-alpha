@@ -27,7 +27,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from pdpd.db.models.bulk import BulkRun
+from pdpd.db.models.bulk import BulkBucketMember, BulkRun
 from pdpd.db.models.catalog import Pdp
 from pdpd.db.models.identity import Store, StoreUser, User
 from pdpd.db.models.versions import PdpVersion
@@ -856,3 +856,208 @@ def test_the_user_may_reorder_buckets_but_not_redefine_them(scenario):
         )
         assert r.status_code == 422, r.text
         assert "you order them" in r.text
+
+
+# --- the bucket plan is part of the approved record (D-020) --------------------------------------
+def _approve_evidence(scenario, run_id):
+    r = scenario["client"].post(
+        f"/stores/{scenario['store_id']}/bulk-runs/{run_id}/evidence",
+        json={"exemplar_version_id": scenario["exemplar_version_id"], "approved": True},
+        headers=_headers(scenario),
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _rename(scenario, pdp_id, title):
+    pdp = scenario["db"].get(Pdp, uuid.UUID(pdp_id))
+    pdp.title = title
+    scenario["db"].commit()
+
+
+def _planned_pdp_ids(scenario, run_id) -> set[str]:
+    """The pages the **persisted** plan covers — the set a fan-out will actually walk."""
+    scenario["db"].expire_all()
+    rows = scenario["db"].scalars(
+        select(BulkBucketMember.pdp_id).where(BulkBucketMember.bulk_run_id == uuid.UUID(run_id))
+    )
+    return {str(pdp_id) for pdp_id in rows}
+
+
+def test_a_page_that_drifts_through_the_selection_cannot_ride_into_the_plan(scenario):
+    """The scope gate watches the *rule*; the fan-out walks the *plan*. Both need guarding.
+
+    The hole (B1-prime): ``assert_scope_confirmed`` compares the rule's re-resolution against
+    ``approved_snapshot``, but ``bulk_bucket_member`` is written once at derivation and then locked,
+    and *that* is what a fan-out walks. So a page could drift **into** the selection, be written
+    into the plan by a perfectly normal click on *derive buckets*, and drift back **out** — at which
+    point the re-resolution matches the approval exactly, the scope gate goes quiet, the run starts,
+    and the locked plan contains a page nobody ever signed off on. No adversary required.
+
+    The fix is at derivation: the plan is derived over ``approved_scope ∩ re-resolution``, so the
+    intruder cannot enter it in the first place. **Counterfactual:** revert
+    ``pdp_ids=setup_service.scope_for_planning(run, resolution)`` in ``derive_run_buckets`` to
+    ``pdp_ids=resolution.pdp_ids`` and the plan comes back covering 2 pages instead of 1 — this
+    test fails on ``total_pages``, and the run still starts with the intruder planned.
+    """
+    store = scenario["store_id"]
+    approved_pdp, intruder = scenario["pdp_ids"][0], scenario["pdp_ids"][1]
+    narrow = _put_autosave(scenario, {"kind": "title_pattern", "value": "product 0"}).json()
+    assert narrow["snapshot_size"] == 1, "the run is approved over exactly one page"
+    run_id = _open_run(scenario, narrow["id"]).json()["id"]
+    client, headers = scenario["client"], _headers(scenario)
+    _approve_evidence(scenario, run_id)
+
+    # The page drifts IN — a title edit on the store is all it takes.
+    _rename(scenario, intruder, "Bulk product 0 (variant)")
+    drifted = client.get(f"/stores/{store}/bulk-runs/{run_id}").json()
+    assert drifted["resolution"]["size"] == 2 and drifted["resolution"]["added"] == 1
+    assert drifted["scope_confirmation_required"] is True, "the rule-side gate does see this"
+
+    # The user clicks *derive buckets* — a normal, always-available step, not a bypass.
+    plan = client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=headers)
+    assert plan.status_code == 200, plan.text
+    assert plan.json()["total_pages"] == 1, "the plan is derived over the APPROVED set only"
+    assert _planned_pdp_ids(scenario, run_id) == {approved_pdp}
+
+    # The page drifts back OUT. The rule-side gate now has nothing to say.
+    _rename(scenario, intruder, "Bulk product 1")
+    settled = client.get(f"/stores/{store}/bulk-runs/{run_id}").json()
+    assert settled["resolution"]["added"] == 0 and settled["resolution"]["changed"] is False
+    assert settled["scope_confirmation_required"] is False
+    assert settled["can_fan_out"] is True
+
+    started = client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers)
+    assert started.status_code == 200, started.text
+    assert started.json()["state"] == "running"
+    # The load-bearing assertion: what the run will publish to is only what was approved.
+    assert _planned_pdp_ids(scenario, run_id) == {approved_pdp}
+    assert intruder not in _planned_pdp_ids(scenario, run_id)
+
+
+def test_a_plan_holding_an_unapproved_page_refuses_to_start_however_it_got_there(scenario):
+    """Belt and braces: derivation cannot admit an unapproved page, and fan-out re-checks anyway.
+
+    The first guard is at derivation, so on the live path this row cannot exist. It is written here
+    directly — the way any future path that persists a plan (a resumed derivation, a migration, a
+    worker) could — because a guard only ever exercised through the code path that already prevents
+    the fault is not a second guard. **Counterfactual:** drop the ``assert_plan_within_scope`` call
+    from ``begin_fan_out`` and ``POST /start`` answers 200.
+    """
+    store = scenario["store_id"]
+    intruder = scenario["pdp_ids"][1]
+    narrow = _put_autosave(scenario, {"kind": "title_pattern", "value": "product 0"}).json()
+    run_id = _open_run(scenario, narrow["id"]).json()["id"]
+    client, headers = scenario["client"], _headers(scenario)
+    _approve_evidence(scenario, run_id)
+    plan = client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=headers).json()
+    assert client.get(f"/stores/{store}/bulk-runs/{run_id}").json()["can_fan_out"] is True
+
+    db = scenario["db"]
+    db.add(
+        BulkBucketMember(
+            bulk_run_id=uuid.UUID(run_id),
+            bucket_id=uuid.UUID(plan["buckets"][0]["id"]),
+            pdp_id=uuid.UUID(intruder),
+        )
+    )
+    db.commit()
+
+    report = client.get(f"/stores/{store}/bulk-runs/{run_id}").json()
+    assert report["can_fan_out"] is False
+    assert "no approval for" in report["blocked_reason"]
+    # The plan gate is NOT the scope gate: confirming a scope would not fix this, so pdpd does not
+    # ask for one — it asks for the thing that would.
+    assert report["scope_confirmation_required"] is False
+    assert "Re-derive your buckets" in report["blocked_reason"]
+
+    refused = client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers)
+    assert refused.status_code == 409, refused.text
+    assert "no approval for" in refused.text
+    db.expire_all()
+    assert db.get(BulkRun, uuid.UUID(run_id)).state != "running"
+
+
+def test_a_catalog_that_lost_a_product_is_not_published_to_the_ghost_in_the_plan(scenario):
+    """A page that has left the selection is still in the locked plan — and must not be touched.
+
+    ``bulk_setup``'s own docstring promises "a catalog that lost products must not be published to
+    ghosts". Before this, that was only true of the *rule*: removals are (rightly, D-018) not a
+    blocking scope change, so a run whose plan was derived before the removal started happily and
+    the fan-out walked the plan straight onto the departed page.
+
+    The refusal is **satisfiable and specific**: re-derive, which is a click the user already has.
+    **Counterfactual:** drop the ghost branch of ``assert_plan_within_scope`` and the first
+    ``POST /start`` answers 200 with the ghost still in the plan.
+    """
+    store = scenario["store_id"]
+    ghost = scenario["pdp_ids"][3]
+    action = _put_autosave(scenario, {"kind": "title_pattern", "value": "Bulk product"}).json()
+    assert action["snapshot_size"] == 4
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    client, headers = scenario["client"], _headers(scenario)
+    _approve_evidence(scenario, run_id)
+    plan = client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=headers).json()
+    assert plan["total_pages"] == 4
+    assert ghost in _planned_pdp_ids(scenario, run_id)
+
+    # The product leaves the selection AFTER the plan was written and locked.
+    _rename(scenario, ghost, "Retired widget")
+    report = client.get(f"/stores/{store}/bulk-runs/{run_id}").json()
+    assert report["resolution"] == {
+        **report["resolution"],
+        "size": 3,
+        "snapshot_size": 4,
+        "added": 0,
+        "removed": 1,
+    }
+    assert report["scope_confirmation_required"] is False, "a removal is not a re-approval (D-018)"
+    assert report["can_fan_out"] is False, "but the plan still names the departed page"
+    assert "no longer in the selection" in report["blocked_reason"]
+
+    refused = client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers)
+    assert refused.status_code == 409, refused.text
+    assert "Re-derive your buckets" in refused.text, "a refusal with no way out is a dead end"
+    scenario["db"].expire_all()
+    assert scenario["db"].get(BulkRun, uuid.UUID(run_id)).state != "running"
+
+    # The way out is the one pdpd named, and it needs no scope confirmation.
+    redone = client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=headers)
+    assert redone.status_code == 200, redone.text
+    assert redone.json()["total_pages"] == 3
+    assert _planned_pdp_ids(scenario, run_id) == set(scenario["pdp_ids"][:3])
+
+    started = client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers)
+    assert started.status_code == 200, started.text
+    assert started.json()["state"] == "running"
+    assert ghost not in _planned_pdp_ids(scenario, run_id)
+
+
+def test_a_plan_smaller_than_the_approval_starts_without_a_re_confirmation(scenario):
+    """The plan check is a SUBSET rule. Equality would re-block exactly what D-018 allowed.
+
+    A page leaving the selection keeps the run strictly inside the human's sign-off, so a plan
+    derived over the smaller set is fine: no ``POST …/scope`` is called anywhere in this test, and
+    the run starts. This is the over-blocking guard on the D-020 fix — written as
+    ``planned == approved`` the gate fails this test at ``POST /start`` with a 409.
+    """
+    store = scenario["store_id"]
+    departed = scenario["pdp_ids"][3]
+    action = _put_autosave(scenario, {"kind": "title_pattern", "value": "Bulk product"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    client, headers = scenario["client"], _headers(scenario)
+    _approve_evidence(scenario, run_id)
+
+    _rename(scenario, departed, "Retired widget")
+    plan = client.post(f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=headers).json()
+    assert plan["total_pages"] == 3, "3 planned against 4 approved — smaller, and that is allowed"
+
+    report = client.get(f"/stores/{store}/bulk-runs/{run_id}").json()
+    assert report["scope_confirmation_required"] is False
+    assert report["blocked_reason"] is None
+    assert report["can_fan_out"] is True
+
+    started = client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers)
+    assert started.status_code == 200, started.text
+    assert started.json()["state"] == "running"
+    assert departed not in _planned_pdp_ids(scenario, run_id)

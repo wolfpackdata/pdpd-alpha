@@ -207,3 +207,69 @@ class MetricsBaseline(Base):
         # two racing first-edits cannot both capture a snapshot.
         sa.UniqueConstraint("pdp_id", name="uq_metrics_baseline_one_per_pdp"),
     )
+
+
+class MetricsRollup(Base):
+    """The precomputed trailing-window ROI answer per (PDP, window) — the interactive cache (FR-7).
+
+    FR-7's store-level surface — *did the content changes earn anything, across the tracked
+    population?* — must not recompute the mirror → baseline → Δ% → version-attribution chain for
+    every SKU on an interactive request: that would be O(catalog) on a page load (spec 02 §4). This
+    table is where a **rollup job** parks that answer so the interactive read is a single indexed
+    scan keyed on ``(store_id, window)``, paged, never a sweep.
+
+    Unlike every other metrics table this one is a **derived cache, not a record** — it is
+    recomputed (upserted) each rollup pass from the append-only sources (``metrics_observation``,
+    ``metrics_baseline``, ``pdp_version``), and it is deliberately *not* append-only: it carries no
+    immutability trigger, and a stale row is simply overwritten. It is never a source of truth and
+    never the thing pdpd attributes from — the per-SKU detail view recomputes live off the same
+    indexed primitives (which are themselves cheap for one SKU), so the cache can be rebuilt or
+    dropped without losing any fact.
+
+    **Honesty survives the cache.** ``deltas`` is ``{kpi: {current, baseline, delta_pct, state}}``
+    where ``delta_pct`` is ``null`` and ``state`` is ``not_enough_data`` whenever the current window
+    or the baseline lacks the KPI — never a zero-filled 0%. A KPI the platform never supplied is
+    simply absent from the bag. ``attribution`` records which version(s) were live over the window's
+    trailing interval and whether it is ``mixed`` (spanned a publish) — the aggregate is never
+    silently credited to one version.
+    """
+
+    __tablename__ = "metrics_rollup"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    store_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("store.id"), nullable=False, index=True
+    )
+    pdp_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("pdp.id"), nullable=False, index=True)
+    # The SKU the rollup is keyed on, recorded for the surface and for provenance legibility.
+    sku: Mapped[str | None] = mapped_column(sa.String(255))
+    window: Mapped[str] = mapped_column(METRICS_WINDOW, nullable=False)
+
+    # {kpi: {current, baseline, delta_pct (nullable), state}} — the per-KPI trailing value and its
+    # Δ% vs the pre-edit baseline. ``state`` is one of ok / not_enough_data / baseline_zero.
+    deltas: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=sa.text("'{}'::jsonb")
+    )
+    # {mixed, version_ids, live_version_id, interval_start, interval_end, segments} — the temporal
+    # version attribution over the window's trailing interval.
+    attribution: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=sa.text("'{}'::jsonb")
+    )
+    # Provenance of the current snapshot this rollup summarizes (NULL when there is no observation
+    # for the window yet — the honest "not enough data" state).
+    current_source_report_id: Mapped[str | None] = mapped_column(sa.String(255))
+    current_observed_at: Mapped[dt.datetime | None] = mapped_column(sa.DateTime(timezone=True))
+
+    # When this rollup row was last recomputed — the cache's freshness stamp.
+    computed_at: Mapped[dt.datetime] = mapped_column(
+        sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+    )
+    created_at: Mapped[dt.datetime] = created_at()
+
+    __table_args__ = (
+        # One rollup row per (PDP, window) — the upsert target for a rollup pass.
+        sa.UniqueConstraint("pdp_id", "window", name="uq_metrics_rollup_pdp_window"),
+        # The store-level surface: every tracked SKU's rollup for a window, paged by pdp_id — an
+        # index range scan on (store_id, window), never an O(catalog) recompute (spec 02 §4).
+        sa.Index("ix_metrics_rollup_store_window", "store_id", "window", "pdp_id"),
+    )

@@ -45,6 +45,10 @@ class RoleChange(BaseModel):
     role: str
 
 
+class MetricsVisibilityChange(BaseModel):
+    metrics_visibility: bool
+
+
 @router.get("/{store_id}/team", response_model=TeamView)
 def get_team(
     store_id: uuid.UUID,
@@ -91,6 +95,39 @@ def set_role(
     if seat is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no such seat")
     seat.role = payload.role
+    db.flush()
+    email = db.scalar(select(User.email).where(User.id == user_id))
+    return Seat(
+        user_id=str(seat.user_id),
+        email=email,
+        role=seat.role,
+        metrics_visibility=seat.metrics_visibility,
+    )
+
+
+@router.post("/{store_id}/team/{user_id}/metrics-visibility", response_model=Seat)
+def set_metrics_visibility(
+    store_id: uuid.UUID,
+    user_id: uuid.UUID,
+    payload: MetricsVisibilityChange,
+    _admin: StoreUser = Depends(require_admin),
+    _csrf=Depends(require_csrf),
+    db: DbSession = Depends(get_db),
+) -> Seat:
+    """Grant or revoke a member's metrics/ROI access (R7 Q25, spec 08 §6). Admin-only, CSRF-gated.
+
+    Metrics are admin-by-default; this is how an admin opens the surface to a ``regular`` member (or
+    closes it again). It writes the seat's ``metrics_visibility`` flag that
+    :func:`pdpd.auth.dependencies.require_metrics_visibility` enforces server-side — so the grant is
+    a real permission, not a UI toggle. Setting it on an admin's seat is a harmless no-op (an admin
+    already sees metrics by role).
+    """
+    seat = db.scalar(
+        select(StoreUser).where(StoreUser.store_id == store_id, StoreUser.user_id == user_id)
+    )
+    if seat is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="no such seat")
+    seat.metrics_visibility = payload.metrics_visibility
     db.flush()
     email = db.scalar(select(User.email).where(User.id == user_id))
     return Seat(

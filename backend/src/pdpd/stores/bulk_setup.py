@@ -35,7 +35,16 @@ Spec 01 §12.1–12.2, spec 03 §4 (issue #75). Three things live here:
   :func:`scope_for_planning` derives only over ``approved_scope ∩ re-resolution``, so an unapproved
   page cannot enter a plan even while it is transiently selected; and
   :func:`assert_plan_within_scope` re-checks the persisted rows at fan-out. Subset, never equality
-  — a plan smaller than the approval is inside the sign-off and is not blocked.
+  — a plan smaller than the approval is inside the sign-off and is not blocked. And a run must
+  **have** a plan to start at all (:func:`assert_plan_exists`, issue #81): without one it would go
+  ``running`` with nothing to walk and, because the plan locks at ``running``, could never be
+  planned again.
+
+* **The evidence page is one of the pages the run covers.** An exemplar outside the approved set
+  proves the treatment somewhere the run will never go, and the bucket order is measured against
+  its template — so :func:`assert_exemplar_in_scope` refuses at fan-out, the evidence gate refuses
+  it at the moment it is supplied, and :func:`confirm_run_scope` refuses a confirmation that would
+  drop it out.
 
 **The exemplar is a reference, never a copy.** ``exemplar_version_id`` is a foreign key into the
 append-only ``pdp_version``; nothing here copies version content, so the saved action can neither
@@ -874,9 +883,10 @@ def assert_plan_within_scope(
       cannot offer a way out of.
 
     This is a **subset** rule, not equality: a plan smaller than the approved scope is inside the
-    human's sign-off (the removals-only case), and is not blocked. A run with no plan at all is not
-    blocked either — there is nothing yet to be out of scope, and requiring a plan is a separate
-    question (unit 2's).
+    human's sign-off (the removals-only case), and is not blocked. A run with **no** plan is not
+    blocked here either — nothing can be out of a scope it does not describe — and that is a
+    different question, answered next door: :func:`assert_plan_exists` refuses to start a run with
+    no plan at all (issue #81).
     """
     planned = planned_scope(db, run=run)
     if not planned:

@@ -12,6 +12,23 @@ the scannable one.
 
 ### Fixed
 
+- **Stop now stops a run inside the bucket it is publishing, and the worker cannot erase it (M6
+  unit 2):** `POST …/bulk-runs/{id}/stop` is offered on a `running` run, but the worker never
+  re-read the run's state inside its per-page loop and both of its terminal writes were
+  unconditional. Measured on database rows: a Stop committed mid-bucket landed (`state=done`), the
+  worker published and **billed two more pages after it**, then wrote the state back to
+  `paused_between_buckets` — an ended run, in flight and continuable again — and overwrote
+  `run.totals`, destroying `stopped_by_user` and `planned`, the only durable record that a human
+  stopped the run. Buckets are not small (`DEFAULT_TRANCHE_SIZE = 250` is only the fallback; a
+  tag/template bucket over a real catalog is tens of thousands of pages), so the window was an
+  unbounded number of live-store writes and credit events after the merchant said stop. The worker
+  now re-reads the run's state before every page and puts the claim down when a human has ended the
+  run, and its `paused_between_buckets` / `done` writes are one guarded compare-and-set against
+  `state = running`, so a stop committed by another session can never be overwritten. The page
+  already in flight finishes — abandoning it mid-page would leave a storefront field written with
+  no version and no meter event behind it — so the bound is one page, and that page is billed
+  exactly once, as always. Refs #76.
+
 - **A run can no longer start with an empty plan and become unpublishable (M6 unit 2):** confirming
   a moved scope drops the bucket plan (it described the old set — correct), but the run report then
   said `can_fan_out: true`, `start` answered 200, and the run sat `running` with zero

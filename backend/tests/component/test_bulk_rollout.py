@@ -431,6 +431,153 @@ def test_stop_between_buckets_keeps_the_plan_and_the_ledger(migrated_instance):
     assert len(_outcomes(engine, fx)) == 2
 
 
+@pytest.mark.parametrize(
+    "stop_at",
+    [0, 2],
+    ids=["stop-inside-the-bucket", "stop-on-the-bucket's-last-page"],
+)
+def test_a_stop_pressed_mid_bucket_stops_the_run_and_survives_the_worker(
+    migrated_instance, stop_at
+):
+    """Stop while a bucket is *running*: nothing more publishes, and the stop is not overwritten.
+
+    ``POST …/stop`` is reachable on a ``running`` run, and a bucket is not small — so a stop the
+    worker only notices at the bucket boundary is an unbounded number of live-store writes and
+    credit events after the merchant said stop. The Stop here commits from a second session in the
+    middle of a page (after its platform write, before its version commit), exactly as a click
+    during a run does — once on the bucket's **first** page, which the per-page re-read must catch,
+    and once on its **last**, which only the guarded terminal write can catch.
+
+    **Counterfactual:** drop the per-page re-read of ``run.state`` and the first case fails (the
+    rest of the bucket publishes and bills after the stop); make the ``paused_between_buckets``
+    write unconditional again and the second fails three ways — the run comes back
+    ``paused_between_buckets``, which is continuable though a human ended it, and
+    ``stopped_by_user`` / ``planned`` are erased from ``run.totals``.
+    """
+    engine = migrated_instance.engine
+
+    class _StopMidPageAdapter(MockShopifyAdapter):
+        """Presses Stop from another session while one page is in flight."""
+
+        armed = False
+        stop_url = ""
+
+        def read_public_page(self, url):  # type: ignore[override]
+            result = super().read_public_page(url)
+            if type(self).armed and url == type(self).stop_url:
+                type(self).armed = False
+                with build_sessionmaker(engine)() as db:
+                    progress_service.stop_run(db, run=db.get(BulkRun, fx.run_id))
+                    db.commit()
+            return result
+
+    adapter = _StopMidPageAdapter()
+    fx = _seed_rollout(
+        migrated_instance,
+        adapter,
+        buckets=(_DEFAULT_TEMPLATE_GIDS[:3], _DEFAULT_TEMPLATE_GIDS[3:4]),
+    )
+    job_id = _start(engine, fx)
+
+    # The bucket is walked in pdp-id order, so the page to stop inside is resolved from that order
+    # rather than from the gid order the fixture happens to seed in.
+    with build_sessionmaker(engine)() as db:
+        walk_order = list(
+            db.execute(
+                select(Pdp.id, Pdp.url)
+                .where(Pdp.id.in_([fx.pages[gid][0] for gid in _DEFAULT_TEMPLATE_GIDS[:3]]))
+                .order_by(Pdp.id)
+            )
+        )
+    stopped_in, _stop_url = walk_order[stop_at]
+    _StopMidPageAdapter.stop_url = _stop_url
+    _StopMidPageAdapter.armed = True
+    #: The pages the run had already started when the stop landed — that page and the ones before
+    #: it. Nothing after them may exist anywhere.
+    expected = {pdp_id for pdp_id, _url in walk_order[: stop_at + 1]}
+
+    _worker(migrated_instance, adapter).run_once()
+
+    # 1. The user's transition stands — the worker did not put an ended run back in flight.
+    assert _run_state(engine, fx) == "done"
+    with build_sessionmaker(engine)() as db:
+        run = db.get(BulkRun, fx.run_id)
+        assert run.totals["stopped_by_user"] is True, "the worker erased the record of the stop"
+        assert run.totals["planned"] == 4
+        # …over an intact plan: stop is a transition, never data loss.
+        assert len(setup_service.planned_scope(db, run=run)) == 4
+        # The report is still counted from the ledger, so it says what the run really did.
+        assert progress_service.run_progress(db, run=run).totals["published"] == len(expected)
+
+    # 2. The stop stopped the publishing, inside the bucket: only the pages already in flight
+    #    landed, and the bucket that was never reached was never touched.
+    outcomes = _outcomes(engine, fx)
+    assert set(outcomes) == expected, "pages were published after the user stopped the run"
+    assert _publish_meters(engine, fx) == len(expected), (
+        "pages were billed after the user stopped the run"
+    )
+    for gid in _DEFAULT_TEMPLATE_GIDS:
+        pdp_id = fx.pages[gid][0]
+        if pdp_id in expected:
+            continue
+        assert _run_versions(engine, fx, pdp_id) == []
+        assert adapter.read_product(gid).description_html == fx.pages[gid][1]
+
+    # 3. The claim itself is not an error: there was simply nothing more to do.
+    assert _job(engine, job_id).state == "succeeded"
+
+
+def test_a_stop_on_the_last_page_survives_the_runs_own_finish(migrated_instance):
+    """The finishing write is guarded too: a run that ends ``done`` keeps *whose* done it was.
+
+    When the stop lands on the last page of the last bucket, both the user's ``stop_run`` and the
+    worker's ``_finish_run`` want to write ``done`` — but only one of them writes ``planned`` and
+    ``stopped_by_user``, and that record is the only durable trace that a human ended this run.
+
+    **Counterfactual:** assign ``run.totals`` unconditionally in ``_finish_run`` and this fails:
+    the state still reads ``done``, so nothing looks wrong, while the record now says the run ran
+    to its end by itself.
+    """
+    engine = migrated_instance.engine
+
+    class _StopOnLastPageAdapter(MockShopifyAdapter):
+        armed = False
+        stop_url = ""
+
+        def read_public_page(self, url):  # type: ignore[override]
+            result = super().read_public_page(url)
+            if type(self).armed and url == type(self).stop_url:
+                type(self).armed = False
+                with build_sessionmaker(engine)() as db:
+                    progress_service.stop_run(db, run=db.get(BulkRun, fx.run_id))
+                    db.commit()
+            return result
+
+    adapter = _StopOnLastPageAdapter()
+    fx = _seed_rollout(migrated_instance, adapter, buckets=(_DEFAULT_TEMPLATE_GIDS[:2],))
+    _start(engine, fx)
+    with build_sessionmaker(engine)() as db:
+        urls = list(
+            db.scalars(
+                select(Pdp.url)
+                .where(Pdp.id.in_([fx.pages[gid][0] for gid in _DEFAULT_TEMPLATE_GIDS[:2]]))
+                .order_by(Pdp.id)
+            )
+        )
+    _StopOnLastPageAdapter.stop_url = urls[-1]
+    _StopOnLastPageAdapter.armed = True
+
+    _worker(migrated_instance, adapter).run_once()
+
+    assert _run_state(engine, fx) == "done"
+    with build_sessionmaker(engine)() as db:
+        totals = db.get(BulkRun, fx.run_id).totals
+    assert totals["stopped_by_user"] is True, "the finishing write erased the record of the stop"
+    assert totals["planned"] == 2
+    assert len(_outcomes(engine, fx)) == 2
+    assert _publish_meters(engine, fx) == 2
+
+
 # --- the money property --------------------------------------------------------------------------
 def test_a_killed_run_resumes_without_double_publishing_or_double_billing(migrated_instance):
     """Kill the worker mid-bucket, re-drive it, and count: one version and one credit per page.

@@ -133,6 +133,12 @@ def stop_run(db: DbSession, *, run: BulkRun) -> BulkRun:
     planned and not done", which is what happened. Nothing is deleted, and nothing is marked as an
     outcome that never occurred — a page pdpd did not touch has no ``bulk_page_outcome`` row, and
     that absence is the honest statement.
+
+    Stopping a ``running`` run reaches into the bucket being published, not only the pause after
+    it: :func:`pdpd.workers.bulk_publish.run_bulk_publish` re-reads this state before each page and
+    puts the claim down, and its terminal writes are guarded so they cannot overwrite the state and
+    totals written here. The page already in flight when this commits finishes — that is the bound,
+    and it is one page.
     """
     if run.state not in STOPPABLE_STATES:
         raise RunControlError(

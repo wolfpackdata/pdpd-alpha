@@ -9,7 +9,10 @@ than careful:
   worker's shape, not a flag: when a bucket finishes and another remains, the run goes
   ``paused_between_buckets`` and the job **succeeds**. Continuing is a human act
   (:func:`pdpd.stores.bulk_progress.continue_run`) that enqueues the next claim. Stop and continue
-  are state transitions over a plan and a ledger that never move — nothing is lost either way.
+  are state transitions over a plan and a ledger that never move — nothing is lost either way. A
+  stop pressed **while a bucket is running** is honoured too: the run's state is re-read from the
+  database before every page, and once a human has ended the run the claim publishes nothing more
+  and writes nothing of the run, so their state and their totals are what the record keeps.
 
 * **The fan-out walks the persisted plan, never a fresh resolution.** Buckets in ``user_order``,
   pages from ``bulk_bucket_member``. The selection rule is not re-run here: unit 1 established that
@@ -42,7 +45,7 @@ import datetime as dt
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session as DbSession
 
 from pdpd.adapters.errors import RateBudgetExceeded
@@ -209,6 +212,73 @@ def _progress(db: DbSession, *, run: BulkRun, bucket_id: uuid.UUID | None) -> di
     }
 
 
+def _persisted_state(db: DbSession, run: BulkRun) -> str:
+    """The run's state **as the database has it now**, not as this session last read it.
+
+    The worker's session is long-lived and ``expire_on_commit`` is off, so ``run.state`` in memory
+    is whatever it was when the claim started. The user's Stop
+    (:func:`pdpd.stores.bulk_progress.stop_run`) commits from another session, and a stop that the
+    worker cannot see is a stop that does not stop anything.
+    """
+    state = db.scalar(select(BulkRun.state).where(BulkRun.id == run.id))
+    return str(state) if state is not None else str(run.state)
+
+
+def _claim_terminal_state(
+    db: DbSession,
+    *,
+    run: BulkRun,
+    state: str,
+    totals: dict,
+    started_at: dt.datetime | None = None,
+) -> bool:
+    """Settle the run **only while it is still ``running``** — one guarded, atomic UPDATE.
+
+    Either the row is still ``running`` and the worker settles it, or a human ended the run first
+    and the worker writes nothing: their state stands, and so do the ``stopped_by_user`` /
+    ``planned`` totals that are the only durable record that a person stopped this run. Guarding in
+    the ``WHERE`` rather than on a prior read is what makes it a race the worker cannot lose the
+    wrong way — the row is locked for the compare-and-set.
+    """
+    values: dict = {"state": state, "totals": totals}
+    if started_at is not None:
+        values["started_at"] = started_at
+    result = db.execute(
+        update(BulkRun).where(BulkRun.id == run.id, BulkRun.state == RUNNING).values(**values)
+    )
+    db.refresh(run)
+    return bool(result.rowcount)
+
+
+def _stopped_mid_bucket(
+    db: DbSession,
+    *,
+    job: Job,
+    run: BulkRun,
+    bucket: BulkBucket,
+    published: int,
+    skipped: int,
+    failed: int,
+) -> BulkPublishOutcome:
+    """The user stopped the run while this bucket was being published: put the claim down.
+
+    Nothing of the run is written — not its state, not its totals. The bucket keeps the pages it
+    did (their outcome rows) and the pages it never reached keep having no outcome row, which is
+    the same honest record a stop between buckets leaves.
+    """
+    db.refresh(run)
+    queue.finish_job(db, job, progress=_progress(db, run=run, bucket_id=bucket.id))
+    db.commit()
+    return BulkPublishOutcome(
+        state="succeeded",
+        run_state=run.state,
+        bucket_id=bucket.id,
+        published=published,
+        skipped=skipped,
+        failed=failed,
+    )
+
+
 def run_bulk_publish(
     db: DbSession, job: Job, adapter: PlatformAdapter, seams: Seams
 ) -> BulkPublishOutcome:
@@ -217,6 +287,13 @@ def run_bulk_publish(
     Returns when the bucket is finished (``succeeded`` — the run is either
     ``paused_between_buckets`` or ``done``) or when the store's platform budget is exhausted
     (``paused``, cursor preserved).
+
+    **Stop is honoured inside the bucket, not only between buckets.** ``POST …/stop`` is reachable
+    on a ``running`` run, so the run's state is re-read from the database before each page and the
+    claim returns without publishing, billing or writing the run once a human has ended it. The
+    page already in flight when the stop commits finishes — abandoning it mid-page would leave a
+    field written to the storefront with no version and no meter event behind it — so the bound is
+    one page, not a bucket.
     """
     payload = job.payload or {}
     run_id = uuid.UUID(str(payload["bulk_run_id"]))
@@ -266,6 +343,19 @@ def run_bulk_publish(
 
     published = skipped = failed = 0
     for pdp_id in remaining:
+        if _persisted_state(db, run) != RUNNING:
+            # The user pressed Stop while this bucket was running. Their transition is committed
+            # and it wins: no further page is published or billed, and the run's own row is left
+            # exactly as they left it.
+            return _stopped_mid_bucket(
+                db,
+                job=job,
+                run=run,
+                bucket=bucket,
+                published=published,
+                skipped=skipped,
+                failed=failed,
+            )
         pdp = db.get(Pdp, pdp_id)
         if pdp is None:  # pragma: no cover - a member row's FK guarantees the page exists
             continue
@@ -357,8 +447,24 @@ def run_bulk_publish(
             failed=failed,
         )
 
-    run.state = PAUSED_BETWEEN_BUCKETS
-    run.totals = pipeline.run_totals(pipeline.bucket_reports(db, bulk_run_id=run.id))
+    settled = _claim_terminal_state(
+        db,
+        run=run,
+        state=PAUSED_BETWEEN_BUCKETS,
+        totals=pipeline.run_totals(pipeline.bucket_reports(db, bulk_run_id=run.id)),
+    )
+    if not settled:
+        # A stop committed while the bucket's last page was publishing. Pausing the run now would
+        # put an ended run back into ``CONTINUABLE_STATES`` and overwrite the record of the stop.
+        return _stopped_mid_bucket(
+            db,
+            job=job,
+            run=run,
+            bucket=bucket,
+            published=published,
+            skipped=skipped,
+            failed=failed,
+        )
     queue.finish_job(db, job, progress=_progress(db, run=run, bucket_id=bucket.id))
     db.commit()
     return BulkPublishOutcome(
@@ -373,12 +479,22 @@ def run_bulk_publish(
 
 
 def _finish_run(db: DbSession, *, job: Job, run: BulkRun) -> BulkPublishOutcome:
-    """Every bucket settled: the run is ``done`` and carries its measured totals."""
+    """Every bucket settled: the run is ``done`` and carries its measured totals.
+
+    Unless a human stopped it first — then the write is refused by
+    :func:`_claim_terminal_state` and their run row, ``stopped_by_user`` and all, stands. Both
+    outcomes are ``done``; the difference is whose account of the run survives.
+    """
+    db.refresh(run)
     reports = pipeline.bucket_reports(db, bulk_run_id=run.id)
     totals = pipeline.run_totals(reports)
-    run.state = DONE
-    run.totals = totals
-    run.started_at = run.started_at or dt.datetime.now(dt.UTC)
+    _claim_terminal_state(
+        db,
+        run=run,
+        state=DONE,
+        totals=totals,
+        started_at=run.started_at or dt.datetime.now(dt.UTC),
+    )
     queue.finish_job(db, job, progress=_progress(db, run=run, bucket_id=None))
     db.commit()
     return BulkPublishOutcome(

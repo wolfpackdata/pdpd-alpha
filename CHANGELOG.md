@@ -12,6 +12,41 @@ the scannable one.
 
 ### Fixed
 
+- **The bucket plan is part of what the human approved (M6 unit 1):** the scope gate compared the
+  selection rule's **re-resolution** against the run's approved set — but what decides which pages a
+  run touches is the **persisted bucket plan** (`bulk_bucket_member`), which is written once at
+  derivation and then locked, and nothing reconciled the two. So a page could drift *into* the
+  selection, be written into the plan by an ordinary click on *derive buckets*, and drift back
+  *out*: the re-resolution then matched the approval exactly, the gate went quiet, the run started,
+  and the locked plan named a page nobody signed off on. No adversary and no unusual sequence
+  required — a title edit on the store is enough. Two guards now stand where one did.
+  **Derivation cannot admit an unapproved page:** buckets are derived over
+  `approved_scope(run) ∩ re-resolution`, so a transiently selected page never enters the plan.
+  **Fan-out asserts the plan it will actually walk:** `begin_fan_out` checks the persisted
+  `bulk_bucket_member` rows against the approved scope, and the run report shows the same reason
+  before the user clicks *start*. The check is a **subset** rule with a staleness clause, never
+  equality — a plan *smaller* than the approval is inside the human's sign-off and is not blocked,
+  which is exactly the removals-only case that deliberately starts without a re-confirmation. A
+  planned page the rule no longer selects is refused as **stale**, which finally makes
+  `bulk_setup`'s own promise — *a catalog that lost products must not be published to ghosts* —
+  true of the plan and not only of the rule. Both refusals are **satisfiable and specific**: they
+  name re-deriving the buckets, a click the user already has, and past the planning states (where
+  the plan is locked and cannot be re-derived) pdpd says that instead of asking for something it
+  would refuse. Component tests replay both drifts end to end over HTTP and assert against the
+  persisted rows, and a fourth asserts the removals-only case still starts with no scope
+  confirmation anywhere in it, so neither the hole nor an over-correction can return quietly.
+  Refs #75.
+
+- **The bucket announcement states what pdpd did, not a ranking it never made (M6 unit 1):** a
+  derived plan announced the chosen dimension as *"the catalog's clearest natural break here"* — a
+  comparative claim across six dimensions, of which pdpd typically measured two and *looked at*
+  only the ones up to the first that worked (the search stops at its first hit; collection
+  membership it cannot read at all, #80). The announcement now names the dimension it split by and
+  the procedure that chose it, the dimensions it tried first and the measured reason they were not
+  usable, the ones it has no data for, and the ones it stopped before — with no claim about how
+  those compare. Same rule the size-fallback copy already followed: a finding only about what was
+  measured. Refs #75.
+
 - **Cross-milestone hand-offs land on what they named (M5 hardening, unit 2):** both links between
   the metrics tracker and the Version Manager accepted an identifier and threw it away, so a button
   that promised *"open this version"* delivered a tab switch. **Editor/tracker → Version Manager:**

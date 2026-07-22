@@ -296,6 +296,21 @@ the scannable one.
     sets a two-and-a-half-page cap and asserts the ledger stops at two pages and never crosses the
     daily ceiling; under the `headroom <= 0` weakening it is the only failing test in the file. No
     code changed — the shipped predicate was already correct. Refs #77.
+  - **From the unit's independent verification, round 5** — the money invariant's own test carried a
+    docstring stating a measurement nobody can reproduce.
+    `test_a_killed_run_bills_each_published_page_exactly_once` claimed that dropping the
+    `settled_pages` consult *"was run"* and sent *"the debit count to 6 against 4 published pages,"*
+    failing both of its asserts. Verification ran both literal readings of that mutation and got
+    neither number: the run never reaches `done`, so the test fails earlier, at the state assert, and
+    the double-billing it describes is not merely unobserved but **structurally impossible** —
+    `record_outcome` inserts into `bulk_page_outcome` under the unique `(bulk_run_id, pdp_id)`, so a
+    re-walked page's version, debit and outcome roll back together and cannot leave a second debit.
+    The docstring now states the guard it actually holds — the consult, and the constraint behind it
+    saying the same thing — and hands the out-of-transaction counterfactual to
+    `test_the_meter_event_and_the_version_commit_are_one_transaction`, which holds it directly.
+    Prose only: no behaviour, assertion or test changed. This is the honesty rule applied where it is
+    easiest to skip — *pdpd never states a number or a finding it did not measure, in a docstring any
+    more than in the UI.* Refs #77.
 
 - **The staged rollout engine (M6 unit 2):** the fan-out half of bulk (spec 01 §12.6–12.9). A
   started run is a **queued job that publishes one bucket and stops**: the between-buckets pause is

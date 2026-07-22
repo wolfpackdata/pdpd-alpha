@@ -115,9 +115,14 @@ def test_a_killed_run_bills_each_published_page_exactly_once(migrated_instance):
     :func:`pdpd.stores.publish._commit_publish` out of the version's transaction — commit the
     version, then debit in a second transaction — and this test still passes on a clean run but
     the guarantee is gone: kill the process between the two commits and the page is published and
-    unbilled forever. The *observable* counterfactual here is simpler and was run: drop the
-    ``settled_pages`` consult in the worker and the re-walk re-publishes, at which point the
-    debit count goes to 6 against 4 published pages and this fails on both asserts below.
+    unbilled forever. That one is not observable from this test, which is why
+    :func:`test_the_meter_event_and_the_version_commit_are_one_transaction` holds it directly.
+
+    What *this* test holds is the second line of defence: the ``settled_pages`` consult the
+    re-claim makes before it walks, so a page that already has an outcome row is never re-walked.
+    Behind that consult the unique ``(bulk_run_id, pdp_id)`` on ``bulk_page_outcome`` means a
+    re-walked page's version, debit and outcome roll back together on the conflict rather than
+    leaving a second debit — the map and the constraint say the same thing, which is the point.
     """
     engine = migrated_instance.engine
     adapter = MockShopifyAdapter()

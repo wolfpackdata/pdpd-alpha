@@ -25,10 +25,13 @@ the scannable one.
   meter and a *"not reached yet"* column that never reports an untouched page as one that passed;
   the **review bucket** listed with pdpd's own measured reason per page; and the confidence sample
   presented as a **sample** — the count out of the count published, the stratum that picked each
-  page, and a standing sentence that the other pages were not checked. Copy is merchant-native
-  throughout and the vocabulary rule is a test, not a review note: `copy.test.ts` runs every
+  page, and a standing sentence that the other pages were not checked. The vocabulary rule is a
+  test rather than a review note, and it is enforced at **two** levels: `copy.test.ts` runs every
   exported sentence through a forbidden-word check ("judge", "agent", "commit", "deploy",
-  "guarantee", "we verified", …). Refs #78.
+  "guarantee", "we verified", …), and — because that check only ever sees `copy.ts`, which is how
+  three server strings reached the screen past it — the merchant-facing surfaces are swept again
+  over their **rendered DOM**, driven by a test backend that answers with the server's real
+  strings. Refs #78.
 
 - **`GET /stores/{id}/bulk-runs/{run_id}/review` — the review bucket as a list, with reasons.**
   The run report has always *counted* these pages; a merchant routed to "issues they didn't know
@@ -79,6 +82,41 @@ the scannable one.
   is reworded server-side and pinned by a vocabulary test over `derive_buckets` itself. The mock
   backend now answers with the server's **real** strings, so the tests can no longer approve a
   screen the server never produces. Refs #78.
+
+- **The review list no longer puts pdpd's own words — including "judge" — on the merchant's
+  screen (M6 unit 4).** The list rendered `ReviewPage.detail` verbatim, and `detail` is the
+  pipeline's sentence for a log: *"so pdpd **bucketed** it instead of publishing to it"*, *"it
+  shares 0.00 of its **element profile** with the evidence page"*, and, for a judge-blocked page,
+  the literal `judge_blocked: …`. Rewording the server was not available — those strings are
+  shared with the editor's publish surface — and would not have fixed it anyway: a reworded
+  pass-through is still a pass-through. So the boundary moved to the surface, in the same shape as
+  the refusals above: the review payload's `outcome` **code** is the contract, the SPA writes both
+  the label and the explanation from it, and `detail` never reaches the screen. An outcome this
+  build has no wording for says so outright rather than rendering the raw code. Refs #78.
+
+- **"You stopped this run" is now read, not inferred (M6 unit 4).** The banner — the only place the
+  surface says *"everything published before you stopped is live and charged for"* — was worked out
+  from `state === "done" && some range has pages left`. That is false whenever the Stop lands on
+  the last page of the last range: every range settles, so nothing is left over, and the merchant
+  who stopped the run is shown a clean finish with the sentence they most need missing. The fact
+  was already measured — `bulk_progress.stop_run` writes `stopped_by_user` at the transition, and
+  it is the sole author of it — and `RunOut` simply did not carry it. It does now, the banner
+  renders from it, and the inference is deleted. Refs #78.
+
+- **The refusal path is walked end to end by a test (M6 unit 4).** `refusalMessage` — the whole
+  client half of the refusal fix — was pinned by nothing: replacing it with `return fallback`, or
+  with a hard-coded sentence carrying two forbidden words, left the entire frontend suite green.
+  A 409 is now driven from the server through the mapping to the **rendered banner**, in both its
+  branches (a coded refusal, and one carrying no code), asserting the merchant reads this
+  surface's own sentence and never the response's `detail`. Refs #78.
+
+- **The test backend stopped being kinder than the server (M6 unit 4).** The root cause of the
+  above: `frontend/src/test/bulkServer.ts` invented gentler, merchant-worded review details than
+  the pipeline produces, so every shipped test approved a review list nobody ever sees. It now
+  answers with the server's real strings — pinned on the backend side by a unit test over
+  `check_css_consistency` / `measure_divergence`, so the copy cannot drift silently — and the
+  forbidden-word sweep runs over the rendered DOM of the rollout screen, the review block and
+  every refusal banner rather than over source constants. Refs #78.
 
 - **"A page pdpd errored on is not review work" is now a test, not a docstring (M6 unit 4).**
   `REVIEW_OUTCOMES` deliberately excludes `error` — a page pdpd tried and could not finish is a

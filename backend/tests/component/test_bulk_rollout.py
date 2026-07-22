@@ -25,6 +25,7 @@ from pdpd.adapters.normalized import MappedFieldWrite, PdpField
 from pdpd.adapters.rate_budget import FixedRateBudget, UnlimitedRateBudget
 from pdpd.adapters.shopify import MockShopifyAdapter
 from pdpd.adapters.shopify.fixtures.generate import STORE_ACCOUNT_EMAIL
+from pdpd.app.routers import bulk as bulk_router
 from pdpd.catalog.scan import normalize_template_signal
 from pdpd.db.models.bulk import BulkBucket, BulkPageOutcome, BulkRun
 from pdpd.db.models.catalog import CssTemplate, FieldMapping, Pdp
@@ -607,6 +608,26 @@ def test_a_stop_on_the_last_page_survives_the_runs_own_finish(migrated_instance)
     assert totals["published"] == sum(1 for o in outcomes.values() if o.outcome == "published") == 2
     assert totals["pages"] == 2
 
+    # AND THE RUN REPORT CARRIES IT, because the surface cannot work it out (issue #78, B-3).
+    #
+    # This exact run is the one that falsifies the guess a client reaches for — "finished, with
+    # pages left over". The stop landed on the last page of the last bucket, so every bucket is
+    # settled and `remaining` is 0 everywhere: a run the merchant stopped looks, to that inference,
+    # exactly like a clean finish, and the sentence they most need ("everything published before
+    # you stopped is live and charged for") never appears. So the report states the measured fact.
+    #
+    # **Counterfactual:** drop `stopped_by_user` from `RunOut` (or compute it from the counts) and
+    # the last assertion fails, while the two above it show why no client can recover it.
+    with build_sessionmaker(engine)() as db:
+        run = db.get(BulkRun, fx.run_id)
+        report = progress_service.run_progress(db, run=run)
+        out = bulk_router._run_out(db, run)
+    assert out.state == "done"
+    assert [b.remaining for b in report.buckets] == [0], (
+        "this test no longer produces the settled-everywhere run the inference gets wrong"
+    )
+    assert out.stopped_by_user is True
+
 
 # --- the money property --------------------------------------------------------------------------
 def test_a_killed_run_resumes_without_double_publishing_or_double_billing(migrated_instance):
@@ -1145,8 +1166,15 @@ def test_the_review_bucket_lists_the_pages_pdpd_left_alone_and_why(migrated_inst
     assert len(pages) == progress.review_bucket_pages
     assert by_pdp[fx.pages[odd_gid][0]].outcome == "flagged_skipped"
     assert by_pdp[fx.pages[_OTHER_TEMPLATE_GID][0]].outcome == "css_mismatch"
-    # Every page carries a reason and enough identity for a merchant to find it.
+    # Every page carries a reason and enough identity for a merchant to find it. The reason a
+    # merchant-facing surface renders is `outcome` — a **code** from a closed set the client has a
+    # sentence for. `detail` is pdpd's own words, for a log: it says "pdpd bucketed it" and
+    # "element profile", so a screen that renders it writes its copy in pdpd's vocabulary.
+    #
+    # **Counterfactual:** let an outcome outside `REVIEW_OUTCOMES` into this list and the first
+    # assertion fails — the surface would meet a code it has no wording for and fall back.
     for page in pages:
+        assert page.outcome in progress_service.REVIEW_OUTCOMES
         assert page.detail, "a review page with no reason surfaces nothing"
         assert page.title and page.url
 

@@ -3,11 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { BulkActionsPage } from "./BulkActionsPage";
+import * as copy from "./copy";
 import { forbiddenWordsIn } from "./copy";
 import {
   installBulkServer,
   plan as planFixture,
   SERVER_REASONS,
+  SERVER_REVIEW_DETAILS,
   STORE_ID,
   EXEMPLAR_VERSION_ID,
 } from "../test/bulkServer";
@@ -161,9 +163,13 @@ describe("M6 acceptance — the merchant's walk through a bulk edit", () => {
 
     // And it is the merchant's screen, not pdpd's log. The mock answers with the server's *real*
     // sentences (`SERVER_REASONS`), so this fails the moment anything renders `blocked_reasons`.
-    expect(forbiddenWordsIn(panel.textContent ?? "")).toEqual([]);
+    // The sweep is over the **whole rendered page**, not over the panel or over `copy`'s exports:
+    // every defect this unit was sent back for was a server string reaching the DOM by a route
+    // `copy.test.ts` cannot see.
+    expect(forbiddenWordsIn(document.body.textContent ?? "")).toEqual([]);
     for (const reason of Object.values(SERVER_REASONS)) {
       expect(panel.textContent).not.toContain(reason);
+      expect(document.body.textContent).not.toContain(reason);
     }
 
     // The submit is inert until the merchant both names a page and says they looked at it.
@@ -257,6 +263,106 @@ describe("M6 acceptance — the merchant's walk through a bulk edit", () => {
     await screen.findByText(/fits inside your spending limit/i);
     expect(screen.queryByRole("heading", { name: /three ways forward/i })).toBeNull();
     expect(screen.getByRole("button", { name: /^start$/i })).toBeEnabled();
+  });
+});
+
+describe("a refusal the merchant meets on a button, not on a screen they already left", () => {
+  /** Approve the check, derive the ranges, and land on a cost screen with a live Start button. */
+  async function reachStart(user: ReturnType<typeof userEvent.setup>) {
+    const handle = installBulkServer({
+      forecastOverrides: { breach_predicted: false, doors: [], binding_cap: null },
+    });
+    renderPage();
+    await reachEvidence(user);
+    await user.selectOptions(screen.getByLabelText(/which page did you check/i), [
+      EXEMPLAR_VERSION_ID,
+    ]);
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: /this is my checked page/i }));
+    await screen.findByRole("heading", { name: /the order pdpd will work in/i });
+    await user.click(screen.getByRole("button", { name: /^cost$/i }));
+    await screen.findByText(/fits inside your spending limit/i);
+    return handle;
+  }
+
+  it("says a 409 in the merchant's own words, from the code and never from the server's sentence", async () => {
+    // THE REFUSAL PATH, END TO END: a real 409 → `refusalMessage` → `ApiError.message` → the
+    // banner a merchant reads. Until this test, nothing walked it — `api/bulk.ts`'s whole
+    // client-side half was unpinned, and the PR's claim that "no path renders a server sentence to
+    // a person" rested on reading the code.
+    //
+    // The case is the one the gate is re-checked at Start *for*: the merchant approved a page,
+    // went to the cost screen, and the page changed on their live store in between. The server
+    // answers 409 with its own sentence in `detail` and the refusal's name in `X-PDPD-Refusal`.
+    //
+    // **Counterfactual A:** `return fallback;` in `refusalMessage` — the mutation that survived
+    // the whole suite — and the first two assertions fail: the merchant is told "Couldn't start
+    // this bulk action" and nothing about the page they need to look at again.
+    // **Counterfactual B:** return the response's own `detail` and the last two fail, with
+    // "fanning out" on screen.
+    const user = userEvent.setup();
+    const handle = await reachStart(user);
+    handle.evidenceGoesStale();
+
+    await user.click(screen.getByRole("button", { name: /^start$/i }));
+
+    const banner = await screen.findByRole("alert");
+    expect(banner).toHaveTextContent(copy.BLOCKED_REASONS.evidence_changed);
+    expect(banner.textContent).not.toBe("Couldn't start this bulk action.");
+    expect(forbiddenWordsIn(banner.textContent ?? "")).toEqual([]);
+    expect(banner.textContent).not.toContain(SERVER_REASONS.evidence_changed);
+
+    // And it really was the server that refused: nothing published, and the 409 was answered.
+    const start = handle.calls.filter((c) => c.path.endsWith("/start"));
+    expect(start).toHaveLength(1);
+  });
+
+  it("falls back to its own sentence, never to pdpd's, when the refusal carries no code", async () => {
+    // The other branch of the same function. `_refusal` omits the header when the exception has no
+    // `code` (a `SavedActionError`, for one), so the fallback is a real path — and it is this
+    // call's own merchant-native sentence, not the response body.
+    //
+    // **Counterfactual:** read `detail` from the body as the fallback — the shipped `detailOf()` —
+    // and the last two assertions fail.
+    const user = userEvent.setup();
+    const handle = await reachStart(user);
+    const inner = handle.fetchMock.getMockImplementation()!;
+    handle.fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = typeof input === "string" ? input : input.toString();
+      if ((init?.method ?? "GET").toUpperCase() === "POST" && path.endsWith("/start")) {
+        return new Response(
+          JSON.stringify({ detail: "this run is 'running': its scope is the record of a run in flight" }),
+          { status: 409, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return inner(input, init);
+    });
+
+    await user.click(screen.getByRole("button", { name: /^start$/i }));
+
+    const banner = await screen.findByRole("alert");
+    expect(banner).toHaveTextContent("Couldn't start this bulk action.");
+    expect(banner.textContent).not.toContain("run in flight");
+    expect(forbiddenWordsIn(banner.textContent ?? "")).toEqual([]);
+  });
+
+  it("reaches the rollout screen with the server's real review reasons, and says none of them", async () => {
+    // The last merchant-facing surface of the walk, swept in the DOM the merchant actually gets:
+    // the run started, the report, the spot-check and the review list all painted from the mock's
+    // **real** server payloads (`SERVER_REVIEW_DETAILS` is `bulk_page_outcome.detail`, copied from
+    // `bulk_pipeline`).
+    //
+    // **Counterfactual:** render `page.detail` in `ReviewBucketBlock` again and this fails on
+    // both assertions — "judge" and "bucket" on the screen, and the server's sentence in it.
+    const user = userEvent.setup();
+    await reachStart(user);
+    await user.click(screen.getByRole("button", { name: /^start$/i }));
+
+    await screen.findByRole("heading", { name: /pages pdpd left for you/i });
+    expect(forbiddenWordsIn(document.body.textContent ?? "")).toEqual([]);
+    for (const detail of Object.values(SERVER_REVIEW_DETAILS)) {
+      expect(document.body.textContent).not.toContain(detail);
+    }
   });
 });
 

@@ -172,3 +172,55 @@ def test_a_tier1_only_rate_over_no_judged_pages_is_absent_not_a_hundred_percent(
     assert nothing.tier1_only_rate is None
     some = pipeline.EscalationAccounting(judged=4, tier1=3, tier2=1, unjudged=2)
     assert some.tier1_only_rate == 0.75
+
+
+# --- the review-bucket reason: pdpd's own words, pinned so a mock cannot be kinder ---------------
+#: The exact ``bulk_page_outcome.detail`` a CSS-mismatched review page carries, reproduced here so
+#: the **frontend's** bulk-server mock can be held to it.
+#:
+#: This is the anchor for a defect that shipped: ``frontend/src/test/bulkServer.ts`` invented
+#: kinder, merchant-worded review details than these, so its tests approved a review list nobody
+#: ever sees — and the surface shipped rendering *"pdpd bucketed it"*, *"element profile"* and
+#: *"judge_blocked"* straight to a merchant. That mock now copies these strings verbatim
+#: (``SERVER_REVIEW_DETAILS``). **If this test goes red, that copy has drifted — update it with
+#: the change.**
+#:
+#: The assertions state only what the functions produce; they are not an approval of the wording.
+#: The wording is pdpd's own and is shared with the editor's publish surface, which is exactly why
+#: the merchant-facing fix is that ``detail`` is never rendered and the surface writes its own
+#: sentence from ``outcome`` (see ``ReviewPageOut`` in :mod:`pdpd.app.routers.bulk`).
+_CSS_MISMATCH_DETAIL = (
+    "this page renders through template 'pagefly', not the evidence page's 'default' — the page "
+    "you approved says nothing about how this one renders, so pdpd bucketed it instead of "
+    "publishing to it."
+)
+
+
+def test_the_reason_recorded_for_a_review_page_is_pdpds_own_words():
+    """The two review reasons the pipeline authors, character for character.
+
+    **Counterfactual:** change any word of either message — the reword this unit was tempted into —
+    and this fails, naming the frontend mock that has to change with it. Delete the assertions and
+    the mock is free to be kinder than the server again, which is the whole defect.
+    """
+    css = pipeline.check_css_consistency(
+        has_stylesheet=True, loaded_template="default", page_template="pagefly"
+    )
+    assert not css.consistent
+    assert css.message == _CSS_MISMATCH_DETAIL
+
+    flagged = pipeline.measure_divergence(
+        _EVIDENCE, "<table><tr><td>SKU</td><td>X</td></tr></table>"
+    )
+    assert flagged.divergent
+    assert flagged.message == (
+        "pdpd flagged this page instead of touching it: it shares "
+        f"{flagged.structure_similarity:.2f} of its element profile with the evidence page "
+        f"(pdpd flags below {pipeline.MIN_STRUCTURE_SIMILARITY:.2f}) and its visible text is "
+        f"{flagged.length_ratio:.2f}× the evidence page's (pdpd flags outside 0.2×–5×). "
+        "It is in the review bucket for you to look at."
+    )
+
+    # The third: a judge-blocked page's detail is ``f"{status}: {message}"`` (see
+    # ``bulk_pipeline.publish_page``), and this is the status the mock's copy is built from.
+    assert publish_service.JUDGE_BLOCKED == "judge_blocked"

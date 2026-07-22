@@ -447,13 +447,52 @@ export const REVIEW_BODY =
   "list to look at, not a list of failures.";
 export const REVIEW_EMPTY = "pdpd didn't have to leave any pages for you in this run.";
 export const REVIEW_COUNT = (n: number): string => `${pages(n)} to look at`;
+/**
+ * WHY PDPD LEFT A PAGE ALONE — WRITTEN HERE, FROM THE SERVER'S **CODE**.
+ *
+ * `ReviewPage.outcome` is a stable name from a closed set (`flagged_skipped`, `css_mismatch`,
+ * `judge_failed`); `ReviewPage.detail` beside it is pdpd's own sentence for the same decision,
+ * written for a log by the pipeline and, for a judge-blocked page, by the publish service. Those
+ * sentences say *"so pdpd **bucketed** it instead of publishing to it"*, *"it shares 0.00 of its
+ * **element profile**"*, *"**judge_blocked**: …"* — three words off this file's own
+ * `FORBIDDEN_WORDS` list — and the surface used to render them verbatim under a merchant-facing
+ * heading.
+ *
+ * Rewording the server's strings is not the fix: they are shared with the editor's publish
+ * surface, and a reworded pass-through is still a pass-through — the next string written there
+ * breaks it again. So the boundary is here, in the same shape as `BLOCKED_REASONS`: the code is
+ * the contract, and the wording is this file's job.
+ */
 export const REVIEW_OUTCOME_LABELS: Record<string, string> = {
   flagged_skipped: "Nothing like the page you checked",
   css_mismatch: "Built with a different page template",
   judge_failed: "pdpd wasn't confident enough to publish it",
 };
+/** The same three, one sentence further: what it means, and that the live page is untouched. */
+export const REVIEW_OUTCOME_DETAILS: Record<string, string> = {
+  flagged_skipped:
+    "This page is put together too differently from the page you checked for pdpd to treat it " +
+    "the same way, so it left it as it was. Open it and decide for yourself.",
+  css_mismatch:
+    "It's built on a different page template, so what you approved on the page you checked says " +
+    "nothing about how this one would come out. Open it and decide for yourself.",
+  judge_failed:
+    "pdpd couldn't satisfy itself that everything on this page came through the rewrite intact, " +
+    "so it didn't publish it. Open it and decide for yourself.",
+};
+/**
+ * An outcome this build has no wording for. It says the true thing and nothing more — the same
+ * rule as `BLOCKED_UNKNOWN`, and for the same reason: the alternative is rendering the raw code
+ * (`judge_failed` reads *"judge"* on a merchant's screen) or inventing a reason pdpd never gave.
+ */
+export const REVIEW_OUTCOME_UNKNOWN_LABEL = "pdpd left this one alone";
+export const REVIEW_OUTCOME_UNKNOWN_DETAIL =
+  "pdpd recorded why, in words this screen can't show you. Nothing on this page was changed.";
 export function reviewOutcomeLabel(outcome: string): string {
-  return REVIEW_OUTCOME_LABELS[outcome] ?? outcome;
+  return REVIEW_OUTCOME_LABELS[outcome] ?? REVIEW_OUTCOME_UNKNOWN_LABEL;
+}
+export function reviewOutcomeDetail(outcome: string): string {
+  return REVIEW_OUTCOME_DETAILS[outcome] ?? REVIEW_OUTCOME_UNKNOWN_DETAIL;
 }
 
 // --- the confidence sample -----------------------------------------------------------------------
@@ -478,8 +517,11 @@ export const SAMPLE_STRATUM_LABELS: Record<string, string> = {
   top_revenue: "one of your best sellers",
   random: "picked at random",
 };
+/** A stratum this build has no wording for — named as unsaid, never as a raw server code. */
+export const SAMPLE_STRATUM_UNKNOWN =
+  "pdpd recorded why it picked this one, in words this screen can't show you";
 export function stratumLabel(stratum: string): string {
-  return SAMPLE_STRATUM_LABELS[stratum] ?? stratum;
+  return SAMPLE_STRATUM_LABELS[stratum] ?? SAMPLE_STRATUM_UNKNOWN;
 }
 export const SAMPLE_STRATA_ABSENT = (labels: string[]): string =>
   `No page was picked for: ${labels.join(", ")}. pdpd doesn't record whether that's because ` +

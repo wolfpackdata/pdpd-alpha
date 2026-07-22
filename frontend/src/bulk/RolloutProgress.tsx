@@ -38,7 +38,16 @@ export function RolloutProgress({
   const paused = run.state === "paused_between_buckets";
   const running = run.state === "running";
   const stoppedAtCap = run.state === "stopped_at_cap";
-  const stoppedByUser = run.state === "done" && report.buckets.some((b) => b.remaining > 0);
+  // THE HUMAN'S OWN FACT, READ — not worked out from the counts.
+  //
+  // This was `run.state === "done" && report.buckets.some((b) => b.remaining > 0)`, and it is
+  // false whenever the Stop lands on the last page of the last bucket: every bucket settles, so
+  // `remaining` is 0 everywhere and a run the merchant stopped reports itself as a clean finish.
+  // The banner below is the only place the surface says "everything published before you stopped
+  // is live and charged for", and the guess dropped it exactly when it was owed. The server
+  // records the fact at the transition (`bulk_progress.stop_run`) and now sends it, so this reads
+  // it. Whether a person pressed Stop is that person's fact; pdpd does not infer it.
+  const stoppedByUser = run.stopped_by_user;
 
   return (
     <section className="bulk-step" aria-labelledby="rollout-title">
@@ -180,10 +189,13 @@ function ReviewBucketBlock({ review }: { review: ReviewBucket }) {
             {review.pages.map((page) => (
               <li key={page.pdp_id}>
                 <span className="review-page">{page.title ?? page.url ?? page.pdp_id}</span>
+                {/* Both lines are written from `outcome` — the server's **code** — and never from
+                    `page.detail`, which is pdpd's own sentence for a log: it says "so pdpd
+                    bucketed it instead of publishing to it", "it shares 0.00 of its element
+                    profile", "judge_blocked: …". Rendering that here is what put three words off
+                    this surface's own forbidden list onto a merchant's screen. */}
                 <span className="review-reason">{copy.reviewOutcomeLabel(page.outcome)}</span>
-                {/* pdpd's own words for what it measured on this page. Never paraphrased — the
-                    detail is the evidence for the decision, and a summary of evidence is not it. */}
-                {page.detail && <span className="review-detail">{page.detail}</span>}
+                <span className="review-detail">{copy.reviewOutcomeDetail(page.outcome)}</span>
                 {page.url && (
                   <a className="review-link" href={page.url} target="_blank" rel="noreferrer">
                     Open on your store

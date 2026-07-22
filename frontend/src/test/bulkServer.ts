@@ -66,6 +66,34 @@ export const SERVER_REASONS: Record<string, string> = {
     "(and order them) before starting it.",
 };
 
+/**
+ * The **review-bucket reasons as the real server words them**, keyed by the outcome code it sends
+ * beside each — the same discipline as `SERVER_REASONS` above, one surface over.
+ *
+ * These are `bulk_page_outcome.detail`, copied character for character from what
+ * `bulk_pipeline.check_css_consistency` / `measure_divergence` produce and from the publish
+ * service's `judge_blocked` status. `backend/tests/unit/test_bulk_pipeline.py::
+ * test_the_reason_recorded_for_a_review_page_is_pdpds_own_words` pins them on that side, so this
+ * copy cannot silently drift.
+ *
+ * This mock used to invent *kinder* details of its own ("pdpd measured 8% shared wording…"), so
+ * every test approved a review list nobody ever sees — and the surface shipped rendering
+ * *"bucketed"*, *"element profile"* and *"judge_blocked"* to a merchant. A mock that is nicer than
+ * production is a mock that hides production's defects.
+ */
+export const SERVER_REVIEW_DETAILS: Record<string, string> = {
+  flagged_skipped:
+    "pdpd flagged this page instead of touching it: it shares 0.00 of its element profile with " +
+    "the evidence page (pdpd flags below 0.35) and its visible text is 0.01× the evidence page's " +
+    "(pdpd flags outside 0.2×–5×). It is in the review bucket for you to look at.",
+  css_mismatch:
+    "this page renders through template 'pagefly', not the evidence page's 'default' — the page " +
+    "you approved says nothing about how this one renders, so pdpd bucketed it instead of " +
+    "publishing to it.",
+  judge_failed:
+    "judge_blocked: Publish blocked — pdpd could not prove everything survived the rewrite.",
+};
+
 export const AUTOSAVE: SavedAction = {
   id: "action-1",
   status: "autosave",
@@ -312,6 +340,13 @@ export function report(overrides: Partial<RunReport> = {}): RunReport {
   };
 }
 
+/**
+ * The review bucket, carrying the server's **real** `detail` strings (see `SERVER_REVIEW_DETAILS`).
+ *
+ * The third review outcome — `judge_failed` — is not in the default list because the default is
+ * the two-page fixture the counts elsewhere are written against; `JUDGE_FAILED_PAGE` is here for
+ * the sweeps that need all three.
+ */
 export function review(overrides: Partial<ReviewBucket> = {}): ReviewBucket {
   return {
     run_id: RUN_ID,
@@ -324,9 +359,7 @@ export function review(overrides: Partial<ReviewBucket> = {}): ReviewBucket {
         title: "Brembo Rotor 42",
         url: "https://store.example/products/rotor-42",
         outcome: "flagged_skipped",
-        detail:
-          "pdpd measured 8% shared wording between this page and the page you checked, so it " +
-          "left it alone and put it here.",
+        detail: SERVER_REVIEW_DETAILS.flagged_skipped,
       },
       {
         pdp_id: "pdp-mismatch",
@@ -335,12 +368,23 @@ export function review(overrides: Partial<ReviewBucket> = {}): ReviewBucket {
         title: "Brembo Rotor 51",
         url: "https://store.example/products/rotor-51",
         outcome: "css_mismatch",
-        detail: "This page renders through the pagefly template, which your checked page does not.",
+        detail: SERVER_REVIEW_DETAILS.css_mismatch,
       },
     ],
     ...overrides,
   };
 }
+
+/** A judge-blocked page — the third review outcome, and the one whose reason says *"judge"*. */
+export const JUDGE_FAILED_PAGE: ReviewBucket["pages"][number] = {
+  pdp_id: "pdp-blocked",
+  bucket_id: "bucket-a",
+  bucket_value: "Brake Rotors",
+  title: "Brembo Rotor 77",
+  url: "https://store.example/products/rotor-77",
+  outcome: "judge_failed",
+  detail: SERVER_REVIEW_DETAILS.judge_failed,
+};
 
 export function sample(overrides: Partial<ConfidenceSample> = {}): ConfidenceSample {
   return {
@@ -412,6 +456,8 @@ export interface BulkServerHandle {
   calls: { method: string; path: string; body: unknown }[];
   /** The bucket order the server currently holds — the run's actual work queue. */
   order(): string[];
+  /** The checked page changes on the live store after approval; Start then refuses with a 409. */
+  evidenceGoesStale(): void;
 }
 
 export function installBulkServer(options: BulkServerOptions = {}): BulkServerHandle {
@@ -433,7 +479,9 @@ export function installBulkServer(options: BulkServerOptions = {}): BulkServerHa
   //: shape, so a component that never writes one never gets one.
   let autosave: SavedAction | null = withoutAutosave ? null : AUTOSAVE;
   let evidence = evidenceComplete;
+  let stale = evidenceStale;
   let planDerived = false;
+  let stoppedByUser = false;
   let order = buckets().map((b) => b.id);
   let state: BulkRun["state"] = runState ?? (evidence ? "approved" : "pending_evidence");
 
@@ -441,17 +489,20 @@ export function installBulkServer(options: BulkServerOptions = {}): BulkServerHa
     fetchMock: vi.fn(),
     calls: [],
     order: () => order,
+    // The page the merchant checked changes on their live store *after* they approved it — the
+    // real gate re-checks staleness at Start, so the refusal arrives as a 409 on the button rather
+    // than as a blocked reason on the screen they already left.
+    evidenceGoesStale: () => {
+      stale = true;
+    },
   };
 
   function runBody(): BulkRun {
     // **Every** refusal, in the order the server checks them (issue #82, NB-2) — as a code and the
     // server's own sentence, position for position, exactly as the real response carries them.
+    const evidenceCode = !evidence ? "evidence_missing" : stale ? "evidence_changed" : null;
     const codes: string[] = [];
-    if (!evidence) {
-      codes.push("evidence_missing");
-    } else if (evidenceStale) {
-      codes.push("evidence_changed");
-    }
+    if (evidenceCode) codes.push(evidenceCode);
     if (!planDerived && (state === "pending_evidence" || state === "approved")) {
       codes.push("plan_absent");
     }
@@ -462,14 +513,15 @@ export function installBulkServer(options: BulkServerOptions = {}): BulkServerHa
       saved_bulk_action_id: AUTOSAVE.id,
       evidence: {
         complete: evidence,
-        stale: evidence && evidenceStale,
+        stale: evidence && stale,
         exemplar_version_id: evidence ? EXEMPLAR_VERSION_ID : null,
         exemplar_pdp_id: evidence ? "pdp-exemplar" : null,
         verified_at: evidence ? "2026-07-20T11:00:00Z" : null,
         approved_by: evidence ? "user-1" : null,
         live_version_id: evidence ? EXEMPLAR_VERSION_ID : null,
-        reason: evidence ? null : SERVER_REASONS.evidence_missing,
-        reason_code: evidence ? null : "evidence_missing",
+        // The gate's own refusal: pdpd's sentence for a log, and the code a surface renders from.
+        reason: evidenceCode ? SERVER_REASONS[evidenceCode] : null,
+        reason_code: evidenceCode,
       },
       resolution: {
         size: 480,
@@ -486,6 +538,9 @@ export function installBulkServer(options: BulkServerOptions = {}): BulkServerHa
       scope_confirmation_required: false,
       bucket_derivation_required: !planDerived,
       scope_confirmed_at: null,
+      // The server's own record of the stop transition, exactly as `RunOut` carries it: written
+      // when a person presses Stop, and never worked out from the counts.
+      stopped_by_user: stoppedByUser,
       job_id: state === "running" ? "job-1" : null,
     };
   }
@@ -576,6 +631,8 @@ export function installBulkServer(options: BulkServerOptions = {}): BulkServerHa
     }
     if (method === "POST" && path.endsWith("/stop")) {
       state = "done";
+      // `bulk_progress.stop_run` writes this beside the state, and it is the only writer of it.
+      stoppedByUser = true;
       return json(runBody());
     }
 

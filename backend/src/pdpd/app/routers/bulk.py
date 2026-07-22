@@ -186,6 +186,16 @@ class RunOut(BaseModel):
     #: ``POST …/buckets`` — the refusal names a door the user can walk through.
     bucket_derivation_required: bool = False
     scope_confirmed_at: str | None = None
+    #: **A human pressed Stop on this run.** Read from ``bulk_run.totals["stopped_by_user"]``, which
+    #: :func:`pdpd.stores.bulk_progress.stop_run` is the sole author of.
+    #:
+    #: It is here because a surface that does not have it *infers* it, and the inference is wrong.
+    #: The one a client reaches for is "finished, with pages left over" — and a Stop pressed on the
+    #: last page of the last bucket settles every bucket, so a run the merchant stopped reports
+    #: itself as a clean finish and the sentence they most need ("everything published before you
+    #: stopped is live and charged for") never appears. Whether the human stopped this run is the
+    #: human's own fact, measured at the transition; a client reads it rather than guessing at it.
+    stopped_by_user: bool = False
     #: The queued job driving the fan-out, when one exists. Present from Start; a run paused
     #: between buckets has none until the user continues.
     job_id: str | None = None
@@ -290,14 +300,31 @@ class RunReportOut(BaseModel):
 
 
 class ReviewPageOut(BaseModel):
-    """One page in the review bucket, with the reason pdpd did not write to it."""
+    """One page in the review bucket, with the reason pdpd did not write to it.
+
+    Two fields carry that reason, and only one of them is a contract:
+
+    * :attr:`outcome` is the **machine-readable code** — one of
+      :data:`pdpd.stores.bulk_progress.REVIEW_OUTCOMES` (``flagged_skipped``, ``css_mismatch``,
+      ``judge_failed``). A merchant-facing surface writes its own sentence from this, exactly as it
+      does from ``blocked_codes``.
+    * :attr:`detail` is pdpd's own sentence for the decision, written by
+      :mod:`pdpd.stores.bulk_pipeline` (and, for a judge-blocked page, by
+      :mod:`pdpd.stores.publish`, whose strings this module does not own). It is for logs and for
+      API clients that are not a storefront. **It says "pdpd bucketed it", "element profile",
+      "judge_blocked"** — words a merchant does not have — and a surface that renders it verbatim
+      is writing its copy in pdpd's machinery vocabulary. That is what happened, so the rule is
+      the same one the refusals got: the code crosses the wire as the contract, the sentence does
+      not.
+    """
 
     pdp_id: str
     bucket_id: str | None
     bucket_value: str | None
     title: str | None
-    url: str | None
+    #: The reason, as a stable name. This is what a UI renders from.
     outcome: str
+    #: pdpd's own words for the reason. For a log — never rendered to a person (see above).
     detail: str | None
 
 
@@ -627,6 +654,9 @@ def _run_out(db: DbSession, run: BulkRun) -> RunOut:
         scope_confirmed_at=(
             run.scope_confirmed_at.isoformat() if run.scope_confirmed_at is not None else None
         ),
+        # The stored fact, not a reading of the counts. `bool(...)` only because the column is
+        # free-form JSON; the value written there is `True` and nothing else writes it.
+        stopped_by_user=bool(run.totals.get("stopped_by_user", False)),
     )
 
 

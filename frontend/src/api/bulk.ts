@@ -208,6 +208,16 @@ export interface BulkRun {
   scope_confirmation_required: boolean;
   bucket_derivation_required: boolean;
   scope_confirmed_at: string | null;
+  /**
+   * A person pressed Stop on this run — **measured at the transition, not worked out here.**
+   *
+   * The surface used to infer it from `state === "done" && some bucket has pages left`, which is
+   * false for a Stop on the last page of the last bucket: every bucket settles, and a run the
+   * merchant stopped reads as a clean finish. The server writes the fact when the stop happens
+   * (`bulk_run.totals["stopped_by_user"]`) and sends it here. A claim about what the human did is
+   * the human's own fact, read rather than guessed at.
+   */
+  stopped_by_user: boolean;
   job_id: string | null;
 }
 
@@ -480,8 +490,19 @@ export interface ReviewPage {
   bucket_value: string | null;
   title: string | null;
   url: string | null;
+  /**
+   * Why pdpd left this page alone, as a stable name — `flagged_skipped`, `css_mismatch`,
+   * `judge_failed`. **This is what the surface renders from**, through `copy.reviewOutcomeLabel`
+   * / `copy.reviewOutcomeDetail`, exactly as it renders refusals from `blocked_codes`.
+   */
   outcome: string;
-  /** Why pdpd left this page alone, in the pipeline's own words. */
+  /**
+   * The same reason in **pdpd's own words**, written for a log by the publish pipeline. Nothing
+   * renders it to a person: it says *"so pdpd bucketed it instead of publishing to it"*, *"it
+   * shares 0.00 of its element profile with the evidence page"*, *"judge_blocked: …"*. Three of
+   * those words are on this surface's own forbidden list, and the strings are shared with the
+   * editor's publish surface — so the boundary is here, not in a reword of the server.
+   */
   detail: string | null;
 }
 

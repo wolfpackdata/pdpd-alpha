@@ -4,6 +4,8 @@ import type { InstanceIdentity } from "../api/health";
 import { fetchStores, type StoreListing } from "../api/onboarding";
 import { AppShell } from "../components/AppShell";
 import { StoreSwitcher } from "../components/StoreSwitcher";
+import { BulkActionsPage } from "../bulk/BulkActionsPage";
+import { SpendToday } from "../bulk/SpendToday";
 import { EditorPage } from "../editor/EditorPage";
 import { OnboardingWizard } from "../onboarding/OnboardingWizard";
 import { MetricsTrackerPage } from "../metrics/MetricsTrackerPage";
@@ -20,8 +22,8 @@ interface Props {
 }
 
 type Onboarding = "checking" | "needed" | "complete";
-/** The workspace surfaces that exist today. Bulk actions and settings land in later units. */
-type Workspace = "editor" | "versions" | "metrics";
+/** The workspace surfaces that exist today. */
+type Workspace = "editor" | "versions" | "metrics" | "bulk";
 
 /**
  * The signed-in surface. Onboarding is a **blocking wizard** (spec 01 §1, IA doc §4): the app
@@ -43,6 +45,10 @@ export function AuthenticatedShell({ instance, onSignOut }: Props) {
   const [versionFocus, setVersionFocus] = useState<VersionManagerFocus | null>(null);
   const [metricsFocus, setMetricsFocus] = useState<string | null>(null);
   const [wipDirty, setWipDirty] = useState(false);
+  // Bumped whenever a surface spends money, so the always-visible spend indicator re-reads
+  // instead of polling. Spec 01 §15 asks for "today's spend always visible"; a figure that goes
+  // stale the moment a run publishes would be visible and wrong, which is worse than absent.
+  const [spendKey, setSpendKey] = useState(0);
 
   const refresh = useCallback(async () => {
     try {
@@ -99,6 +105,13 @@ export function AuthenticatedShell({ instance, onSignOut }: Props) {
       instance={instance}
       topbarRight={
         <>
+          {store && (
+            <SpendToday
+              storeId={store.store_id}
+              refreshKey={spendKey}
+              onOpenUsage={() => goToWorkspace("bulk")}
+            />
+          )}
           <StoreSwitcher />
           <button type="button" className="btn btn-secondary signout-btn" onClick={onSignOut}>
             Sign out
@@ -141,6 +154,14 @@ export function AuthenticatedShell({ instance, onSignOut }: Props) {
             >
               Metrics
             </button>
+            <button
+              type="button"
+              className={workspace === "bulk" ? "workspace-tab is-active" : "workspace-tab"}
+              aria-current={workspace === "bulk"}
+              onClick={() => goToWorkspace("bulk")}
+            >
+              Bulk edits
+            </button>
           </nav>
 
           {workspace === "editor" && (
@@ -159,6 +180,12 @@ export function AuthenticatedShell({ instance, onSignOut }: Props) {
               onEditVersion={openVersionInEditor}
               onOpenEditor={() => goToWorkspace("editor")}
               onOpenMetrics={openMetrics}
+            />
+          )}
+          {workspace === "bulk" && (
+            <BulkActionsPage
+              storeId={store.store_id}
+              onSpendChanged={() => setSpendKey((n) => n + 1)}
             />
           )}
           {workspace === "metrics" && (

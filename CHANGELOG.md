@@ -10,7 +10,86 @@ the scannable one.
 
 ## [Unreleased]
 
+### Added
+
+- **The bulk surfaces and the M6 acceptance flow (M6 unit 4):** the milestone made legible to a
+  merchant. The setup wizard (target selection, the always-present autosave, named saved setups)
+  with the **evidence gate** step — a page picked, an attestation the merchant *looked at it on
+  their live store*, and a submit the server refuses without both; **range ordering, never
+  definition** (there is no API call and no control anywhere in the SPA that changes what a range
+  contains), with the size-fallback **announced as batches** rather than presented as a grouping
+  pdpd found; the **forecast and the three doors**, shown only when a breach is actually predicted
+  and carrying the same numbers the meter will bill; the always-visible **spend-today** indicator
+  and the **Usage** section (spend today / month to date, against which limits, on what); the
+  **staged-rollout progress** surface with the between-range stop, continue/stop controls, a live
+  meter and a *"not reached yet"* column that never reports an untouched page as one that passed;
+  the **review bucket** listed with pdpd's own measured reason per page; and the confidence sample
+  presented as a **sample** — the count out of the count published, the stratum that picked each
+  page, and a standing sentence that the other pages were not checked. Copy is merchant-native
+  throughout and the vocabulary rule is a test, not a review note: `copy.test.ts` runs every
+  exported sentence through a forbidden-word check ("judge", "agent", "commit", "deploy",
+  "guarantee", "we verified", …). Refs #78.
+
+- **`GET /stores/{id}/bulk-runs/{run_id}/review` — the review bucket as a list, with reasons.**
+  The run report has always *counted* these pages; a merchant routed to "issues they didn't know
+  existed" (spec 01 §12.9) needs to know which pages and why. The list is read from the same
+  `bulk_page_outcome` rows the count comes from, so the number and the list cannot disagree, and
+  pages pdpd *tried and could not finish* are deliberately not folded in — a platform timeout is
+  a failure the report counts, not a judgement waiting for the merchant. Refs #78.
+
+- **The M6 acceptance test** (`backend/tests/acceptance/test_m6_bulk.py`) — one end-to-end bulk
+  run over HTTP against a fresh per-instance Postgres, the mock platform, the model stub and the
+  **test-mode** payment stub: the evidence gate blocking fan-out until a page is published and
+  approved → ranges derived and reordered → a forecast that predicts a cap breach and offers the
+  three doors → the pre-buy door walked for real (checkout → provider webhook → credit) and the
+  breach gone because the *window's ceiling* moved → the run executing range by range and stopping
+  between → **the worker killed mid-run and resumed with no double publish and no double bill** →
+  a cap halt leaving a resumable saved bulk action → the confidence sample stratified and billing
+  nothing → the review bucket listed → the judge escalation rate recorded and under the D2 ceiling
+  on the fixture corpus. Refs #78.
+
 ### Fixed
+
+- **A merchant whose spend is above their own limit is told what paid for it (D-022 / ADR 0010).**
+  After a pre-buy, "spent $4.00 of your $2.00 limit" is correct — a spending limit brakes spend
+  the merchant has **not already paid for**, so credit bought inside the window raises that
+  window's ceiling by exactly what was bought. Rendered as a bare pair of numbers it reads as a
+  broken product. Both money surfaces now render one sentence built from three **measured** fields
+  (`spent`, `cap`, `funded` — nothing is derived in the browser): it states the two numbers, names
+  the funded portion as its own thing, explains the limit by what it brakes, and says outright
+  that **tomorrow the limit is back to the merchant's own number**. The last clause is the load-
+  bearing one and is pinned by a test that fails on any wording implying the purchase raised the
+  limit — it did not; it lifted one window's ceiling, once. Refs #78.
+
+- **A bulk run's report lists every gate refusing it, not the first one found (issue #82, NB-2).**
+  `_run_out` built its blocked reason first-wins while a comment beside it claimed *"the user is
+  owed every reason"* — the "say only what is true" defect this project keeps enforcing, this time
+  in prose no test pinned. Resolved in the direction the comment described, because it is also the
+  better product: the gates (evidence, scope, plan-in-scope, plan-exists, exemplar-in-scope) are
+  independent, so a merchant shown only the first satisfies it, presses Start, and is refused
+  again by a gate that was already true when they were last told anything. `blocked_reasons`
+  carries them all and `blocked_reason` is now that list's first entry — a summary derived from
+  the full account rather than standing in for it — and the bulk surface renders the list.
+  Refs #82.
+
+- **A bucket plan no longer reads as if it disagrees with itself (issue #82, NB-4).** The plan
+  announced *"pdpd stopped before URL shape, product type, vendor and template"* while
+  `examined_dimensions` listed those same four as measured. Both statements were true of different
+  things — coverage is read for every dimension, while the split search stops at the first usable
+  one — but a surface rendering both looked self-contradictory. The two ideas are now two fields:
+  `dimensions_considered` and `dimensions_not_considered` **partition** `dimensions_with_data`
+  (renamed from `examined_dimensions`; `unavailable_dimensions` → `dimensions_without_data`), and
+  the second is exactly the set the announcement means by "stopped before". The UI labels them as
+  the different questions they are — *"pdpd looked at"*, *"pdpd stopped before"*, *"pdpd has no
+  information about"*. Refs #82.
+
+- **A range the run ended inside stops claiming a worker is on it (carried from M6 unit 2).** A
+  Stop pressed mid-bucket — and a spend-cap halt — returned without touching `bulk_bucket.state`,
+  so the row went on saying `running` for a run that had been over since the merchant clicked, and
+  every later read of the progress surface repeated it. The worker now parks the bucket where it
+  puts the claim down: `running` → `paused`. Not `done` (its unreached pages have no outcome, and
+  a merchant reading "done" would take the range for complete) and not `pending` (that would erase
+  the pages it did publish). The surface labels it *"Stopped partway"*. Refs #78.
 
 - **The `_credit_events` test helper no longer under-checks the "a revert costs nothing"
   guarantee:** the helper's docstring claimed to collect *credit* events while its query filtered

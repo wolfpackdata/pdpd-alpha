@@ -1,0 +1,188 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { BulkActionsPage } from "./BulkActionsPage";
+import { installBulkServer, STORE_ID, EXEMPLAR_VERSION_ID } from "../test/bulkServer";
+
+// THE M6 acceptance flow at the screen a merchant actually touches (issue #78).
+//
+// `backend/tests/acceptance/test_m6_bulk.py` proves the same milestone against a real Postgres,
+// the real staged-rollout worker and the real meter. This one proves the half that lives in the
+// browser: that the evidence gate is *shown* as a hard gate, that ranges can only be reordered,
+// that the three doors appear with the numbers the meter will bill, and that a run's progress is
+// reported as counted rows rather than as reassurance.
+//
+// The mock backend enforces the server's rules (see `src/test/bulkServer.ts`), so a component that
+// tries to talk its way past one fails here rather than in front of a merchant.
+
+const CANDIDATES = [
+  { version_id: EXEMPLAR_VERSION_ID, pdp_id: "pdp-exemplar", title: "Rotor 01", url: null },
+];
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function renderPage() {
+  return render(<BulkActionsPage storeId={STORE_ID} evidenceCandidates={CANDIDATES} />);
+}
+
+async function reachEvidence(user: ReturnType<typeof userEvent.setup>) {
+  await screen.findByText(/match right now/i);
+  await user.click(screen.getByRole("button", { name: /check one page yourself/i }));
+  return screen.findByRole("heading", { name: /check one page yourself first/i });
+}
+
+describe("M6 acceptance — the merchant's walk through a bulk edit", () => {
+  it("will not let a run start until one page has been checked by hand, and says every reason", async () => {
+    // **Counterfactual:** have `BlockedReasons` render `run.blocked_reason` alone (the pre-#82
+    // shape) and the second assertion fails — the merchant is told about the missing check, sorts
+    // it, presses on, and is refused again by a gate that was already true.
+    const user = userEvent.setup();
+    const handle = installBulkServer();
+    renderPage();
+    await reachEvidence(user);
+
+    const blocked = await screen.findByText(/things to sort out first/i);
+    const panel = blocked.closest("div") as HTMLElement;
+    expect(within(panel).getByText(/verified by hand/i)).toBeInTheDocument();
+    expect(within(panel).getByText(/no ranges yet/i)).toBeInTheDocument();
+
+    // The submit is inert until the merchant both names a page and says they looked at it.
+    const submit = screen.getByRole("button", { name: /this is my checked page/i });
+    expect(submit).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText(/which page did you check/i), [
+      EXEMPLAR_VERSION_ID,
+    ]);
+    expect(submit).toBeDisabled();
+    await user.click(screen.getByRole("checkbox"));
+    expect(submit).toBeEnabled();
+
+    // And nothing has been asked of the server that could move a page.
+    expect(handle.calls.some((c) => c.path.endsWith("/start"))).toBe(false);
+  });
+
+  it("takes the merchant's approval, derives ranges, and lets them reorder but not redefine", async () => {
+    const user = userEvent.setup();
+    const handle = installBulkServer();
+    renderPage();
+    await reachEvidence(user);
+
+    await user.selectOptions(screen.getByLabelText(/which page did you check/i), [
+      EXEMPLAR_VERSION_ID,
+    ]);
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: /this is my checked page/i }));
+
+    await screen.findByRole("heading", { name: /the order pdpd will work in/i });
+    // The approval the server received was explicit — the client cannot supply it silently.
+    const evidenceCall = handle.calls.find((c) => c.path.endsWith("/evidence"));
+    expect((evidenceCall?.body as { approved: boolean }).approved).toBe(true);
+
+    // Ordering is the whole vocabulary. There is no control that changes what a range holds.
+    for (const forbidden of [/split/i, /merge/i, /add page/i, /remove page/i, /edit range/i]) {
+      expect(screen.queryByRole("button", { name: forbidden })).toBeNull();
+    }
+
+    const listed = () => screen.getAllByRole("listitem").map((li) => li.textContent ?? "");
+    expect(listed()[0]).toContain("Brake Rotors");
+    await user.click(screen.getByRole("button", { name: /move later: product type: brake rotors/i }));
+    await waitFor(() => expect(handle.order()[0]).toBe("bucket-b"));
+    await waitFor(() => expect(listed()[0]).toContain("Air Filters"));
+  });
+
+  it("shows the forecast and exactly three doors when a breach is predicted", async () => {
+    // **Counterfactual:** render the doors unconditionally instead of behind `breach_predicted`
+    // and the last assertion fails — pdpd would be offering a merchant three ways out of a
+    // problem it just measured as absent.
+    const user = userEvent.setup();
+    installBulkServer();
+    renderPage();
+    await reachEvidence(user);
+    await user.selectOptions(screen.getByLabelText(/which page did you check/i), [
+      EXEMPLAR_VERSION_ID,
+    ]);
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: /this is my checked page/i }));
+    await screen.findByRole("heading", { name: /the order pdpd will work in/i });
+    await user.click(screen.getByRole("button", { name: /^cost$/i }));
+
+    await screen.findByRole("heading", { name: /what this will cost/i });
+    // The meter's own number, and the "at most" that keeps it honest.
+    expect(screen.getByText(/At most \$4\.79 — 479 pages/)).toBeInTheDocument();
+    expect(screen.getByText(/pdpd doesn't know yet which pages it will leave alone/i)).toBeVisible();
+
+    expect(screen.getByText(/would go past your spending limit/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /three ways forward/i })).toBeInTheDocument();
+    const doors = screen.getAllByRole("listitem").filter((li) => li.className.includes("door"));
+    expect(doors).toHaveLength(3);
+    expect(screen.getByText(/Pre-buy \$2\.79 of credit for \$2\.09/)).toBeInTheDocument();
+    expect(screen.getByText(/Run 200 of 479 pages now/)).toBeInTheDocument();
+    expect(screen.getByText(/nothing published and nothing billed/)).toBeInTheDocument();
+  });
+
+  it("does not offer the doors when the run fits inside the limit", async () => {
+    const user = userEvent.setup();
+    installBulkServer({
+      forecastOverrides: { breach_predicted: false, doors: [], binding_cap: null },
+    });
+    renderPage();
+    await reachEvidence(user);
+    await user.selectOptions(screen.getByLabelText(/which page did you check/i), [
+      EXEMPLAR_VERSION_ID,
+    ]);
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: /this is my checked page/i }));
+    await screen.findByRole("heading", { name: /the order pdpd will work in/i });
+    await user.click(screen.getByRole("button", { name: /^cost$/i }));
+
+    await screen.findByText(/fits inside your spending limit/i);
+    expect(screen.queryByRole("heading", { name: /three ways forward/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /^start$/i })).toBeEnabled();
+  });
+});
+
+describe("the ranges screen explains itself without contradicting itself (issue #82, NB-4)", () => {
+  it("labels what pdpd weighed and what it stopped before as different questions", async () => {
+    // **Counterfactual:** render `dimensions_with_data` under one heading beside the
+    // announcement — the pre-fix shape — and a merchant reads "pdpd looked at … vendor, template"
+    // directly above "pdpd stopped before vendor and template". This asserts they are separated.
+    const user = userEvent.setup();
+    installBulkServer({ evidenceComplete: true });
+    renderPage();
+    await reachEvidence(user);
+    await user.click(screen.getByRole("button", { name: /^set the order$/i }));
+    await screen.findByRole("heading", { name: /the order pdpd will work in/i });
+
+    const considered = screen.getByText("pdpd looked at").nextElementSibling as HTMLElement;
+    const stopped = screen.getByText("pdpd stopped before").nextElementSibling as HTMLElement;
+    expect(considered.textContent).toContain("tags");
+    expect(considered.textContent).toContain("product type");
+    expect(considered.textContent).not.toContain("brand");
+    expect(stopped.textContent).toContain("brand");
+    expect(stopped.textContent).toContain("page template");
+    // And the absent dimensions are stated as absent, never as a finding.
+    expect(screen.getByText("pdpd has no information about")).toBeInTheDocument();
+    expect(screen.getByText(/no opinion about them either way/i)).toBeInTheDocument();
+  });
+
+  it("announces size batches as batches rather than as a grouping pdpd found", async () => {
+    const user = userEvent.setup();
+    installBulkServer({
+      evidenceComplete: true,
+      planOverrides: {
+        derivation: "size_fallback",
+        size_fallback: true,
+        dimensions_considered: ["tag"],
+        dimensions_not_considered: [],
+      },
+    });
+    renderPage();
+    await reachEvidence(user);
+    await user.click(screen.getByRole("button", { name: /^set the order$/i }));
+    await screen.findByRole("heading", { name: /the order pdpd will work in/i });
+    expect(screen.getByText(/these ranges are just batches/i)).toBeInTheDocument();
+    expect(screen.getByText(/not related to each other beyond their size/i)).toBeInTheDocument();
+  });
+});

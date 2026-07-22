@@ -113,6 +113,31 @@ class AdapterConformanceSuite(ABC):
             lowered = scope.lower()
             assert not ("theme" in lowered and "write" in lowered), scope
 
+    def test_required_write_scopes_are_theme_free_and_match_capabilities(self) -> None:
+        # The scopes pdpd *requests* at the write authorization (spec 04 §49). No theme scope of
+        # any kind, on any platform (hard constraint 3), and the single source: the requested list
+        # and the declared ``write_scopes`` must be the same object of truth, never two that drift.
+        adapter = self.make_adapter()
+        requested = adapter.required_write_scopes()
+        assert requested, "an adapter must declare the write surfaces it requests"
+        for scope in requested:
+            assert "theme" not in scope.lower(), scope
+        assert tuple(requested) == tuple(adapter.capabilities().write_scopes)
+
+    def test_connect_write_refuses_a_scope_outside_the_designated_surfaces(self) -> None:
+        # "Scopes limited to the designated write surfaces": a grant carrying a scope pdpd did not
+        # request is refused before the platform is touched — an over-broad token never lands.
+        adapter = self.make_adapter()
+        extra = tuple(adapter.required_write_scopes()) + ("read_orders_that_was_never_requested",)
+        with pytest.raises(ForbiddenScopeError):
+            adapter.connect_write(
+                OAuthGrant(
+                    scope=ConnectionScope.WRITE,
+                    consenting_email=self.store_account_email(),
+                    granted_scopes=extra,
+                )
+            )
+
     # --- connect ---------------------------------------------------------------------------
 
     def test_connect_read_returns_authenticating_identity(self) -> None:

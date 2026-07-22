@@ -119,6 +119,7 @@ def _connect(client: TestClient, csrf: str, engine=None) -> str:
         },
         headers={"X-CSRF-Token": csrf},
     )
+    assert r.status_code == 201, r.text
     store_id = r.json()["store_id"]
     # A store is born on **free** (issue #87), and free neither publishes to the platform nor runs
     # bulk. This flow is a paid merchant's, so it buys the tier here — one line, stated, rather

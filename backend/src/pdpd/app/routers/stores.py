@@ -4,6 +4,10 @@ The team surface is admin-only (seats/roles). It is where store-scoped authoriza
 exercised end to end: :func:`require_admin` (membership + role) gates reads, and the
 role-change route additionally requires the CSRF token — the mutating-route guard. Seat
 counting per store (the seat-band number) is surfaced on the roster.
+
+``POST /stores/{id}/team`` seats a login, and is where the **tier's seat band** is enforced
+(spec 01 §19, issue #87): the check is :mod:`pdpd.entitlements`'s, it runs *before* the row is
+written, and the refusal carries the limit, the count and the remedies rather than a sentence.
 """
 
 from __future__ import annotations

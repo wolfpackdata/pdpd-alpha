@@ -286,6 +286,11 @@ class ForecastOut(BaseModel):
     daily_spent_micros: int
     monthly_cap_micros: int
     monthly_spent_micros: int
+    #: Credit pre-bought inside each window. It raises that window's ceiling by what was bought
+    #: (:class:`pdpd.stores.credits.CapStatus`), so a surface that shows a cap and a spend must
+    #: show this too — otherwise ``cap − spent`` would not be the headroom the run obeys.
+    daily_funded_micros: int
+    monthly_funded_micros: int
     breach_predicted: bool
     binding_cap: str | None
     pages_before_cap: int | None
@@ -364,6 +369,8 @@ def _forecast_out(f: forecast_service.RunForecast) -> ForecastOut:
         daily_spent_micros=f.spend.daily.spent_micros,
         monthly_cap_micros=f.spend.monthly.cap_micros,
         monthly_spent_micros=f.spend.monthly.spent_micros,
+        daily_funded_micros=f.spend.daily.funded_micros,
+        monthly_funded_micros=f.spend.monthly.funded_micros,
         breach_predicted=f.breach_predicted,
         binding_cap=f.binding_cap,
         pages_before_cap=f.pages_before_cap,

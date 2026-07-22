@@ -242,6 +242,27 @@ the scannable one.
     ledger row** (the whole billable ledger is snapshotted across one, so dropping the bulk-only
     qualifier fails the M4 acceptance run); and **coverage is unquota'd** (quota-checking it fails
     the new unit test). Refs #77.
+  - **From the unit's independent verification, round 2** — the pre-buy door now *does* what its
+    headline says, and four comments that described money nobody wrote are gone. Measured before
+    the fix: with room for two pages of four, the door quoted the shortfall, the merchant paid it
+    in full, and **nothing changed** — the re-forecast predicted the same breach, and the run still
+    ended `stopped_at_cap` at two of four. A purchase moved only the balance, which nothing in the
+    publish path reads. **A cap now brakes spend the merchant has not already paid for:** credit
+    bought inside a cap window raises that window's ceiling by exactly what was bought
+    (`headroom = max(0, cap + funded − spent)`), so the shortfall the door quotes and the credit it
+    sells are one quantity rather than two that never meet. `spent_micros` is untouched by funding
+    — "spent today" stays what was actually published — and the funding is exposed on both surfaces
+    that show a cap and a spend, so `cap − spent` is never mistaken for the headroom the run obeys.
+    Pinned end to end by `test_the_pre_buy_door_delivers_the_run_it_promises`, which pays through
+    the real checkout-and-webhook path and then asserts the run: drop the funding term and it fails
+    three ways (breach still predicted, run `stopped_at_cap`, two pages handed back). Separately,
+    four comments stated that a hand publish *"billed once already"* or could spend against a
+    store's cap; this branch's own new test proves a hand publish appends **no** credit-ledger row
+    at all (it is paid for by the subscription), so the comments now say that — the evidence page
+    carries no credit event whatsoever, which is *why* the reconciliation identity counts it as its
+    own term. The dead `uq_credit_ledger_run_rebate` comment, which described the sample as
+    *"settled once"*, is corrected in the same pass: nothing writes a rebate, because a sampled page
+    is never billed in the first place. Refs #77.
 
 - **The staged rollout engine (M6 unit 2):** the fan-out half of bulk (spec 01 §12.6–12.9). A
   started run is a **queued job that publishes one bucket and stops**: the between-buckets pause is

@@ -14,7 +14,10 @@ Spec 01 §12.4 and §15. Two requirements shape every line here:
 forecast's page count is the plan's pages minus two measured exclusions: pages this run has
 already settled (a resumed run must not re-forecast work it has done) and the **evidence page**,
 which the run publishes nothing to — it already carries the copy a human published and verified by
-hand, and that publish billed once already. Both exclusions are counted from rows, never assumed.
+hand, so there is no publish here to bill for. (That hand publish wrote no ledger row of its own
+either: hand publishing is paid for by the subscription, and only a bulk run's pages are metered —
+asserted in ``test_m4_versions.py``. The meter's unit is *one PDP published in a bulk run*, not one
+PDP published.) Both exclusions are counted from rows, never assumed.
 
 The forecast is deliberately an **upper bound on the plan, not a prediction of outcomes**: pdpd
 does not know which pages will be skipped, flagged or judged-blocked until it reads them, and a
@@ -74,6 +77,10 @@ class Door:
     #: Pages that would be handed back as a saved bulk action (``None`` likewise).
     pages_remaining: int | None = None
     #: For :data:`PRE_BUY`: the credit needed and what it costs at the 25%-off pre-buy price.
+    #: ``credit_needed_micros`` is ``forecast − headroom``, and that is the same quantity as the
+    #: credit to buy rather than a coincidence: credit bought inside a cap window raises that
+    #: window's ceiling by what was bought (:class:`pdpd.stores.credits.CapStatus`), so buying
+    #: this number is exactly what closes this shortfall.
     credit_needed_micros: int | None = None
     price_micros: int | None = None
 
@@ -145,7 +152,15 @@ def _doors(
     spend: credit_service.StoreSpend,
     pages_before_cap: int,
 ) -> tuple[Door, ...]:
-    """Build the three doors from measured numbers — in the order §12.4 states them."""
+    """Build the three doors from measured numbers — in the order §12.4 states them.
+
+    The pre-buy door's headline states an **outcome**, so the outcome has to be one pdpd produces:
+    the shortfall it quotes is measured against the same headroom the worker checks before every
+    page, and credit bought inside the window raises that headroom by what was bought
+    (:class:`pdpd.stores.credits.CapStatus`). Buy the quoted credit, re-forecast, and the breach is
+    gone — which is asserted end to end, purchase and run included, by
+    ``test_the_pre_buy_door_delivers_the_run_it_promises``.
+    """
     headroom = spend.headroom_micros or 0
     shortfall = max(0, forecast_micros - headroom)
     price = pricing.pre_buy_price_micros(shortfall)
@@ -156,7 +171,8 @@ def _doors(
             available=shortfall > 0,
             headline=(
                 f"Pre-buy {format_usd(shortfall)} of credit for {format_usd(price)} "
-                f"(25% off) and run all {billable_pages} pages now."
+                f"(25% off) — it covers this run against your cap, so all {billable_pages} "
+                f"pages run now."
             ),
             credit_needed_micros=shortfall,
             price_micros=price,
@@ -374,8 +390,10 @@ def reconcile_run(db: DbSession, *, run: BulkRun) -> RunReconciliation:
         )
         or 0
     )
-    # The evidence page is the one published row a run never bills for: no write happened on it,
-    # and the hand publish that put the approved copy there billed once already.
+    # The evidence page is the one published row a run never bills for: the run wrote nothing to
+    # it. The hand publish that put the approved copy there wrote no ledger row either — hand
+    # publishing is covered by the subscription — so this page carries no credit event at all, and
+    # that is why the identity below counts it separately rather than expecting a debit for it.
     evidence_carried = bool(
         run.exemplar_pdp_id is not None
         and db.scalar(

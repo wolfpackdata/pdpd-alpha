@@ -13,6 +13,8 @@ The load-bearing tests, in order of how expensive being wrong would be:
   is predicted, not hit.
 * :func:`test_the_confidence_sample_bills_nothing_at_all` — zero credit events for a sampled
   page, and a reconciliation that must agree for a **stopped** run too.
+* :func:`test_the_pre_buy_door_delivers_the_run_it_promises` — the door at the payment wall is
+  paid, and the run it promised then happens.
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ from test_bulk_rollout import (
 )
 
 from pdpd.adapters.shopify import MockShopifyAdapter
-from pdpd.billing import pricing
+from pdpd.billing import pricing, stripe
 from pdpd.db.models.bulk import BulkPageOutcome, BulkRun, SavedBulkAction
 from pdpd.db.models.money import CreditLedgerEntry
 from pdpd.db.models.versions import PdpVersion
@@ -43,6 +45,7 @@ from pdpd.db.session import build_sessionmaker
 from pdpd.stores import bulk_forecast as forecast_service
 from pdpd.stores import bulk_progress as progress_service
 from pdpd.stores import bulk_sample as sample_service
+from pdpd.stores import credit_purchase as purchase_service
 from pdpd.stores import credits as credit_service
 
 pytestmark = pytest.mark.component
@@ -295,6 +298,91 @@ def test_a_predicted_breach_offers_exactly_the_three_doors(migrated_instance):
     # Save and go get approval: nothing published, nothing billed.
     assert doors[forecast_service.SAVE_FOR_APPROVAL].pages_now == 0
     assert doors[forecast_service.SAVE_FOR_APPROVAL].available is True
+
+
+def test_the_pre_buy_door_delivers_the_run_it_promises(migrated_instance):
+    """Take door 1 and the run it promised actually happens (spec 01 §12.4, planning 05 §6).
+
+    The pre-buy door is the CTA at a payment wall: it tells a merchant facing a predicted breach
+    that buying the quoted credit lets all of the run publish now. So this test *pays* — through
+    the real purchase path, a checkout session completed by a webhook event — and then asserts the
+    promise, in order: the breach is gone from the re-forecast, the run reaches ``done``, and every
+    page of the plan is published and billed.
+
+    It also pins the two halves that make the quote honest. The credit quoted is the shortfall
+    against the cap (``forecast − headroom``), and buying it raises that same headroom by that same
+    amount — so the two are one quantity, not a cap number sold as a credit number. And the brake
+    is not simply removed: the run spends the cap **and** the funding, and no more.
+
+    **Counterfactual (run):** delete ``funded_micros`` from
+    :meth:`pdpd.stores.credits.CapStatus.headroom_micros` — i.e. restore the behaviour where a
+    purchase moves only the balance, which nothing in the publish path reads — and this fails
+    three times over: the re-forecast still predicts a breach, the run ends ``stopped_at_cap``, and
+    two of the four pages come back as a saved remainder. The merchant would have paid and got
+    nothing, which is what the door must never be able to do.
+    """
+    engine = migrated_instance.engine
+    adapter = MockShopifyAdapter()
+    fx = _seed_rollout(migrated_instance, adapter, buckets=(_DEFAULT_TEMPLATE_GIDS[:4],))
+    unit = pricing.unit_price_micros(None)
+    # Room for two of the four pages — the same wall as the halt test below.
+    _set_caps(engine, fx.store_id, daily_micros=2 * unit, monthly_micros=100 * unit)
+
+    before = _forecast(engine, fx.run_id)
+    assert before.breach_predicted is True
+    door = {d.kind: d for d in before.doors}[forecast_service.PRE_BUY]
+    assert door.available is True
+    assert door.pages_now == before.billable_pages == 4
+    assert door.credit_needed_micros == before.forecast_micros - before.spend.headroom_micros
+
+    # TAKE THE DOOR — the real purchase path, priced at the discount the headline quoted.
+    with build_sessionmaker(engine)() as db:
+        purchase = purchase_service.start_checkout(
+            db,
+            store_id=fx.store_id,
+            user_id=None,
+            gateway=stripe.StubPaymentGateway(),
+            credit_micros=door.credit_needed_micros,
+        )
+        assert purchase.amount_micros == door.price_micros
+        result = purchase_service.apply_completed_event(
+            db, event_id="evt_pre_buy_door", session_id=purchase.provider_session_id
+        )
+        assert result.status == "credited"
+        assert result.credited_micros == door.credit_needed_micros
+        db.commit()
+
+    # THE PROMISE, RE-FORECAST: no breach, no doors, the whole plan inside the ceiling.
+    after = _forecast(engine, fx.run_id)
+    assert after.forecast_micros == before.forecast_micros == 4 * unit
+    assert after.breach_predicted is False, "the credit the door quoted did not clear the breach"
+    assert after.binding_cap is None
+    assert after.doors == ()
+    assert after.pages_before_cap == 4
+    assert after.spend.balance_micros == door.credit_needed_micros
+
+    # THE PROMISE, RUN: all four pages, all four billed.
+    _start(engine, fx)
+    assert _worker(migrated_instance, adapter).run_once() is True
+    assert _run_state(engine, fx) == "done"
+    outcomes = _outcomes(engine, fx)
+    assert len(outcomes) == 4
+    assert all(o.outcome == "published" for o in outcomes.values())
+    assert len(_debits(engine, fx.run_id)) == 4
+    assert -sum(d.entry_micros for d in _debits(engine, fx.run_id)) == after.forecast_micros
+
+    with build_sessionmaker(engine)() as db:
+        run = db.get(BulkRun, fx.run_id)
+        assert run.remainder_saved_action_id is None, "nothing was handed back — it all ran"
+        spend = credit_service.store_spend(db, store_id=fx.store_id)
+        # The cap itself was never raised, and "spent" is what was actually published.
+        assert spend.daily.cap_micros == 2 * unit
+        assert spend.daily.spent_micros == 4 * unit
+        assert spend.daily.funded_micros == 2 * unit
+        # The brake is back on: the run spent the cap and the funding, and there is no more.
+        assert spend.daily.headroom_micros == 0
+        assert spend.balance_micros == door.credit_needed_micros - 4 * unit
+        db.commit()
 
 
 def test_the_run_halts_at_the_cap_with_no_partial_page_and_a_resumable_remainder(

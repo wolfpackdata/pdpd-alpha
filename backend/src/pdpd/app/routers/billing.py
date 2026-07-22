@@ -61,6 +61,11 @@ class CapWindowOut(BaseModel):
     cap_display: str
     spent_micros: int
     spent_display: str
+    #: Credit pre-bought inside this window, which raises the window's ceiling by that amount
+    #: (:class:`pdpd.stores.credits.CapStatus`). Shown because ``headroom`` below is measured
+    #: against ``cap + funded``, so a merchant seeing headroom above ``cap − spent`` can see why.
+    funded_micros: int
+    funded_display: str
     headroom_micros: int
 
 
@@ -111,6 +116,8 @@ def _cap_out(status_: credit_service.CapStatus) -> CapWindowOut:
         cap_display=format_usd(status_.cap_micros),
         spent_micros=status_.spent_micros,
         spent_display=format_usd(status_.spent_micros),
+        funded_micros=status_.funded_micros,
+        funded_display=format_usd(status_.funded_micros),
         headroom_micros=status_.headroom_micros,
     )
 

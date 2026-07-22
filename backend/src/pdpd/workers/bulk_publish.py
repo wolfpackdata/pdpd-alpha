@@ -532,11 +532,14 @@ def run_bulk_publish(
             continue
 
         # THE CAP, CHECKED BEFORE THE PAGE. Read from the ledger every page rather than from a
-        # tally carried through the claim: another run, another worker, or a hand publish can
-        # have spent against the same store's cap since the last page, and a brake that is only
-        # right when nothing else is happening is not a brake. The question is always "does the
-        # *next* charge fit", never "have we gone over" — which is the difference between a cap
-        # predicted and a cap hit (spec 01 §12.4/§12.7).
+        # tally carried through the claim: another bulk run or another worker can have spent
+        # against the same store's cap since the last page, and a credit pre-buy can have raised
+        # the ceiling since the last page (:class:`pdpd.stores.credits.CapStatus`) — a brake that
+        # is only right when nothing else is happening is not a brake. A hand publish is *not* in
+        # that list: it writes no ledger row at all (it is paid for by the subscription), so it
+        # moves neither side of this comparison. The question is always "does the *next* charge
+        # fit", never "have we gone over" — which is the difference between a cap predicted and a
+        # cap hit (spec 01 §12.4/§12.7).
         spend = credit_service.store_spend(db, store_id=run.store_id)
         headroom = spend.headroom_micros
         if headroom is not None and headroom < spend.unit_price_micros:

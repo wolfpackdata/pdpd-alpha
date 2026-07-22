@@ -14,6 +14,7 @@ Architecture Decision Records. One file per decision, numbered sequentially, usi
 | [0007](0007-v1-platform-staging.md) | v1.0.0 ships Shopify + BigCommerce; WooCommerce in a later build (amends 0001's shipping order) | accepted |
 | [0008](0008-bigcommerce-test-site-subdomain.md) | BigCommerce test site serves from a subdomain, not a subpath | accepted |
 | [0009](0009-v1-application-stack.md) | v1.0.0 stack: Python/FastAPI + Postgres (queue included) + React; blobs in object storage | accepted |
+| [0010](0010-pre-buy-credit-lifts-the-cap-window.md) | A credit pre-buy lifts the cap window it was bought in, so the pre-buy door delivers the run it promises | proposed |
 
 ## Rules
 

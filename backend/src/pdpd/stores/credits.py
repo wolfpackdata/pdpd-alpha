@@ -9,6 +9,10 @@ and the merchant is always the one who finds the two disagreeing.
   in a window. Net rather than a sum of debits, because a future correction is an ``adjustment``
   row and not an edit; the confidence sample needs nothing here, since a sampled page never has a
   debit to cancel in the first place (spec 01 §12.7, :mod:`pdpd.stores.bulk_sample`).
+* :func:`purchased_credit_micros` — credit bought inside a window, which **raises that window's
+  ceiling by what was bought** (see :class:`CapStatus`). This is the enforcement half of the
+  pre-buy door: without it, buying credit at a predicted breach would change no decision pdpd
+  makes, and the door would be a payment that unblocks nothing.
 * :func:`record_meter_debit` — the meter's only write. Flushed, never committed: the caller owns
   the transaction, because the whole point (ADR 0002 / spec 03 §5) is that the debit and the
   version commit together.
@@ -41,6 +45,7 @@ __all__ = [
     "store_tier",
     "balance_micros",
     "metered_spend_micros",
+    "purchased_credit_micros",
     "record_meter_debit",
     "record_purchase_credit",
     "spend_cap_for",
@@ -51,10 +56,16 @@ __all__ = [
     "month_window",
 ]
 
-#: The ledger kinds that constitute *metered spend* — what a cap is measured against. A purchase
-#: is not spend (it is funding); a rebate against a run is money given back on charges already
-#: made in this window and so belongs in the same total.
+#: The ledger kinds that constitute *metered spend* — what the merchant is shown as spent, and the
+#: left-hand side of every cap comparison. A purchase is not spend (it is funding, and it is
+#: counted separately by :func:`purchased_credit_micros` so that "spent today" stays the true
+#: amount published rather than a figure netted against a payment); a rebate against a run is money
+#: given back on charges already made in this window and so belongs in the same total.
 _SPEND_KINDS = ("meter_debit", "rebate")
+
+#: The ledger kind that *funds* spend: a completed credit pre-buy
+#: (:mod:`pdpd.stores.credit_purchase`).
+_FUNDING_KIND = "purchase"
 
 
 def day_window(now: dt.datetime | None = None) -> tuple[dt.datetime, dt.datetime]:
@@ -113,6 +124,30 @@ def metered_spend_micros(
     if until is not None:
         stmt = stmt.where(CreditLedgerEntry.created_at < until)
     return -int(db.scalar(stmt) or 0)
+
+
+def purchased_credit_micros(
+    db: DbSession,
+    *,
+    store_id: uuid.UUID,
+    since: dt.datetime,
+    until: dt.datetime | None = None,
+) -> int:
+    """Credit **purchased** in ``[since, until)``, as a positive number of micro-USD.
+
+    Purchase rows are positive, so this is the sum as it stands. It is deliberately *not* folded
+    into :func:`metered_spend_micros`: netting a payment out of "spent today" would make the usage
+    dashboard understate what the merchant actually published. The funding is applied where it
+    belongs — to the window's ceiling, in :class:`CapStatus`.
+    """
+    stmt = sa.select(sa.func.coalesce(sa.func.sum(CreditLedgerEntry.entry_micros), 0)).where(
+        CreditLedgerEntry.store_id == store_id,
+        CreditLedgerEntry.kind == _FUNDING_KIND,
+        CreditLedgerEntry.created_at >= since,
+    )
+    if until is not None:
+        stmt = stmt.where(CreditLedgerEntry.created_at < until)
+    return int(db.scalar(stmt) or 0)
 
 
 def record_meter_debit(
@@ -250,16 +285,48 @@ def remove_spend_caps(db: DbSession, *, store_id: uuid.UUID, user_id: uuid.UUID)
 
 @dataclass(frozen=True)
 class CapStatus:
-    """One cap, what has been spent against it, and what is left."""
+    """One cap, what has been spent against it, what has been pre-bought, and what is left.
+
+    **The cap brakes spend the merchant has not already paid for.** ``funded_micros`` is credit
+    bought inside this window, and it raises the window's ceiling by exactly what was bought:
+
+        headroom = max(0, cap + funded − spent)
+
+    That equation is what makes the pre-buy door of spec 01 §12.4 true rather than decorative. The
+    door tells a merchant facing a predicted breach that buying the shortfall lets the run finish
+    now; the shortfall it quotes is ``forecast − headroom``, so buying that much credit raises this
+    same headroom by that same amount and the breach is gone. Without this term the two quantities
+    would never meet: a purchase would move the balance, which nothing in the publish path reads,
+    and the run would halt at the same page it would have halted at unpaid.
+
+    Two consequences, both deliberate and both stated rather than hidden:
+
+    * ``spent_micros`` is untouched by funding — "spent today" stays the amount actually published,
+      because a merchant reading their usage wants what pdpd charged them, not a net-of-payment
+      figure.
+    * Funding is counted in the **window it was bought in**. Credit bought today lifts today's
+      daily ceiling and this month's monthly ceiling; tomorrow the daily brake is back at the
+      merchant's own number, and the unspent credit is still theirs (it is balance, and every
+      later debit draws it down — credits never expire). The brake is a per-window brake by
+      construction, and a merchant who buys credit is lifting it for the run in front of them,
+      which is the only thing the door claims.
+    """
 
     window: str  # "daily" | "monthly"
     cap_micros: int
     spent_micros: int
+    #: Credit pre-bought inside this window (:func:`purchased_credit_micros`).
+    funded_micros: int = 0
+
+    @property
+    def ceiling_micros(self) -> int:
+        """The cap the merchant set, plus what they have pre-bought inside this window."""
+        return self.cap_micros + self.funded_micros
 
     @property
     def headroom_micros(self) -> int:
-        """What is left before the cap. Never negative — a cap is never exceeded by design."""
-        return max(0, self.cap_micros - self.spent_micros)
+        """What is left before the ceiling. Never negative — a cap is never exceeded by design."""
+        return max(0, self.ceiling_micros - self.spent_micros)
 
 
 @dataclass(frozen=True)
@@ -314,11 +381,17 @@ def store_spend(
             spent_micros=metered_spend_micros(
                 db, store_id=store_id, since=day_start, until=day_end
             ),
+            funded_micros=purchased_credit_micros(
+                db, store_id=store_id, since=day_start, until=day_end
+            ),
         ),
         monthly=CapStatus(
             window="monthly",
             cap_micros=cap.monthly_micros,
             spent_micros=metered_spend_micros(
+                db, store_id=store_id, since=month_start, until=month_end
+            ),
+            funded_micros=purchased_credit_micros(
                 db, store_id=store_id, since=month_start, until=month_end
             ),
         ),

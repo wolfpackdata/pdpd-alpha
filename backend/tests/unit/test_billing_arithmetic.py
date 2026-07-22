@@ -15,6 +15,7 @@ import pytest
 from pdpd.billing import pricing, stripe
 from pdpd.billing.money import MICROS_PER_USD, format_usd, usd_to_micros
 from pdpd.stores import bulk_sample as sample_service
+from pdpd.stores import credits as credit_service
 
 pytestmark = pytest.mark.unit
 
@@ -85,6 +86,31 @@ def test_the_pre_buy_discount_rounds_toward_the_merchant():
         price = pricing.pre_buy_price_micros(credit)
         assert price <= credit
         assert pricing.credits_for_payment_micros(price) >= credit - 1
+
+
+def test_pre_bought_credit_raises_the_window_ceiling_by_exactly_what_was_bought():
+    """``headroom == max(0, cap + funded − spent)`` — the arithmetic the pre-buy door rests on.
+
+    The door quotes ``forecast − headroom`` as the credit to buy. That is only an honest quote if
+    buying it raises the same headroom by the same amount, which is this equation. ``spent`` is
+    untouched by funding, because a merchant reading "spent today" wants what pdpd charged them,
+    not a figure netted against a payment.
+
+    **Counterfactual:** drop ``funded_micros`` from :meth:`CapStatus.headroom_micros` (the shipped
+    behaviour before #77's round 3) and the second assertion fails with 0 — buying credit would
+    move no number the publish path reads, and the door would be a payment that unblocks nothing.
+    Also asserted: funding does not let headroom outlive the spend, so a merchant who pre-buys and
+    then spends it all is braked again rather than being handed the funding twice.
+    """
+    bare = credit_service.CapStatus(window="daily", cap_micros=20_000, spent_micros=20_000)
+    assert bare.headroom_micros == 0
+    funded = replace(bare, funded_micros=20_000)
+    assert funded.ceiling_micros == 40_000
+    assert funded.headroom_micros == 20_000
+    assert funded.spent_micros == 20_000, "funding is not netted out of what was actually spent"
+    # Spend the funding and the brake is back on — the ceiling is not a standing raise.
+    assert replace(funded, spent_micros=40_000).headroom_micros == 0
+    assert replace(funded, spent_micros=50_000).headroom_micros == 0
 
 
 def test_money_is_never_a_float():

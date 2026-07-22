@@ -19,7 +19,14 @@ and the database's ``ck_bulk_run_evidence_gate`` backs it up if a future route f
 * ``POST/GET /stores/{id}/bulk-runs/{run_id}/buckets`` — derive / read the buckets.
 * ``POST     /stores/{id}/bulk-runs/{run_id}/buckets/order`` — the user's reorder, before the run
   starts; once it is in flight the order is the work queue and the route refuses with 409.
-* ``POST     /stores/{id}/bulk-runs/{run_id}/start`` — the gate chokepoint into ``running``.
+* ``POST     /stores/{id}/bulk-runs/{run_id}/start`` — the gate chokepoint into ``running``, and
+  the queued first bucket. A run with **no** bucket plan is refused here with the reason and the
+  door (issue #81): a run that started without one could never be planned again.
+* ``POST     /stores/{id}/bulk-runs/{run_id}/continue`` · ``…/stop`` — the two things a human does
+  at the between-buckets pause. Both are state transitions over a plan and a per-page ledger that
+  never move.
+* ``GET      /stores/{id}/bulk-runs/{run_id}/report`` — published / skipped / failed **by bucket**,
+  the route to the review bucket, and the per-page judge-tier split (spec 01 §12.9).
 
 Publishing at catalog scale is a desktop action, so the mutating routes are ``desktop_only`` in the
 same spirit as publish (spec 01 §18) — reads are not, so the mobile activity view can watch a run.
@@ -33,6 +40,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session as DbSession
 
+from pdpd.adapters.budgets import interactive_budget
+from pdpd.adapters.errors import AdapterError, RateBudgetExceeded
 from pdpd.adapters.registry import UnsupportedPlatformError, build_adapter
 from pdpd.auth.dependencies import (
     AuthContext,
@@ -46,6 +55,7 @@ from pdpd.db.models.bulk import BulkRun, SavedBulkAction
 from pdpd.db.models.identity import Store, StoreUser
 from pdpd.stores import bulk_buckets as buckets_service
 from pdpd.stores import bulk_evidence as evidence_service
+from pdpd.stores import bulk_progress as progress_service
 from pdpd.stores import bulk_setup as setup_service
 
 router = APIRouter(prefix="/stores", tags=["bulk"])
@@ -128,7 +138,13 @@ class RunOut(BaseModel):
     #: True when the re-resolved set contains pages this run's approval never covered — fan-out is
     #: refused until the user confirms the new scope.
     scope_confirmation_required: bool = False
+    #: True when the run has no bucket plan and therefore cannot start (issue #81). The way out is
+    #: ``POST …/buckets`` — the refusal names a door the user can walk through.
+    bucket_derivation_required: bool = False
     scope_confirmed_at: str | None = None
+    #: The queued job driving the fan-out, when one exists. Present from Start; a run paused
+    #: between buckets has none until the user continues.
+    job_id: str | None = None
 
 
 class ScopeConfirmIn(BaseModel):
@@ -164,12 +180,62 @@ class BucketPlanOut(BaseModel):
     #: The dimensions pdpd holds no data for on these pages. Collection membership is always here
     #: today: pdpd ingests none (issue #80).
     unavailable_dimensions: list[str] = []
+    #: dimension → how many pages of this selection carried a value for it, over
+    #: ``coverage_of`` pages. How strong every statement in ``announcement`` actually is: a
+    #: dimension "examined" on one page in ten thousand says so here in numbers.
+    coverage: dict[str, int] = {}
+    coverage_of: int = 0
     total_pages: int
     buckets: list[BucketOut]
 
 
 class BucketOrderIn(BaseModel):
     bucket_ids: list[uuid.UUID]
+
+
+class BucketProgressOut(BaseModel):
+    """One bucket's outcome counts — counted from ``bulk_page_outcome``, never tallied."""
+
+    bucket_id: str
+    derivation: str
+    value: str
+    user_order: int
+    state: str
+    size: int
+    published: int
+    #: Pages pdpd deliberately did not publish to: flagged as wildly different, CSS-mismatched, or
+    #: judge-blocked. These are the review bucket.
+    skipped: int
+    #: Pages pdpd tried and could not finish. Their live pages are untouched.
+    failed: int
+    #: Planned pages with no outcome yet — not yet reached, never "assumed fine".
+    remaining: int
+
+
+class JudgeAccountingOut(BaseModel):
+    """The run's tier-1/tier-2 split, per page (spec 10, NFR D2).
+
+    ``tier1_only_rate`` is ``null`` until at least one page has been judged: a rate over zero
+    pages is not 100%, it is unmeasured, and the D2 ceiling is not a claim to make from no data.
+    """
+
+    judged: int
+    tier1: int
+    tier2: int
+    unjudged: int
+    tier1_only_rate: float | None
+
+
+class RunReportOut(BaseModel):
+    """The per-bucket run report (spec 01 §12.9) — and the route to the review bucket."""
+
+    run_id: str
+    state: str
+    planned_pages: int
+    review_bucket_pages: int
+    totals: dict
+    buckets: list[BucketProgressOut]
+    judge: JudgeAccountingOut
 
 
 # --- helpers -----------------------------------------------------------------------------------
@@ -228,16 +294,22 @@ def _load_action(db: DbSession, store_id: uuid.UUID, action_id: uuid.UUID) -> Sa
 
 
 def _adapter_for_store(db: DbSession, store_id: uuid.UUID):
-    """The store's platform adapter, or ``None`` when the platform is not supported here.
+    """The store's platform adapter **behind a per-store rate budget**, or ``None`` if unsupported.
 
-    Bucket derivation degrades honestly without it: the index-only facts (URL, template) still
-    partition many catalogs, and a dimension pdpd could not measure is simply not usable.
+    Spec 04 §1 puts every adapter call behind a per-store budget; an adapter built without one is a
+    hole in that rule, and bucket derivation is not a small caller — it reads one product per
+    distinct product in the selection. So this one is built with
+    :func:`pdpd.adapters.budgets.interactive_budget`, and the route above turns an exhausted budget
+    into an honest "try again in a moment" (503) rather than an unhandled 500.
+
+    Bucket derivation degrades honestly without an adapter: the index-only facts (URL, template)
+    still partition many catalogs, and a dimension pdpd could not measure is simply not usable.
     """
     store = db.get(Store, store_id)
     if store is None:
         return None
     try:
-        return build_adapter(store.platform)
+        return build_adapter(store.platform, budget=interactive_budget())
     except UnsupportedPlatformError:
         return None
 
@@ -288,6 +360,22 @@ def _run_out(db: DbSession, run: BulkRun) -> RunOut:
     except setup_service.SelectionRuleUnresolvable as exc:
         can_fan_out = False
         blocked = blocked or str(exc)
+    # "This run has no buckets yet" is its own reason, and it is the one the user most needs
+    # (issue #81): before it existed, the report answered `can_fan_out: true` for a run that would
+    # start and then be unable to publish anything. Only asked of a run that has not started —
+    # past that the plan is what is being walked, and it is there by construction.
+    plan_required = False
+    if run.state in setup_service.SCOPE_CONFIRMABLE_STATES:
+        try:
+            setup_service.assert_plan_exists(db, run=run)
+        except setup_service.PlanMissing as exc:
+            can_fan_out, plan_required = False, True
+            blocked = blocked or str(exc)
+    try:
+        setup_service.assert_exemplar_in_scope(db, run=run)
+    except setup_service.ExemplarOutOfScope as exc:
+        can_fan_out = False
+        blocked = blocked or str(exc)
     return RunOut(
         id=str(run.id),
         state=run.state,
@@ -297,6 +385,7 @@ def _run_out(db: DbSession, run: BulkRun) -> RunOut:
         can_fan_out=can_fan_out,
         blocked_reason=blocked,
         scope_confirmation_required=scope_required,
+        bucket_derivation_required=plan_required,
         scope_confirmed_at=(
             run.scope_confirmed_at.isoformat() if run.scope_confirmed_at is not None else None
         ),
@@ -533,23 +622,27 @@ def submit_evidence(
 def start_run(
     store_id: uuid.UUID,
     run_id: uuid.UUID,
-    _ctx: AuthContext = Depends(current_session),
+    ctx: AuthContext = Depends(current_session),
     _membership: StoreUser = Depends(require_membership),
     _csrf: AuthContext = Depends(require_csrf),
     _desktop: None = Depends(desktop_only),
     db: DbSession = Depends(get_db),
 ):
-    """Move a run into ``running`` — through the gates, which are the only door.
+    """Move a run into ``running`` and queue its first bucket — through the gates, the only door.
 
-    Three approvals are checked, all 409 when they refuse: the **evidence** (a hand-verified
-    exemplar that still describes the live page), the **scope** (the selection has not grown past
-    the set this run was approved over — ``POST …/scope`` is how that one is satisfied), and the
-    **plan** (the persisted buckets cover only approved pages the rule still selects —
-    ``POST …/buckets`` re-derives, which is how that one is satisfied).
+    Four approvals are checked, all 409 when they refuse: the **evidence** (a hand-verified
+    exemplar that still describes the live page, and is one of the pages this run covers), the
+    **scope** (the selection has not grown past the set this run was approved over —
+    ``POST …/scope`` is how that one is satisfied), **that there is a plan at all** (issue #81 —
+    ``POST …/buckets`` derives it), and that the **plan** covers only approved pages the rule
+    still selects (``POST …/buckets`` re-derives).
+
+    A started run is a **queued job**, not a synchronous publish: the worker takes the first
+    bucket, stops at the end of it, and the user continues.
     """
     run = _load_run(db, store_id, run_id)
     try:
-        evidence_service.begin_fan_out(db, run=run)
+        job = progress_service.start_fan_out(db, run=run, user_id=ctx.user.id)
     except (evidence_service.EvidenceGateError, setup_service.ScopeChanged) as exc:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
@@ -558,8 +651,113 @@ def start_run(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
+    job_id = str(job.id)
+    db.commit()
+    out = _run_out(db, run)
+    out.job_id = job_id
+    return out
+
+
+@router.post("/{store_id}/bulk-runs/{run_id}/continue", response_model=RunOut)
+def continue_run(
+    store_id: uuid.UUID,
+    run_id: uuid.UUID,
+    ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    _csrf: AuthContext = Depends(require_csrf),
+    _desktop: None = Depends(desktop_only),
+    db: DbSession = Depends(get_db),
+):
+    """*"I looked at that bucket; carry on."* — resume a run paused between buckets.
+
+    Re-enters through the same gates as ``start``: the pause is a look, not a standing permission,
+    and evidence can go stale while the user is looking. Idempotent — continuing a run that is
+    already running returns the job it already has rather than queueing a second.
+    """
+    run = _load_run(db, store_id, run_id)
+    try:
+        job = progress_service.continue_run(db, run=run, user_id=ctx.user.id)
+    except (
+        progress_service.RunControlError,
+        evidence_service.EvidenceGateError,
+        setup_service.ScopeChanged,
+    ) as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    job_id = str(job.id)
+    db.commit()
+    out = _run_out(db, run)
+    out.job_id = job_id
+    return out
+
+
+@router.post("/{store_id}/bulk-runs/{run_id}/stop", response_model=RunOut)
+def stop_run(
+    store_id: uuid.UUID,
+    run_id: uuid.UUID,
+    _ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    _csrf: AuthContext = Depends(require_csrf),
+    _desktop: None = Depends(desktop_only),
+    db: DbSession = Depends(get_db),
+):
+    """End a run in flight. It keeps its plan, its bucket order and every outcome it recorded."""
+    run = _load_run(db, store_id, run_id)
+    try:
+        progress_service.stop_run(db, run=run)
+    except progress_service.RunControlError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     db.commit()
     return _run_out(db, run)
+
+
+@router.get("/{store_id}/bulk-runs/{run_id}/report", response_model=RunReportOut)
+def read_run_report(
+    store_id: uuid.UUID,
+    run_id: uuid.UUID,
+    _ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    db: DbSession = Depends(get_db),
+):
+    """Published / skipped / failed **by bucket**, plus where the review bucket is (spec 01 §12.9).
+
+    Every count is read from ``bulk_page_outcome`` — the same rows the fan-out writes as its
+    idempotency anchor — so the report cannot drift from what actually happened to the pages. The
+    judge block is the tier-1/tier-2 split measured per page; ``tier1_only_rate`` is ``null`` until
+    something has been judged, because a rate over no pages is not a rate.
+    """
+    run = _load_run(db, store_id, run_id)
+    progress = progress_service.run_progress(db, run=run)
+    return RunReportOut(
+        run_id=str(run.id),
+        state=run.state,
+        planned_pages=progress.planned_pages,
+        review_bucket_pages=progress.review_bucket_pages,
+        totals=progress.totals,
+        buckets=[
+            BucketProgressOut(
+                bucket_id=str(b.bucket_id),
+                derivation=b.derivation,
+                value=b.value,
+                user_order=b.user_order,
+                state=b.state,
+                size=b.size,
+                published=b.published,
+                skipped=b.skipped,
+                failed=b.failed,
+                remaining=b.remaining,
+            )
+            for b in progress.buckets
+        ],
+        judge=JudgeAccountingOut(
+            judged=progress.escalation.judged,
+            tier1=progress.escalation.tier1,
+            tier2=progress.escalation.tier2,
+            unjudged=progress.escalation.unjudged,
+            tier1_only_rate=progress.escalation.tier1_only_rate,
+        ),
+    )
 
 
 # --- buckets -----------------------------------------------------------------------------------
@@ -571,6 +769,8 @@ def _plan_out(plan: buckets_service.BucketPlan, rows) -> BucketPlanOut:
         notes=list(plan.notes),
         examined_dimensions=list(plan.examined_dimensions),
         unavailable_dimensions=list(plan.unavailable_dimensions),
+        coverage=dict(plan.coverage),
+        coverage_of=plan.coverage_of,
         total_pages=sum(r.size for r in rows),
         buckets=[
             BucketOut(
@@ -613,15 +813,37 @@ def derive_run_buckets(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
-    facts = buckets_service.collect_page_facts(
-        db,
-        store_id=store_id,
-        # No `collections_by_pdp`: pdpd ingests no collection membership yet (issue #80), which is
-        # why the plan's announcement reports collections as unavailable rather than as a break
-        # that failed.
-        pdp_ids=setup_service.scope_for_planning(run, resolution),
-        adapter=_adapter_for_store(db, store_id),
-    )
+    try:
+        facts = buckets_service.collect_page_facts(
+            db,
+            store_id=store_id,
+            # No `collections_by_pdp`: pdpd ingests no collection membership yet (issue #80), which
+            # is why the plan's announcement reports collections as unavailable rather than as a
+            # break that failed.
+            pdp_ids=setup_service.scope_for_planning(run, resolution),
+            adapter=_adapter_for_store(db, store_id),
+        )
+    except RateBudgetExceeded as exc:
+        # Derivation talks to the platform, so it can be throttled. That is a *wait*, not a
+        # server fault: say so, and say it is retryable, rather than answering 500.
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "pdpd has used up this store's platform call allowance while reading the "
+                "selection, so it stopped rather than pushing your store past its limit. Try "
+                f"deriving the buckets again in a moment. ({exc})"
+            ),
+        ) from exc
+    except AdapterError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=(
+                "pdpd could not read this selection from your store, so it has not made up any "
+                f"buckets for it. Try again once the platform is answering. ({exc})"
+            ),
+        ) from exc
     plan = buckets_service.derive_buckets(facts, exemplar_pdp_id=run.exemplar_pdp_id)
     try:
         rows = buckets_service.persist_plan(db, bulk_run_id=run.id, plan=plan)

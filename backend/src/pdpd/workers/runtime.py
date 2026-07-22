@@ -22,8 +22,9 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session as DbSession
 from sqlalchemy.orm import sessionmaker
 
+from pdpd.adapters.budgets import fan_out_budget
 from pdpd.adapters.interface import PlatformAdapter
-from pdpd.adapters.rate_budget import RateBudget, UnlimitedRateBudget
+from pdpd.adapters.rate_budget import RateBudget
 from pdpd.adapters.registry import build_adapter
 from pdpd.config import InstanceConfig
 from pdpd.db.models.identity import Store
@@ -79,9 +80,13 @@ def _default_adapter_factory(platform: str, budget: RateBudget) -> PlatformAdapt
 class Worker:
     """Consumes the job queue for one instance's engine.
 
-    ``adapter_factory`` / ``budget_factory`` are injectable so tests can drive a known adapter
-    and inspect a known rate budget; production uses the registry and an unlimited budget
-    (the real per-platform token bucket is a later tuning task at the same seam).
+    ``adapter_factory`` / ``budget_factory`` are injectable so tests can drive a known adapter and
+    a known rate budget; production uses the registry and :func:`pdpd.adapters.budgets.
+    fan_out_budget` — a real, depleting per-claim budget, because the bulk fan-out is precisely the
+    caller spec 04 §1 puts behind one. Every handler already treats exhaustion as *slow down*
+    (park with the cursor, resume after the cooldown), so a budget that can actually run out is a
+    working throttle rather than a decoration. The real per-platform token bucket drops in behind
+    the same seam.
     """
 
     def __init__(
@@ -93,7 +98,7 @@ class Worker:
         handlers: dict[str, JobHandler] | None = None,
         seam_handlers: dict[str, SeamJobHandler] | None = None,
         adapter_factory: AdapterFactory = _default_adapter_factory,
-        budget_factory: BudgetFactory = UnlimitedRateBudget,
+        budget_factory: BudgetFactory = fan_out_budget,
         lease_seconds: int = queue.DEFAULT_LEASE_SECONDS,
         cooldown_seconds: int = queue.DEFAULT_COOLDOWN_SECONDS,
         max_attempts: int = queue.DEFAULT_MAX_ATTEMPTS,

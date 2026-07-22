@@ -12,6 +12,73 @@ the scannable one.
 
 ### Fixed
 
+- **Stop now stops a run inside the bucket it is publishing, and the worker cannot erase it (M6
+  unit 2):** `POST …/bulk-runs/{id}/stop` is offered on a `running` run, but the worker never
+  re-read the run's state inside its per-page loop and both of its terminal writes were
+  unconditional. Measured on database rows: a Stop committed mid-bucket landed (`state=done`), the
+  worker published and **billed two more pages after it**, then wrote the state back to
+  `paused_between_buckets` — an ended run, in flight and continuable again — and overwrote
+  `run.totals`, destroying `stopped_by_user` and `planned`, the only durable record that a human
+  stopped the run. Buckets are not small (`DEFAULT_TRANCHE_SIZE = 250` is only the fallback; a
+  tag/template bucket over a real catalog is tens of thousands of pages), so the window was an
+  unbounded number of live-store writes and credit events after the merchant said stop. The worker
+  now re-reads the run's state before every page and puts the claim down when a human has ended the
+  run, and its `paused_between_buckets` / `done` writes are one guarded compare-and-set against
+  `state = running`, so a stop committed by another session can never be overwritten. The page
+  already in flight finishes — abandoning it mid-page would leave a storefront field written with
+  no version and no meter event behind it — so the bound is one page, and that page is billed
+  exactly once, as always. **And that page is counted:** `stop_run` reads its counts at the instant
+  the stop commits, which is *inside* the page still in flight, so the snapshot it writes is short
+  by exactly that page — measured on rows, a stop on a bucket's first page left the run row saying
+  `published: 0` against one `bulk_page_outcome` row and one `usage_event`, and on its third page
+  `published: 2` against three and three. Nothing rewrote it afterwards, because the guard above
+  correctly refuses the worker's terminal write on a stopped run. The worker's stopped exits now
+  rewrite the **counted columns only**, from `bulk_page_outcome` — the same rows the run report and
+  the meter read — while `state`, `stopped_by_user` and `planned` stay exactly as the human's stop
+  wrote them. Not user-visible today (no endpoint returns `run.totals`; `GET …/report` recomputes
+  from the ledger), but it is the run's permanent record, and #77 reconciles the cost forecast
+  against it. Refs #76.
+
+- **A run can no longer start with an empty plan and become unpublishable (M6 unit 2):** confirming
+  a moved scope drops the bucket plan (it described the old set — correct), but the run report then
+  said `can_fan_out: true`, `start` answered 200, and the run sat `running` with zero
+  `bulk_bucket_member` rows — unplannable ever after, because the plan lock closes at `running`.
+  Reached from an ordinary click sequence, with no signal. Unit 1 deliberately left *"must a run
+  have a plan?"* open; **the answer is yes, and Start refuses without one** — checked at the
+  fan-out chokepoint, not in a route, so no future caller can skip it. Deriving the plan implicitly
+  at Start was rejected: bucket **order** is the user's one decision about a plan (pdpd defines the
+  buckets, the user orders them), and a plan derived by the Start click would be published in
+  pdpd's default order without the human ever seeing it. The refusal is satisfiable by
+  construction — a run that has not started is in a plannable state — and the run report carries
+  the same reason plus `bucket_derivation_required`, so the UI can point at the door before the
+  click. Refs #81.
+
+- **The evidence must be a page the run will actually publish to (M6 unit 2):** an exemplar outside
+  the run's approved scope proved the treatment on a page the run would never touch — and, since
+  the buckets' default order is rising uncertainty *measured against the exemplar's template*, it
+  anchored the plan to that page too. `approve_evidence` now refuses an exemplar the run's scope
+  does not cover, at the moment the evidence is supplied (where the user can simply pick another
+  page), and confirming a scope that would drop the evidence page out is refused with both ways
+  out named. Carried forward from #75's verification. Refs #76.
+
+- **Bucket derivation is behind a real per-store rate budget, and says so honestly when it runs out
+  (M6 unit 2):** `_adapter_for_store` built an adapter with **no** budget, so an interactive
+  derivation over a large selection could spend a store's whole platform allowance — and
+  `RateBudgetExceeded` / `AdapterError` escaped the route as unhandled **500**s. The route now
+  builds its adapter with an interactive budget and answers **503** ("try again in a moment", the
+  true and actionable statement) or **502** when the platform will not answer, writing no partial
+  plan either way. The workers likewise default to a real depleting per-claim budget instead of an
+  unlimited one; every handler already treats exhaustion as *slow down*. Carried forward from #75's
+  verification. Refs #76.
+
+- **A bucket finding now says how much data it rests on (M6 unit 2):** a dimension counted as
+  "examined" as soon as **one** page in the selection carried a value, which is thin grounds for a
+  statement like *"tags did not split this selection"* — one page in ten thousand reads exactly
+  like ten thousand in the announcement. The plan now carries the **counted coverage** per
+  dimension and the announcement states it inline ("tags (3 of 480 pages)"), so the merchant reads
+  how strong the finding is instead of being asked to assume it. Carried forward from #75's
+  verification. Refs #76.
+
 - **The bucket plan is part of what the human approved (M6 unit 1):** the scope gate compared the
   selection rule's **re-resolution** against the run's approved set — but what decides which pages a
   run touches is the **persisted bucket plan** (`bulk_bucket_member`), which is written once at
@@ -90,6 +157,40 @@ the scannable one.
   Refs #71. Refs #66. Refs #62.
 
 ### Added
+
+- **The staged rollout engine (M6 unit 2):** the fan-out half of bulk (spec 01 §12.6–12.9). A
+  started run is a **queued job that publishes one bucket and stops**: the between-buckets pause is
+  the worker's shape, not a flag, so *"stop between buckets for the user's look at catalog scale"*
+  is structural — the run goes `paused_between_buckets`, and **continue** re-enters through the
+  same gates as **start** (a pause is a look, not a standing permission) while **stop** closes the
+  run keeping its plan, its bucket order and every outcome it recorded. The fan-out walks the
+  **persisted plan** — buckets in `user_order`, pages from `bulk_bucket_member` — and never
+  re-resolves the selection rule mid-run, so unit 1's approved record stays the work order. Per
+  page, in the spec's order: **pre-flight read** → **CSS-consistency check** against the template
+  the evidence was verified through (a mismatch is **bucketed, not forced**) → **divergence check**
+  (a page *wildly different* from the evidence page is **flagged and skipped** into the review
+  bucket, with the numbers pdpd measured and the line it compared them against) → the candidate
+  from **the editor's own turn pipeline** (fence-and-mask, verified re-injection, class-emission
+  bound — bulk gets no weaker guarantees than a hand edit because it runs the same code) → the
+  **paid publish sequence** (judge → field-scoped push → read-back → version commit), by calling
+  `publish_pdp`, because *"no adapter may shortcut the sequence"* would be a slogan if the fan-out
+  had one of its own. **Exactly one credit event per successfully published page, across worker
+  death.** Every page ends in one `bulk_page_outcome` row, and that row commits **in the same
+  transaction** as the version, the judge report and the publish meter event it anchors — so a
+  killed worker leaves a page wholly done or wholly not started, and a resumed run reads the ledger
+  before touching anything (the unique `(bulk_run_id, pdp_id)` is the backstop). A component test
+  kills a worker mid-bucket, re-drives it, and counts versions and meter rows per page. **Platform
+  pressure slows the run rather than burning the budget on retries:** the worker reserves a
+  measured per-page call allowance and stops *between* pages when the store's budget cannot carry
+  another one, parking the job with its resume cursor for the queue's cooldown — so a throttle
+  never becomes a page-level `error` that the ledger would then refuse to retry. The **run report**
+  counts published / skipped / failed **by bucket from the outcome rows** (never from a tally),
+  routes the user to the review bucket, and carries the **judge-tier split measured per page**
+  (`bulk_page_outcome.judge_tier`, new): the D2 economic claim is read off real run data, and the
+  tier-1-only rate is **absent, not 100%**, until something has been judged. **The evidence page is
+  never published to** — the human already published and verified it by hand, so re-running the
+  treatment would apply the approved change twice *and* supersede the exemplar the rest of the run
+  is authorised by. Refs #76.
 
 - **Saved bulk actions, the evidence gate, and bucket derivation (M6 unit 1):** the setup half of
   bulk (spec 01 §12.1–12.3, §12.5; spec 03 §4). A bulk setup **auto-saves as it is built** —

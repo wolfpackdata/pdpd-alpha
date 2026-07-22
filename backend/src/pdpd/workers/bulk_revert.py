@@ -246,12 +246,16 @@ def run_bulk_revert(
 def run_bulk_job(db: DbSession, job: Job, adapter: PlatformAdapter, seams: Seams) -> object:
     """Dispatch a ``bulk`` job on its payload ``action``.
 
-    ``bulk`` is a single job *kind* covering every bulk action; the payload says which. Revert is
-    the first one this build handles — an unrecognized action raises rather than being treated as
-    a revert, because guessing at what a bulk job meant to do to a live storefront is the one
-    thing this dispatcher must never do.
+    ``bulk`` is a single job *kind* covering every bulk action; the payload says which — the run
+    revert here and the staged rollout of :mod:`pdpd.workers.bulk_publish`. An unrecognized action
+    raises rather than being treated as either, because guessing at what a bulk job meant to do to
+    a live storefront is the one thing this dispatcher must never do.
     """
+    from pdpd.workers.bulk_publish import BULK_PUBLISH_ACTION, run_bulk_publish
+
     action = str((job.payload or {}).get("action", ""))
     if action == BULK_REVERT_ACTION:
         return run_bulk_revert(db, job, adapter, seams)
+    if action == BULK_PUBLISH_ACTION:
+        return run_bulk_publish(db, job, adapter, seams)
     raise UnknownBulkActionError(f"no handler for bulk action {action!r}")

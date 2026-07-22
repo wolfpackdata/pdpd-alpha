@@ -20,6 +20,7 @@ import pytest
 from seed import seed_connected_store
 from sqlalchemy import func, select
 
+from pdpd.adapters.errors import AdapterError
 from pdpd.adapters.normalized import MappedFieldWrite, PdpField
 from pdpd.adapters.rate_budget import FixedRateBudget, UnlimitedRateBudget
 from pdpd.adapters.shopify import MockShopifyAdapter
@@ -1148,3 +1149,69 @@ def test_the_review_bucket_lists_the_pages_pdpd_left_alone_and_why(migrated_inst
     for page in pages:
         assert page.detail, "a review page with no reason surfaces nothing"
         assert page.title and page.url
+
+
+def test_a_page_pdpd_errored_on_is_a_failure_on_the_report_not_review_work(migrated_instance):
+    """``error`` is counted as a failure and is **absent** from the review bucket.
+
+    :data:`progress_service.REVIEW_OUTCOMES` states this deliberately — a page pdpd tried and could
+    not finish is not a judgement waiting for the merchant — and the surface renders every listed
+    page under *"pdpd decided not to write to these. Your live pages are exactly as you left them"*,
+    which pdpd has **not** measured for a page it errored part-way through. Until this test the
+    distinction was prose only: folding ``error`` into ``REVIEW_OUTCOMES`` left the whole suite
+    green.
+
+    **Counterfactual:** add ``pipeline.ERROR`` to :data:`progress_service.REVIEW_OUTCOMES` and this
+    fails on the membership assertion — and on the count, which would then double-report the page
+    as both a failure and review work.
+    """
+    engine = migrated_instance.engine
+    broken_gid = _DEFAULT_TEMPLATE_GIDS[2]
+    skipped_gid = _DEFAULT_TEMPLATE_GIDS[1]
+
+    class _BrokenReadAdapter(MockShopifyAdapter):
+        """Fails the pre-flight read of exactly one page — a platform fault, not a judgement.
+
+        Armed only after seeding, so the fixture's own reads succeed and the fault belongs to the
+        run rather than to the store's state.
+        """
+
+        armed = False
+
+        def read_product(self, product_id):  # type: ignore[override]
+            if self.armed and product_id == broken_gid:
+                raise AdapterError("the platform did not answer in time")
+            return super().read_product(product_id)
+
+    adapter = _BrokenReadAdapter()
+    fx = _seed_rollout(
+        migrated_instance,
+        adapter,
+        buckets=((_DEFAULT_TEMPLATE_GIDS[0], skipped_gid, broken_gid),),
+        bodies={skipped_gid: "<table><tr><td>SKU</td><td>X</td></tr></table>"},
+    )
+    adapter.armed = True
+    _start(engine, fx)
+    _worker(migrated_instance, adapter).run_once()
+
+    outcomes = _outcomes(engine, fx)
+    assert outcomes[fx.pages[broken_gid][0]].outcome == "error", (
+        "the fixture did not produce the errored page this test is about"
+    )
+
+    with build_sessionmaker(engine)() as db:
+        run = db.get(BulkRun, fx.run_id)
+        pages = progress_service.review_bucket(db, run=run)
+        progress = progress_service.run_progress(db, run=run)
+
+    by_pdp = {p.pdp_id: p for p in pages}
+    assert fx.pages[broken_gid][0] not in by_pdp, (
+        "a page pdpd errored on was offered as a page pdpd decided not to write to"
+    )
+    assert set(by_pdp) == {fx.pages[skipped_gid][0]}
+    assert progress.review_bucket_pages == 1 == len(pages)
+    # The page is counted — as a failure, which is the column that carries no claim about the
+    # merchant's live page being as they left it.
+    assert progress.totals["error"] == 1
+    assert progress.buckets[0].failed == 1
+    assert progress.buckets[0].skipped == 1

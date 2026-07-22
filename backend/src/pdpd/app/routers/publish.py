@@ -208,6 +208,38 @@ def grant_consent(
     )
 
 
+class RevokeOut(BaseModel):
+    """The write-authorization state after a revoke — machine-readable, no merchant prose."""
+
+    #: Whether an active write authorization now exists (always ``False`` after a revoke).
+    write_consent_granted: bool
+    #: Whether this call flipped an in-force authorization (vs a no-op on an already-withdrawn one).
+    revoked: bool
+
+
+@router.delete("/{store_id}/publish/consent", response_model=RevokeOut)
+def revoke_consent(
+    store_id: uuid.UUID,
+    ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    _csrf: AuthContext = Depends(require_csrf),
+    _desktop: None = Depends(desktop_only),
+    db: DbSession = Depends(get_db),
+) -> RevokeOut:
+    """Withdraw the store's write authorization (issue #88).
+
+    Deliberately **not** gated on :data:`PLATFORM_PUBLISH`: taking back write access is a security
+    action a merchant must be able to perform even after a downgrade removed the publish
+    capability — you can always revoke what you granted. Idempotent: revoking a store with no
+    active write connection is a no-op. After this, the next publish refuses with the honest
+    *revoked* reason and the live page is untouched.
+    """
+    _store(db, store_id)
+    before = consent_service.get_write_connection(db, store_id) is not None
+    consent_service.revoke_write_connection(db, store_id=store_id, user_id=ctx.user.id)
+    return RevokeOut(write_consent_granted=False, revoked=before)
+
+
 @router.post("/{store_id}/publish/pdps/{pdp_id}", response_model=PublishOut)
 def publish(
     store_id: uuid.UUID,
@@ -251,10 +283,12 @@ def publish(
             override=override,
         )
     except consent_service.WriteConnectionRequired as exc:
-        # The write-consent moment — surface it as a distinct, actionable 402 (not an error).
+        # The write-authorization moment — surfaced as a distinct, actionable 402 (not an error).
+        # ``reason_code`` distinguishes "never authorized" from "authorization revoked/expired"
+        # (issue #88); the client authors the merchant sentence from the code (D-023).
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail={"reason": "write_consent_required", "message": str(exc)},
+            detail={"reason": exc.reason_code, "message": str(exc)},
         ) from exc
     except publish_service.PdpNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc

@@ -73,6 +73,24 @@ def _reject_theme_write(scopes: tuple[str, ...]) -> None:
             )
 
 
+def _reject_out_of_scope(granted: tuple[str, ...], designated: tuple[str, ...]) -> None:
+    """Refuse any granted scope outside the adapter's designated write surfaces (spec 04 §49).
+
+    The second half of "scopes limited to the designated write surfaces": ``_reject_theme_write``
+    forbids the one scope pdpd must *never* hold, and this forbids *everything* pdpd did not
+    request. A platform (or a tampered callback) that returns a broader grant than pdpd asked for
+    is refused rather than stored — the write connection only ever carries the exact surfaces the
+    build declared, so an over-broad token can never come to rest in the secrets seam.
+    """
+    allowed = {s.lower() for s in designated}
+    for scope in granted:
+        if scope.lower() not in allowed:
+            raise ForbiddenScopeError(
+                f"refusing scope {scope!r}: outside the designated write surfaces "
+                f"{tuple(designated)!r} (spec 04 §49)"
+            )
+
+
 class WebhookChannel(ABC):
     """The subscribe/verify/handle surface of the ``webhooks`` capability (spec 04 §1).
 
@@ -141,12 +159,37 @@ class PlatformAdapter(ABC):
 
     def connect_write(self, oauth: OAuthGrant) -> ConnectionGrant:
         """The second, explicit authorization; same identity requirement; write surfaces only
-        — **never a theme-write scope** (spec 04 §1, hard constraint 3)."""
+        — **never a theme-write scope** (spec 04 §1, hard constraint 3).
+
+        The scope limiting is **structural**, not a comment (issue #88): pdpd's own request is
+        :meth:`required_write_scopes`, verified theme-free here on every call, and the grant that
+        comes back is refused unless it is bounded by that exact designated set. A theme-write
+        scope, or any scope pdpd did not request, is rejected *before* the platform is touched and
+        before anything is stored.
+        """
         if oauth.scope is not ConnectionScope.WRITE:
             raise ValueError("connect_write requires a WRITE-scope grant")
+        designated = self.required_write_scopes()
+        # pdpd's own request can never carry a theme-write scope — assert it structurally, so a
+        # future adapter that put one in its designated list trips here rather than in review.
+        _reject_theme_write(designated)
+        # The grant is refused unless it is theme-free and bounded by the designated surfaces.
         _reject_theme_write(oauth.granted_scopes)
+        _reject_out_of_scope(oauth.granted_scopes, designated)
         self._budget.consume("connect_write")
         return self._connect_write(oauth)
+
+    @classmethod
+    @abstractmethod
+    def required_write_scopes(cls) -> tuple[str, ...]:
+        """The exact OAuth scopes pdpd **requests** at the write authorization (spec 04 §49).
+
+        The single source of truth for this adapter's designated write surfaces — the same list
+        :meth:`capabilities` reports as ``write_scopes``, so the two can never drift. Declared as a
+        classmethod that consults **no** platform API, so build-time verification can assert the
+        exact list (and that it carries no theme scope, on any platform) without a live connection.
+        """
+        ...
 
     # --- read (spec 04 §1) -----------------------------------------------------------------
 

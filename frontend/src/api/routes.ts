@@ -199,3 +199,51 @@ export const pdpMetricsPath = (storeId: string, pdpId: string, windows?: string[
 export const teamPath = (storeId: string): string => `${store(storeId)}/team`;
 export const teamMetricsVisibilityPath = (storeId: string, userId: string): string =>
   `${teamPath(storeId)}/${encodeURIComponent(userId)}/metrics-visibility`;
+
+// --- Bulk actions (M6) ---------------------------------------------------------------------------
+// The staged-rollout surface (spec 01 §12). Note what is NOT here: there is no route that defines
+// or edits a bucket. pdpd derives them; the merchant may only reorder — so the absence below is
+// the product rule, not an omission.
+export const bulkAutosavePath = (storeId: string): string => `${store(storeId)}/bulk/autosave`;
+export const bulkSavedActionsPath = (storeId: string): string =>
+  `${store(storeId)}/bulk/saved-actions`;
+export const bulkSavedActionPath = (storeId: string, actionId: string): string =>
+  `${bulkSavedActionsPath(storeId)}/${encodeURIComponent(actionId)}`;
+
+export const bulkRunsPath = (storeId: string): string => `${store(storeId)}/bulk-runs`;
+const oneRun = (storeId: string, runId: string): string =>
+  `${bulkRunsPath(storeId)}/${encodeURIComponent(runId)}`;
+export const bulkRunPath = oneRun;
+export const bulkRunEvidencePath = (storeId: string, runId: string): string =>
+  `${oneRun(storeId, runId)}/evidence`;
+/** The pages the gate would accept — without it, "which page did you check?" has no answers. */
+export const bulkRunEvidenceCandidatesPath = (storeId: string, runId: string): string =>
+  `${oneRun(storeId, runId)}/evidence-candidates`;
+export const bulkRunScopePath = (storeId: string, runId: string): string =>
+  `${oneRun(storeId, runId)}/scope`;
+export const bulkRunBucketsPath = (storeId: string, runId: string): string =>
+  `${oneRun(storeId, runId)}/buckets`;
+export const bulkRunBucketOrderPath = (storeId: string, runId: string): string =>
+  `${oneRun(storeId, runId)}/buckets/order`;
+export const bulkRunStartPath = (storeId: string, runId: string): string =>
+  `${oneRun(storeId, runId)}/start`;
+export const bulkRunContinuePath = (storeId: string, runId: string): string =>
+  `${oneRun(storeId, runId)}/continue`;
+export const bulkRunStopPath = (storeId: string, runId: string): string =>
+  `${oneRun(storeId, runId)}/stop`;
+export const bulkRunReportPath = (storeId: string, runId: string): string =>
+  `${oneRun(storeId, runId)}/report`;
+export const bulkRunReviewPath = (storeId: string, runId: string): string =>
+  `${oneRun(storeId, runId)}/review`;
+export const bulkRunForecastPath = (storeId: string, runId: string): string =>
+  `${oneRun(storeId, runId)}/forecast`;
+export const bulkRunSamplePath = (storeId: string, runId: string): string =>
+  `${oneRun(storeId, runId)}/sample`;
+
+// --- Spend controls, usage and credits (spec 01 §15) --------------------------------------------
+// "Today's spend always visible" is a promise to the person spending it, so the usage read is
+// store-scoped and readable by any member — the caps and the pre-buy are admin surfaces.
+export const billingUsagePath = (storeId: string): string => `${store(storeId)}/billing/usage`;
+export const billingCapsPath = (storeId: string): string => `${store(storeId)}/billing/caps`;
+export const billingCheckoutPath = (storeId: string): string =>
+  `${store(storeId)}/billing/credits/checkout`;

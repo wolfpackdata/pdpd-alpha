@@ -15,9 +15,9 @@ produces). This module turns a resolved page set into a bucket plan with three g
   tranche as if it were a natural break.
 
 * **The announcement names only dimensions pdpd measured.** A fallback is a finding about the
-  dimensions this selection actually had values for (:attr:`BucketPlan.examined_dimensions`).
+  dimensions this selection actually had values for (:attr:`BucketPlan.dimensions_with_data`).
   Anything pdpd holds no data for is reported as *unavailable*
-  (:attr:`BucketPlan.unavailable_dimensions`) and gets no finding — telling a merchant their
+  (:attr:`BucketPlan.dimensions_without_data`) and gets no finding — telling a merchant their
   collections do not split their catalog, having never read their collections, is the same defect
   :class:`pdpd.stores.bulk_setup.SelectionRuleUnresolvable` exists to refuse. Collection membership
   is unavailable on every path today (pdpd ingests none — issue #80).
@@ -26,6 +26,12 @@ produces). This module turns a resolved page set into a bucket plan with three g
   (:attr:`BucketPlan.coverage` over :attr:`BucketPlan.coverage_of` pages) and the announcement
   states it inline ("tags (3 of 480 pages)"). The merchant reads how strong the finding is instead
   of being asked to assume it.
+  **And "pdpd holds data for it" is not "pdpd weighed it."** Coverage is read for every candidate;
+  the split search stops at the first usable one. Those are two different facts about the same
+  dimension, so the plan carries them as two fields — :attr:`BucketPlan.dimensions_considered` and
+  :attr:`BucketPlan.dimensions_not_considered` partition :attr:`BucketPlan.dimensions_with_data` —
+  rather than leaving a surface to render one list beside a sentence that appears to deny it
+  (issue #82).
 
 **Choosing the dimension.** The candidates are tried in the spec's own order — collection, tag,
 URL, product type, vendor, template. A dimension is *usable* when every page in the set has a value
@@ -84,7 +90,13 @@ PLANNABLE_STATES = (PENDING_EVIDENCE, APPROVED)
 
 
 class BucketPlanLocked(RuntimeError):
-    """The run has left the planning states — its buckets are a record, not a draft."""
+    """The run has left the planning states — its buckets are a record, not a draft.
+
+    :attr:`code` is the renderable name of this refusal; the message is pdpd's own words and is for
+    a log (see :data:`pdpd.stores.bulk_setup.SELECTION_UNRESOLVABLE`).
+    """
+
+    code = "plan_locked"
 
 
 #: The natural breaks of spec 01 §12.5, in the spec's own preference order.
@@ -163,11 +175,26 @@ class BucketPlan:
     notes: tuple[str, ...] = field(default_factory=tuple)
     #: The candidate dimensions pdpd had at least one measured value for in this selection — the
     #: only ones any finding may be stated about.
-    examined_dimensions: tuple[str, ...] = field(default_factory=tuple)
+    dimensions_with_data: tuple[str, ...] = field(default_factory=tuple)
     #: The candidate dimensions pdpd had **no** data for here. Named as unavailable, never as a
     #: dimension that failed to split the catalog: that would be a finding about something nobody
     #: measured.
-    unavailable_dimensions: tuple[str, ...] = field(default_factory=tuple)
+    dimensions_without_data: tuple[str, ...] = field(default_factory=tuple)
+    #: The dimensions pdpd actually **weighed as a split for this plan** — the ones it reached
+    #: while walking :data:`CANDIDATE_DIMENSIONS`, up to and including the one it stopped on.
+    #:
+    #: This is a different question from :attr:`dimensions_with_data`, and conflating the two is
+    #: what made one response read as if it disagreed with itself (issue #82, NB-4): coverage is
+    #: read for *every* dimension, while the split search stops at the first usable one. So a
+    #: dimension can truthfully be one pdpd holds data for **and** one it never weighed. The
+    #: announcement says "pdpd stopped before X"; ``dimensions_not_considered`` is exactly that X,
+    #: so a surface can render the two lists side by side without either contradicting the prose.
+    #:
+    #: Invariant: ``considered`` and ``not_considered`` partition :attr:`dimensions_with_data`.
+    dimensions_considered: tuple[str, ...] = field(default_factory=tuple)
+    #: Dimensions pdpd holds data for here and **did not weigh** — the search stopped first. Never
+    #: a finding: pdpd says nothing about how these would have split the selection.
+    dimensions_not_considered: tuple[str, ...] = field(default_factory=tuple)
     #: dimension → how many pages of this selection carry a value for it. The strength of every
     #: statement in :attr:`announcement` about an examined dimension, in numbers pdpd counted.
     coverage: Mapping[str, int] = field(default_factory=dict)
@@ -311,8 +338,8 @@ def derive_buckets(
             derivation=SIZE_FALLBACK,
             buckets=(),
             announced=True,
-            announcement="This selection matches no pages, so there is nothing to bucket.",
-            unavailable_dimensions=CANDIDATE_DIMENSIONS,
+            announcement="This selection matches no pages, so there is nothing to group.",
+            dimensions_without_data=CANDIDATE_DIMENSIONS,
         )
 
     examined, unavailable = _coverage(pages)
@@ -347,17 +374,21 @@ def derive_buckets(
         # The announcement may name ONLY dimensions this selection was actually measured on. The
         # finding sentence is built from `examined`; anything pdpd had no data for is reported as
         # unavailable in its own sentence and carries no finding.
+        #
+        # It is also **the merchant's own sentence**, rendered verbatim on the ordering step, so it
+        # is written in the words that screen uses — *ranges*, *groups* — and never in pdpd's
+        # internal ones. `test_the_announcement_is_written_in_merchant_words` is the enforcement.
         if examined:
             finding = (
                 f"pdpd found no usable structure in the dimensions it measured for this selection "
-                f"— {_phrase(examined, coverage, total)} — so these buckets are size-based "
-                f"tranches of up to {tranche_size} pages, not natural breaks."
+                f"— {_phrase(examined, coverage, total)} — so these ranges are same-sized batches "
+                f"of up to {tranche_size} pages, not natural breaks."
             )
         else:
             finding = (
-                "pdpd found no usable structure to bucket this selection by: it has no measured "
-                f"values for any of the dimensions it buckets on, so these buckets are size-based "
-                f"tranches of up to {tranche_size} pages, not natural breaks."
+                "pdpd found no usable structure to group this selection by: it has no measured "
+                f"values for any of the dimensions it groups on, so these ranges are same-sized "
+                f"batches of up to {tranche_size} pages, not natural breaks."
             )
         caveat = (
             f" pdpd has no data for {_phrase(unavailable)} on these pages, so it was not examined "
@@ -370,16 +401,20 @@ def derive_buckets(
             buckets=buckets,
             announced=True,
             announcement=finding + caveat,
-            examined_dimensions=examined,
-            unavailable_dimensions=unavailable,
+            dimensions_with_data=examined,
+            dimensions_without_data=unavailable,
+            # The fallback is reached only by walking every candidate and finding none usable, so
+            # every dimension pdpd had data for here was weighed. Nothing was left unconsidered.
+            dimensions_considered=examined,
+            dimensions_not_considered=(),
             coverage=coverage,
             coverage_of=total,
         )
 
     if chosen in ("collection", "tag"):
         notes.append(
-            f"Pages carrying more than one {chosen} are bucketed by their first {chosen} "
-            "alphabetically, so every page lands in exactly one bucket."
+            f"Pages carrying more than one {chosen} are grouped by their first {chosen} "
+            "alphabetically, so every page lands in exactly one range."
         )
 
     buckets = tuple(
@@ -405,9 +440,9 @@ def derive_buckets(
     tried_first = tuple(d for d in CANDIDATE_DIMENSIONS[:index] if d in examined)
     never_reached = tuple(d for d in CANDIDATE_DIMENSIONS[index + 1 :] if d in examined)
     announcement = (
-        f"pdpd split this selection by {DIMENSION_LABELS[chosen]} ({len(buckets)} buckets): it "
-        "takes the dimensions it buckets on in a fixed order and stops at the first that has a "
-        "value for every page in the selection and yields more than one bucket."
+        f"pdpd split this selection by {DIMENSION_LABELS[chosen]} ({len(buckets)} ranges): it "
+        "takes the dimensions it groups on in a fixed order and stops at the first that has a "
+        "value for every page in the selection and yields more than one range."
         + (
             f" It measured {_phrase(tried_first, coverage, total)} first, which did not both "
             "cover every page and split it in two."
@@ -428,10 +463,11 @@ def derive_buckets(
         )
         + " "
         + (
-            "They are ordered from the bucket your evidence page is in outward, most like it first."
+            "They are ordered from the range the page you checked is in outward, most like it "
+            "first."
             if measured
-            else "Your evidence page's template is unknown, so pdpd cannot measure how like it "
-            "each bucket is; the order is largest bucket first. Reorder them as you see fit."
+            else "The template of the page you checked is unknown, so pdpd cannot measure how "
+            "like it each range is; the order is largest range first. Reorder them as you see fit."
         )
     )
     return BucketPlan(
@@ -440,8 +476,13 @@ def derive_buckets(
         announced=False,
         announcement=announcement,
         notes=tuple(notes),
-        examined_dimensions=examined,
-        unavailable_dimensions=unavailable,
+        dimensions_with_data=examined,
+        dimensions_without_data=unavailable,
+        # The two halves of `examined` the announcement already distinguishes in prose, now
+        # distinguished in the payload too (issue #82, NB-4): what pdpd weighed, and what it
+        # holds data for but stopped before.
+        dimensions_considered=(*tried_first, chosen),
+        dimensions_not_considered=never_reached,
         coverage=coverage,
         coverage_of=total,
     )

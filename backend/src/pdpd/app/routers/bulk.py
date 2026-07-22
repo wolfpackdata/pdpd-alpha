@@ -14,9 +14,12 @@ and the database's ``ck_bulk_run_evidence_gate`` backs it up if a future route f
   run's copy of what was approved is what the diff is measured against).
 * ``POST     /stores/{id}/bulk-runs/{run_id}/scope`` — re-confirm a scope that has since grown, the
   satisfiable half of ``start``'s refusal.
+* ``GET      /stores/{id}/bulk-runs/{run_id}/evidence-candidates`` — the pages the gate would
+  accept, so the *"which page did you check?"* question has answers to offer.
 * ``POST     /stores/{id}/bulk-runs/{run_id}/evidence`` — the exemplar + approval + verified-at, and
   the **re-verification** path for a run whose evidence has since gone stale.
 * ``POST/GET /stores/{id}/bulk-runs/{run_id}/buckets`` — derive / read the buckets.
+* ``GET      /stores/{id}/bulk-runs/{run_id}/review`` — the review bucket, listed with reasons.
 * ``POST     /stores/{id}/bulk-runs/{run_id}/buckets/order`` — the user's reorder, before the run
   starts; once it is in flight the order is the work queue and the route refuses with 409.
 * ``POST     /stores/{id}/bulk-runs/{run_id}/start`` — the gate chokepoint into ``running``, and
@@ -89,6 +92,10 @@ class SavedActionOut(BaseModel):
     exemplar_version_id: str | None
     rule: SelectionRuleIn
     snapshot_size: int
+    #: When ``snapshot_size`` was counted. It is a measurement, not a live figure — the rule is
+    #: re-resolved when the run starts, not on this read — so the surface has to be able to say
+    #: *when* pdpd counted rather than implying it counted just now.
+    snapshot_resolved_at: str | None
     saved_at: str
     cost_estimate_at_save: dict | None = None
 
@@ -118,6 +125,19 @@ class EvidenceOut(BaseModel):
     approved_by: str | None
     live_version_id: str | None
     reason: str | None
+    #: Which refusal ``reason`` is, as a stable name. ``reason`` is pdpd's own words and is for a
+    #: log; this is what a merchant-facing surface writes its own sentence from.
+    reason_code: str | None = None
+
+
+class ExemplarCandidateOut(BaseModel):
+    """One page the merchant could offer as the page they checked."""
+
+    version_id: str
+    pdp_id: str
+    title: str | None
+    url: str | None
+    published_at: str
 
 
 class ResolutionOut(BaseModel):
@@ -143,7 +163,22 @@ class RunOut(BaseModel):
     evidence: EvidenceOut
     resolution: ResolutionOut | None = None
     can_fan_out: bool = False
+    #: The **first** refusal, kept as the one-line summary a compact surface shows.
     blocked_reason: str | None = None
+    #: **Every** gate currently refusing this run, in the order they are checked (issue #82,
+    #: NB-2). The gates are independent — evidence, scope, plan-in-scope, plan-exists,
+    #: exemplar-in-scope — so satisfying one need not unblock the run, and a user who is shown
+    #: only the first fixes it and immediately hits the next. ``blocked_reason`` is
+    #: ``blocked_reasons[0]``; that is a rule this response keeps, not a coincidence.
+    blocked_reasons: list[str] = []
+    #: The same refusals as :attr:`blocked_reasons`, **position for position**, as stable names.
+    #:
+    #: The reasons are pdpd's own sentences: they say *exemplar*, *fan out*, *derive its buckets* —
+    #: words for a log, and objects a merchant's screen does not have. A surface that renders them
+    #: verbatim is writing its copy in pdpd's machinery vocabulary, which is what happened before
+    #: this field existed. The codes are the contract; the sentences are not, and a client that
+    #: renders anything to a person renders from these.
+    blocked_codes: list[str] = []
     #: True when the re-resolved set contains pages this run's approval never covered — fan-out is
     #: refused until the user confirms the new scope.
     scope_confirmation_required: bool = False
@@ -151,6 +186,16 @@ class RunOut(BaseModel):
     #: ``POST …/buckets`` — the refusal names a door the user can walk through.
     bucket_derivation_required: bool = False
     scope_confirmed_at: str | None = None
+    #: **A human pressed Stop on this run.** Read from ``bulk_run.totals["stopped_by_user"]``, which
+    #: :func:`pdpd.stores.bulk_progress.stop_run` is the sole author of.
+    #:
+    #: It is here because a surface that does not have it *infers* it, and the inference is wrong.
+    #: The one a client reaches for is "finished, with pages left over" — and a Stop pressed on the
+    #: last page of the last bucket settles every bucket, so a run the merchant stopped reports
+    #: itself as a clean finish and the sentence they most need ("everything published before you
+    #: stopped is live and charged for") never appears. Whether the human stopped this run is the
+    #: human's own fact, measured at the transition; a client reads it rather than guessing at it.
+    stopped_by_user: bool = False
     #: The queued job driving the fan-out, when one exists. Present from Start; a run paused
     #: between buckets has none until the user continues.
     job_id: str | None = None
@@ -184,11 +229,18 @@ class BucketPlanOut(BaseModel):
     announcement: str
     notes: list[str] = []
     #: The dimensions pdpd had measured values for here — the only ones the announcement may state
-    #: a finding about.
-    examined_dimensions: list[str] = []
+    #: a finding about. **Holding data for a dimension is not the same as weighing it**, which is
+    #: why the two lists below exist (issue #82, NB-4).
+    dimensions_with_data: list[str] = []
     #: The dimensions pdpd holds no data for on these pages. Collection membership is always here
     #: today: pdpd ingests none (issue #80).
-    unavailable_dimensions: list[str] = []
+    dimensions_without_data: list[str] = []
+    #: The dimensions pdpd actually weighed as a split for this plan.
+    dimensions_considered: list[str] = []
+    #: Dimensions pdpd holds data for and never weighed — the search stopped first. These are the
+    #: ones ``announcement`` means by *"pdpd stopped before …"*, named here so a surface can render
+    #: both without appearing to contradict itself.
+    dimensions_not_considered: list[str] = []
     #: dimension → how many pages of this selection carried a value for it, over
     #: ``coverage_of`` pages. How strong every statement in ``announcement`` actually is: a
     #: dimension "examined" on one page in ten thousand says so here in numbers.
@@ -245,6 +297,44 @@ class RunReportOut(BaseModel):
     totals: dict
     buckets: list[BucketProgressOut]
     judge: JudgeAccountingOut
+
+
+class ReviewPageOut(BaseModel):
+    """One page in the review bucket, with the reason pdpd did not write to it.
+
+    Two fields carry that reason, and only one of them is a contract:
+
+    * :attr:`outcome` is the **machine-readable code** — one of
+      :data:`pdpd.stores.bulk_progress.REVIEW_OUTCOMES` (``flagged_skipped``, ``css_mismatch``,
+      ``judge_failed``). A merchant-facing surface writes its own sentence from this, exactly as it
+      does from ``blocked_codes``.
+    * :attr:`detail` is pdpd's own sentence for the decision, written by
+      :mod:`pdpd.stores.bulk_pipeline` (and, for a judge-blocked page, by
+      :mod:`pdpd.stores.publish`, whose strings this module does not own). It is for logs and for
+      API clients that are not a storefront. **It says "pdpd bucketed it", "element profile",
+      "judge_blocked"** — words a merchant does not have — and a surface that renders it verbatim
+      is writing its copy in pdpd's machinery vocabulary. That is what happened, so the rule is
+      the same one the refusals got: the code crosses the wire as the contract, the sentence does
+      not.
+    """
+
+    pdp_id: str
+    bucket_id: str | None
+    bucket_value: str | None
+    title: str | None
+    #: Where the page lives on the merchant's store — the review list is a to-do list, and a page
+    #: they cannot go and open is not one they can do anything about.
+    url: str | None
+    #: The reason, as a stable name. This is what a UI renders from.
+    outcome: str
+    #: pdpd's own words for the reason. For a log — never rendered to a person (see above).
+    detail: str | None
+
+
+class ReviewBucketOut(BaseModel):
+    run_id: str
+    size: int
+    pages: list[ReviewPageOut]
 
 
 class DoorOut(BaseModel):
@@ -407,6 +497,7 @@ def _action_out(row: SavedBulkAction) -> SavedActionOut:
         exemplar_version_id=(str(row.exemplar_version_id) if row.exemplar_version_id else None),
         rule=SelectionRuleIn(kind=rule.kind, value=rule.value),
         snapshot_size=int((row.resolved_snapshot or {}).get("size", 0)),
+        snapshot_resolved_at=(row.resolved_snapshot or {}).get("resolved_at"),
         saved_at=row.saved_at.isoformat(),
         cost_estimate_at_save=row.cost_estimate_at_save,
     )
@@ -424,6 +515,24 @@ def _evidence_out(status_: evidence_service.EvidenceStatus) -> EvidenceOut:
         approved_by=str(status_.approved_by) if status_.approved_by else None,
         live_version_id=str(status_.live_version_id) if status_.live_version_id else None,
         reason=status_.reason,
+        reason_code=status_.reason_code,
+    )
+
+
+#: The header every refusal this router raises carries: **which** gate refused, as a stable name.
+#: A merchant-facing surface renders its own sentence from it — see the note on
+#: :data:`pdpd.stores.bulk_setup.SELECTION_UNRESOLVABLE`. The ``detail`` string stays what it always
+#: was, for logs and for API clients that are not a storefront UI.
+REFUSAL_CODE_HEADER = "X-PDPD-Refusal"
+
+
+def _refusal(exc: Exception, *, status_code: int = status.HTTP_409_CONFLICT) -> HTTPException:
+    """A refusal with its code in a header, so a UI never has to parse pdpd's own words."""
+    code = getattr(exc, "code", None)
+    return HTTPException(
+        status_code=status_code,
+        detail=str(exc),
+        headers={REFUSAL_CODE_HEADER: code} if code else None,
     )
 
 
@@ -476,40 +585,48 @@ def _resolution_out(res: setup_service.ResolutionSummary) -> ResolutionOut:
 
 
 def _run_out(db: DbSession, run: BulkRun) -> RunOut:
-    """The run report — resolved against **the run's own** approved scope, never the saved row."""
+    """The run report — resolved against **the run's own** approved scope, never the saved row.
+
+    **Every** gate that is currently refusing is reported, not the first one found (issue #82,
+    NB-2). The gates are independent of each other: an evidence page that has gone stale and a
+    selection that has grown are two separate things to fix, and a user shown only the first
+    satisfies it, presses Start, and is refused again by the second. So the refusals accumulate
+    into ``blocked_reasons``, and ``blocked_reason`` is that list's first entry — the compact
+    summary, derived from the full account rather than standing in for it.
+    """
     try:
         resolution = _resolution_out(setup_service.summarize_run_scope(db, run=run))
     except setup_service.SelectionRuleUnresolvable:
         resolution = None
+    reasons: list[str] = []
+    # Kept strictly in step with `reasons` — same refusal, same index, one in pdpd's words and one
+    # in a name a surface can render its own sentence from.
+    codes: list[str] = []
+
+    def refused(exc: Exception) -> None:
+        reasons.append(str(exc))
+        codes.append(getattr(exc, "code", "blocked"))
+
     try:
         evidence_service.assert_fan_out_allowed(db, run=run)
-        can_fan_out, blocked = True, None
     except evidence_service.EvidenceGateError as exc:
-        can_fan_out, blocked = False, str(exc)
-    # The scope gate is reported whether or not the evidence gate is already refusing: the user is
-    # owed both reasons, not whichever one happens to be checked first.
+        refused(exc)
+    # The scope gate is reported whether or not the evidence gate is already refusing.
     scope_required = False
     resolved: setup_service.Resolution | None = None
     try:
         resolved = setup_service.assert_scope_confirmed(db, run=run)
     except setup_service.ScopeChanged as exc:
-        can_fan_out, scope_required = False, True
-        blocked = blocked or str(exc)
+        scope_required = True
+        refused(exc)
     except setup_service.SelectionRuleUnresolvable as exc:
-        can_fan_out = False
-        blocked = blocked or str(exc)
+        refused(exc)
     # The plan gate is its own reason: it is satisfied by re-deriving the buckets, not by
-    # confirming a scope, so it never sets `scope_confirmation_required`. It is reported even when
-    # the scope gate is already refusing, for the same reason the scope gate is reported when the
-    # evidence gate is: the user is owed every reason, not the first one found.
+    # confirming a scope, so it never sets `scope_confirmation_required`.
     try:
         setup_service.assert_plan_within_scope(db, run=run, resolution=resolved)
-    except setup_service.PlanOutOfScope as exc:
-        can_fan_out = False
-        blocked = blocked or str(exc)
-    except setup_service.SelectionRuleUnresolvable as exc:
-        can_fan_out = False
-        blocked = blocked or str(exc)
+    except (setup_service.PlanOutOfScope, setup_service.SelectionRuleUnresolvable) as exc:
+        refused(exc)
     # "This run has no buckets yet" is its own reason, and it is the one the user most needs
     # (issue #81): before it existed, the report answered `can_fan_out: true` for a run that would
     # start and then be unable to publish anything. Only asked of a run that has not started —
@@ -519,26 +636,30 @@ def _run_out(db: DbSession, run: BulkRun) -> RunOut:
         try:
             setup_service.assert_plan_exists(db, run=run)
         except setup_service.PlanMissing as exc:
-            can_fan_out, plan_required = False, True
-            blocked = blocked or str(exc)
+            plan_required = True
+            refused(exc)
     try:
         setup_service.assert_exemplar_in_scope(db, run=run)
     except setup_service.ExemplarOutOfScope as exc:
-        can_fan_out = False
-        blocked = blocked or str(exc)
+        refused(exc)
     return RunOut(
         id=str(run.id),
         state=run.state,
         saved_bulk_action_id=str(run.saved_bulk_action_id),
         evidence=_evidence_out(evidence_service.evidence_status(db, run=run)),
         resolution=resolution,
-        can_fan_out=can_fan_out,
-        blocked_reason=blocked,
+        can_fan_out=not reasons,
+        blocked_reason=reasons[0] if reasons else None,
+        blocked_reasons=reasons,
+        blocked_codes=codes,
         scope_confirmation_required=scope_required,
         bucket_derivation_required=plan_required,
         scope_confirmed_at=(
             run.scope_confirmed_at.isoformat() if run.scope_confirmed_at is not None else None
         ),
+        # The stored fact, not a reading of the counts. `bool(...)` only because the column is
+        # free-form JSON; the value written there is `True` and nothing else writes it.
+        stopped_by_user=bool(run.totals.get("stopped_by_user", False)),
     )
 
 
@@ -703,10 +824,10 @@ def confirm_run_scope(
         )
     except setup_service.ScopeChanged as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise _refusal(exc) from exc
     except setup_service.SavedActionError as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise _refusal(exc) from exc
     except setup_service.SelectionRuleUnresolvable as exc:
         db.rollback()
         raise HTTPException(
@@ -726,6 +847,41 @@ def read_run(
 ):
     """The run's state, its evidence status, and the rule **re-resolved now** vs. its snapshot."""
     return _run_out(db, _load_run(db, store_id, run_id))
+
+
+@router.get(
+    "/{store_id}/bulk-runs/{run_id}/evidence-candidates",
+    response_model=list[ExemplarCandidateOut],
+)
+def read_evidence_candidates(
+    store_id: uuid.UUID,
+    run_id: uuid.UUID,
+    limit: int = 50,
+    _ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    db: DbSession = Depends(get_db),
+):
+    """The pages this run's evidence gate would accept — the surface's *pick a page* list.
+
+    Without this the gate is a question with no answers: the screen asks which page the merchant
+    checked and has nothing to offer them. The list is the gate's own four conditions read back
+    (published, live, this store, inside the run's approved scope), so a page offered here is a
+    page ``POST …/evidence`` will take.
+
+    An empty list is a measured state of the store — pdpd has published nothing still live inside
+    this selection — and the surface says so rather than showing an empty control.
+    """
+    run = _load_run(db, store_id, run_id)
+    return [
+        ExemplarCandidateOut(
+            version_id=str(c.version_id),
+            pdp_id=str(c.pdp_id),
+            title=c.title,
+            url=c.url,
+            published_at=c.published_at.isoformat(),
+        )
+        for c in evidence_service.exemplar_candidates(db, run=run, limit=limit)
+    ]
 
 
 @router.post("/{store_id}/bulk-runs/{run_id}/evidence", response_model=RunOut)
@@ -763,7 +919,7 @@ def submit_evidence(
         )
     except evidence_service.EvidenceGateError as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise _refusal(exc) from exc
     db.commit()
     return _run_out(db, run)
 
@@ -795,7 +951,7 @@ def start_run(
         job = progress_service.start_fan_out(db, run=run, user_id=ctx.user.id)
     except (evidence_service.EvidenceGateError, setup_service.ScopeChanged) as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise _refusal(exc) from exc
     except setup_service.SelectionRuleUnresolvable as exc:
         db.rollback()
         raise HTTPException(
@@ -833,7 +989,7 @@ def continue_run(
         setup_service.ScopeChanged,
     ) as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise _refusal(exc) from exc
     job_id = str(job.id)
     db.commit()
     out = _run_out(db, run)
@@ -857,7 +1013,7 @@ def stop_run(
         progress_service.stop_run(db, run=run)
     except progress_service.RunControlError as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise _refusal(exc) from exc
     db.commit()
     return _run_out(db, run)
 
@@ -907,6 +1063,41 @@ def read_run_report(
             unjudged=progress.escalation.unjudged,
             tier1_only_rate=progress.escalation.tier1_only_rate,
         ),
+    )
+
+
+@router.get("/{store_id}/bulk-runs/{run_id}/review", response_model=ReviewBucketOut)
+def read_review_bucket(
+    store_id: uuid.UUID,
+    run_id: uuid.UUID,
+    _ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    db: DbSession = Depends(get_db),
+):
+    """The review bucket: the pages pdpd left alone, and **why** it left each one (spec 01 §12.9).
+
+    The same ``bulk_page_outcome`` rows the report counts, listed. A page is here because pdpd
+    decided not to write to it — the live page is exactly as the merchant left it — so the list is
+    a to-do, not a failure report. Pages pdpd *tried* and could not finish are counted as failures
+    on the report and are deliberately not folded in here.
+    """
+    run = _load_run(db, store_id, run_id)
+    pages = progress_service.review_bucket(db, run=run)
+    return ReviewBucketOut(
+        run_id=str(run.id),
+        size=len(pages),
+        pages=[
+            ReviewPageOut(
+                pdp_id=str(p.pdp_id),
+                bucket_id=str(p.bucket_id) if p.bucket_id else None,
+                bucket_value=p.bucket_value,
+                title=p.title,
+                url=p.url,
+                outcome=p.outcome,
+                detail=p.detail,
+            )
+            for p in pages
+        ],
     )
 
 
@@ -1019,8 +1210,10 @@ def _plan_out(plan: buckets_service.BucketPlan, rows) -> BucketPlanOut:
         size_fallback=plan.announced,
         announcement=plan.announcement,
         notes=list(plan.notes),
-        examined_dimensions=list(plan.examined_dimensions),
-        unavailable_dimensions=list(plan.unavailable_dimensions),
+        dimensions_with_data=list(plan.dimensions_with_data),
+        dimensions_without_data=list(plan.dimensions_without_data),
+        dimensions_considered=list(plan.dimensions_considered),
+        dimensions_not_considered=list(plan.dimensions_not_considered),
         coverage=dict(plan.coverage),
         coverage_of=plan.coverage_of,
         total_pages=sum(r.size for r in rows),
@@ -1101,7 +1294,7 @@ def derive_run_buckets(
         rows = buckets_service.persist_plan(db, bulk_run_id=run.id, plan=plan)
     except buckets_service.BucketPlanLocked as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise _refusal(exc) from exc
     db.commit()
     return _plan_out(plan, rows)
 
@@ -1146,7 +1339,7 @@ def reorder_run_buckets(
         rows = buckets_service.reorder_buckets(db, bulk_run_id=run.id, ordering=payload.bucket_ids)
     except buckets_service.BucketPlanLocked as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise _refusal(exc) from exc
     except buckets_service.BucketOrderError as exc:
         db.rollback()
         raise HTTPException(

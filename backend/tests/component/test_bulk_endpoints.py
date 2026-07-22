@@ -240,6 +240,57 @@ def test_no_route_moves_a_run_out_of_pending_evidence(scenario):
     assert client.get(f"/stores/{store}/bulk-runs/{run_id}").json()["can_fan_out"] is False
 
 
+def test_a_run_refused_by_two_gates_reports_both(scenario):
+    """Issue #82, NB-2: the report said *"the user is owed every reason"* and gave the first one.
+
+    A run opened with no evidence and no bucket plan is refused by **two** independent gates. They
+    are satisfied by two different actions — approve an exemplar, derive the buckets — so a user
+    shown only the first fixes it, presses Start, and is refused again by a gate that was already
+    true when they were last told anything. ``blocked_reasons`` carries all of them and
+    ``blocked_reason`` is its first entry, so the compact line is derived from the full account
+    rather than standing in for it.
+
+    **Counterfactual:** restore the pre-fix accumulator — ``blocked = blocked or str(exc)`` with
+    ``blocked_reasons`` dropped (or set to ``[blocked]``) — and the plan-gate assertion below
+    fails: only the evidence sentence survives.
+    """
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+
+    report = scenario["client"].get(f"/stores/{store}/bulk-runs/{run_id}").json()
+
+    assert report["can_fan_out"] is False
+    reasons = report["blocked_reasons"]
+    assert len(reasons) >= 2, reasons
+    assert report["blocked_reason"] == reasons[0], "the summary is the first of the full account"
+    assert any("verified by hand" in r for r in reasons), reasons
+    assert any("derive its buckets" in r for r in reasons), reasons
+    assert report["bucket_derivation_required"] is True
+
+    # And every reason carries its **code**, position for position. The sentences above are
+    # written for a log — "exemplar", "fans out", "derive its buckets" — and a merchant-facing
+    # surface renders its own words from the code instead (issue #78 verification round 3).
+    #
+    # **Counterfactual:** drop `blocked_codes` (or let it fall out of step with `blocked_reasons`)
+    # and the SPA is back to rendering pdpd's machinery vocabulary to a merchant, with no way to
+    # tell which refusal it is holding.
+    codes = report["blocked_codes"]
+    assert len(codes) == len(reasons)
+    assert codes == ["evidence_missing", "plan_absent"], codes
+
+    # And a run with nothing refusing it carries an empty list, not a list with a null in it.
+    _approve_evidence(scenario, run_id)
+    scenario["client"].post(
+        f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=_headers(scenario)
+    )
+    settled = scenario["client"].get(f"/stores/{store}/bulk-runs/{run_id}").json()
+    assert settled["can_fan_out"] is True
+    assert settled["blocked_reasons"] == []
+    assert settled["blocked_codes"] == []
+    assert settled["blocked_reason"] is None
+
+
 def test_approving_the_exemplar_opens_the_gate_and_start_moves_the_run(scenario):
     store = scenario["store_id"]
     action = _put_autosave(scenario, {"kind": "catalog"}).json()
@@ -265,6 +316,10 @@ def test_approving_the_exemplar_opens_the_gate_and_start_moves_the_run(scenario)
     )
     assert refused.status_code == 409, refused.text
     assert "derive its buckets" in refused.text
+    # The refusal names itself in a header, so a surface can answer in its own words rather than
+    # showing a merchant the sentence above (which says "derive its buckets" — an action and an
+    # object the SPA does not have).
+    assert refused.headers["X-PDPD-Refusal"] == "plan_absent"
     assert (
         scenario["client"].get(f"/stores/{store}/bulk-runs/{run_id}").json()["state"] == "approved"
     ), "a run that cannot publish was moved into running anyway"
@@ -561,6 +616,9 @@ def test_every_mutating_bulk_route_is_refused_on_the_mobile_surface(scenario):
         "GET /bulk-runs/{id}/report": client.get(
             f"/stores/{store}/bulk-runs/{run_id}/report", headers=mobile
         ),
+        "GET /bulk-runs/{id}/evidence-candidates": client.get(
+            f"/stores/{store}/bulk-runs/{run_id}/evidence-candidates", headers=mobile
+        ),
     }
     assert {route: r.status_code for route, r in reads.items()} == {
         route: 200 for route in reads
@@ -853,19 +911,19 @@ def test_the_bucket_announcement_names_only_dimensions_pdpd_measured(scenario):
     )
 
     assert plan["size_fallback"] is True
-    assert "collection" in plan["unavailable_dimensions"], "pdpd measured no collection membership"
-    assert "collection" not in plan["examined_dimensions"]
-    assert plan["examined_dimensions"], "and it did measure something — this is not vacuous"
+    assert "collection" in plan["dimensions_without_data"], "pdpd measured no collection membership"
+    assert "collection" not in plan["dimensions_with_data"]
+    assert plan["dimensions_with_data"], "and it did measure something — this is not vacuous"
 
     announcement = plan["announcement"]
     assert "no collection, tag, URL shape, product type, vendor or template" not in announcement
     # Every dimension pdpd had no data for is named ONLY in the sentence that says so.
-    for dimension in plan["unavailable_dimensions"]:
+    for dimension in plan["dimensions_without_data"]:
         label = DIMENSION_LABELS[dimension]
         for sentence in [s for s in announcement.split(". ") if s.strip()]:
             if label in sentence:
                 assert "no data for" in sentence, (dimension, sentence)
-    for dimension in plan["examined_dimensions"]:
+    for dimension in plan["dimensions_with_data"]:
         assert DIMENSION_LABELS[dimension] in announcement
 
 
@@ -1012,6 +1070,7 @@ def test_a_plan_holding_an_unapproved_page_refuses_to_start_however_it_got_there
     # ask for one — it asks for the thing that would.
     assert report["scope_confirmation_required"] is False
     assert "Re-derive your buckets" in report["blocked_reason"]
+    assert report["blocked_codes"] == ["plan_covers_unapproved_pages"], report["blocked_codes"]
 
     refused = client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers)
     assert refused.status_code == 409, refused.text
@@ -1056,6 +1115,7 @@ def test_a_catalog_that_lost_a_product_is_not_published_to_the_ghost_in_the_plan
     assert report["scope_confirmation_required"] is False, "a removal is not a re-approval (D-018)"
     assert report["can_fan_out"] is False, "but the plan still names the departed page"
     assert "no longer in the selection" in report["blocked_reason"]
+    assert report["blocked_codes"] == ["plan_stale"], report["blocked_codes"]
 
     refused = client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers)
     assert refused.status_code == 409, refused.text
@@ -1185,3 +1245,110 @@ def test_the_evidence_must_be_a_page_the_run_will_publish_to(scenario):
     report = client.get(f"/stores/{store}/bulk-runs/{run_id}").json()
     assert report["state"] == "pending_evidence"
     assert report["can_fan_out"] is False
+
+
+# --- the gate's own list of answers ---------------------------------------------------------------
+def test_the_evidence_gate_offers_exactly_the_pages_it_would_accept(scenario):
+    """*"Which page did you check?"* is a question, so the API has to be able to answer it.
+
+    **Counterfactual:** delete ``/evidence-candidates`` and the surface asking that question has
+    nothing to put in the control — which is precisely how it shipped and was caught. The four
+    conditions asserted below are the gate's own, so the list cannot offer a page
+    ``POST …/evidence`` would refuse.
+    """
+    store, db = scenario["store_id"], scenario["db"]
+    pdp_ids = scenario["pdp_ids"]
+
+    # A draft, and a published version that has since been superseded. Neither is evidence.
+    db.add(
+        PdpVersion(
+            store_id=uuid.UUID(store),
+            pdp_id=uuid.UUID(pdp_ids[1]),
+            content_hash="d" * 64,
+            fields={},
+            kind="draft",
+            provenance="pdpd_push",
+        )
+    )
+    superseded = PdpVersion(
+        store_id=uuid.UUID(store),
+        pdp_id=uuid.UUID(pdp_ids[2]),
+        content_hash="0" * 64,
+        fields={},
+        kind="published",
+        provenance="pdpd_push",
+    )
+    db.add(superseded)
+    db.flush()
+    superseded.live_until = superseded.live_from
+    db.commit()
+
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    listed = scenario["client"].get(f"/stores/{store}/bulk-runs/{run_id}/evidence-candidates")
+    assert listed.status_code == 200, listed.text
+    body = listed.json()
+
+    assert [c["version_id"] for c in body] == [scenario["exemplar_version_id"]], (
+        "only the published version that is still live is a page a merchant could have looked at"
+    )
+    only = body[0]
+    assert only["pdp_id"] == pdp_ids[0]
+    assert only["title"] == "Bulk product 0"
+    assert only["url"] == "https://bulk.example/products/b-0"
+    assert only["published_at"]
+
+    # And the offer is good: the gate takes the page the list handed over.
+    taken = scenario["client"].post(
+        f"/stores/{store}/bulk-runs/{run_id}/evidence",
+        json={"exemplar_version_id": only["version_id"], "approved": True},
+        headers=_headers(scenario),
+    )
+    assert taken.status_code == 200, taken.text
+    assert taken.json()["state"] == "approved"
+
+
+def test_a_page_outside_the_selection_is_not_offered_as_evidence(scenario):
+    """The list is scoped to the run, because the gate is (see the test above this section).
+
+    **Counterfactual:** drop the scope filter and this run is offered the very version the gate
+    refuses with *"not in this run's selection"* — a dead end dressed up as a choice.
+    """
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "title_pattern", "value": "Bulk product 1"}).json()
+    assert action["snapshot_size"] == 1
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+
+    listed = scenario["client"].get(f"/stores/{store}/bulk-runs/{run_id}/evidence-candidates")
+    assert listed.status_code == 200, listed.text
+    assert listed.json() == [], "pdpd has published nothing still live inside this selection"
+
+
+def test_a_saved_setup_reports_when_its_count_was_measured(scenario):
+    """``snapshot_size`` is a measurement, and the response carries the moment it was taken.
+
+    **Counterfactual:** leave ``snapshot_resolved_at`` off the response and the only honest thing
+    the surface can say about the count is nothing — which is how it came to say *"N pages match
+    right now"* about a number counted at some earlier time. A page added afterwards is the proof:
+    the re-read still answers the saved count, unchanged, with the same measured-at.
+    """
+    store, db = scenario["store_id"], scenario["db"]
+    saved = _put_autosave(scenario, {"kind": "catalog"}).json()
+    assert saved["snapshot_size"] == 4
+    measured_at = saved["snapshot_resolved_at"]
+    assert measured_at, "a count with no measured-at cannot be stated honestly"
+
+    db.add(
+        Pdp(
+            store_id=uuid.UUID(store),
+            platform_product_id="gid://shopify/Product/9999",
+            sku="B-late",
+            title="Bulk product late",
+            url="https://bulk.example/products/b-late",
+        )
+    )
+    db.commit()
+
+    again = scenario["client"].get(f"/stores/{store}/bulk/autosave").json()
+    assert again["snapshot_size"] == 4, "the read re-resolves nothing — it re-reads the row"
+    assert again["snapshot_resolved_at"] == measured_at

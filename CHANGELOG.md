@@ -12,6 +12,18 @@ the scannable one.
 
 ### Fixed
 
+- **The `_credit_events` test helper no longer under-checks the "a revert costs nothing"
+  guarantee:** the helper's docstring claimed to collect *credit* events while its query filtered
+  `kind == 'publish'` only, so a path that began billing a revert under `model_call`,
+  `platform_call`, `judge` — or, now, under `credit_ledger` — would have satisfied a "zero credit
+  events" assertion while charging the merchant. **Both** remedies the issue offered are applied:
+  the helper is renamed `_publish_meter_events` with a docstring narrowed to what it actually
+  queries (honest at the call site), **and** a new `_billable_ledger` helper measures the whole
+  billable surface — every `usage_event` kind and every `credit_ledger` kind, grouped — which the
+  single-page and bulk revert assertions now snapshot before and compare after. A revert that
+  started emitting *any* billable event turns the suite red instead of leaving it green.
+  Refs #62. Refs #77.
+
 - **Stop now stops a run inside the bucket it is publishing, and the worker cannot erase it (M6
   unit 2):** `POST …/bulk-runs/{id}/stop` is offered on a `running` run, but the worker never
   re-read the run's state inside its per-page loop and both of its terminal writes were
@@ -157,6 +169,148 @@ the scannable one.
   Refs #71. Refs #66. Refs #62.
 
 ### Added
+
+- **The meter, the spend caps, the breach forecast, the confidence sample, and credit purchase
+  (M6 unit 3):** money (spec 01 §12.4/§12.7/§12.8 + §15, spec 03 §5, planning 05). Five things
+  land together because each of them is only true if the others are:
+  - **One credit event per PDP successfully published in a bulk run — never zero, never two.** The
+    `credit_ledger` debit is written in the **same transaction as the version commit**, beside the
+    row it names, so a worker killed anywhere leaves a page either published-and-billed-once or
+    not-started-and-not-billed. Never-two is enforced three times over: the per-page
+    `bulk_page_outcome` anchor a resumed run consults, the shared transaction boundary, and a
+    partial unique index on `(store_id, version_id) WHERE kind = 'meter_debit'` that refuses a
+    second debit even if the first two were wrong. Measured under a killed-and-resumed claim:
+    12 published pages, 12 outcome rows, 11 debits and 1 sampled page — no page twice.
+  - **`credit_ledger` is append-only and credits never expire.** Append-only is a database trigger
+    (`UPDATE`/`DELETE` raise), not a convention, so a balance can only ever be re-derived by adding
+    rows. There is **no expiry column and no sweep** — the ruled promise (planning 05 §4) is kept by
+    having nowhere to write an expiry, and a test fails if a future migration adds one.
+  - **Spend caps are the merchant's brake, never null and never zero.** One `spend_cap` row per
+    store, seeded from the tier defaults on first read (so a store that never opened settings still
+    has one), `> 0` CHECKs on both columns, and removal as the explicit recorded `caps_removed`
+    flag with who and when.
+  - **A cap breach is predicted, never hit.** The forecast and the meter call the *same* function —
+    `pricing.charge_micros`, integer micro-USD, never a float — so *"the pre-flight estimate and the
+    cap forecast are the same numbers"* (§15) is a property rather than two code paths agreeing.
+    A predicted breach offers the three doors of §12.4 (pre-buy at 25% off · run to the cap with the
+    remainder returned as a **named saved bulk action** · save and go get approval), each carrying
+    measured numbers. In flight the worker asks the ledger, between pages, whether the *next*
+    page's charge fits the remaining headroom — never whether the total has been exceeded — so the
+    run halts at `stopped_at_cap` one page short with no half-published page. Measured with room
+    for exactly two pages of four: two published, two untouched on the storefront, spend equal to
+    the cap and never over it, and a remainder saved action carrying the run's own approved rule,
+    exemplar and a measured cost estimate.
+  - **The confidence sample bills nothing — zero credit events, not a debit and a refund.**
+    Membership is decided **inside each page's own publish transaction**, with the judge's verdict
+    in hand, so a sampled page's debit is simply never written. Stratified on measured signals with
+    stated policy lines (judge near-misses, large diffs, top-revenue SKUs, one per bucket/template,
+    a couple seeded-random), each sampled page recording **which** stratum chose it; the report
+    also names the strata that contributed **no** page — stated plainly as absence, because pdpd
+    does not record whether a stratum found nothing, spent its quota, or was never reached before
+    the sample filled. The two coverage strata (per bucket, per template) are deliberately
+    unquota'd and take precedence over the signal strata, which is measured rather than asserted.
+    Bounded twice — ~25 and never
+    more than a tenth of the run's plan — so it never grows with the batch and is never *the* batch.
+    Resume-safe: the sampler is rebuilt from the sample rows the run already has.
+  - **Stripe credit purchase, TEST MODE ONLY.** Checkout behind a payment seam (the stub gateway
+    runs locally and in the suite — no key, no network), and a webhook whose **signature is the
+    authentication**: HMAC over `"<t>.<raw body>"`, constant-time, with a replay window. A bad or
+    stale signature is 401 and stores nothing; a replayed delivery — which the provider sends by
+    design — is an idempotent 200 that credits nothing twice. A live key or a live-mode event is
+    refused outright.
+  - **Forecast-vs-actual reconciliation, read from the ledger.** `GET …/bulk-runs/{id}/reconciliation`
+    compares two independent records — `credit_ledger` and `bulk_page_outcome` — against one exact
+    identity: *published = billed + sampled + (the evidence page, if the run carried it)*. It agrees
+    for a run a human **stopped** as well as one that ran to the end, which is what makes M6 unit 2's
+    stopped-totals reconcile checkable rather than merely written down.
+  - New surfaces: `GET /stores/{id}/billing/usage`, `PUT …/billing/caps`,
+    `POST …/billing/caps/remove`, `POST …/billing/credits/checkout`, `POST /billing/webhooks/stripe`,
+    and `GET …/bulk-runs/{id}/forecast` · `…/reconciliation` · `…/sample`. Migration
+    `0018_money_ledger_caps`. Refs #77.
+  - **From the unit's independent verification, round 1** — three statements corrected and three
+    behaviours pinned by tests that fail when they are reverted (each counterfactual run):
+    a stale comment claiming the worker writes a *rebate* at a user stop (no rebate is written
+    anywhere, and the sample is decided online, not drawn at the stop) is gone; the sample's
+    `strata_unmeasured` — documented as *"strata pdpd had no data for"* while, on this unit's own
+    twelve-page run, five strata were reported that way with twelve pages of measured diffs and
+    judge tiers behind them — is now `strata_absent` and says only what it computes; the sampler's
+    claim that *"each stratum has its own quota"* is corrected to the signal strata, which is what
+    it was ever true of. Newly protected: **stop is refused on a cap-halted run** (restoring
+    `stopped_at_cap` to `STOPPABLE_STATES` now fails the cap test); **the debit and the version
+    are one transaction** (a debit made to fail leaves no version, no outcome row and no ledger
+    row — moving the debit into its own commit fails it); **a hand publish appends no credit
+    ledger row** (the whole billable ledger is snapshotted across one, so dropping the bulk-only
+    qualifier fails the M4 acceptance run); and **coverage is unquota'd** (quota-checking it fails
+    the new unit test). Refs #77.
+  - **From the unit's independent verification, round 2** — the pre-buy door now *does* what its
+    headline says, and four comments that described money nobody wrote are gone. Measured before
+    the fix: with room for two pages of four, the door quoted the shortfall, the merchant paid it
+    in full, and **nothing changed** — the re-forecast predicted the same breach, and the run still
+    ended `stopped_at_cap` at two of four. A purchase moved only the balance, which nothing in the
+    publish path reads. **A cap now brakes spend the merchant has not already paid for:** credit
+    bought inside a cap window raises that window's ceiling by exactly what was bought
+    (`headroom = max(0, cap + funded − spent)`), so the shortfall the door quotes and the credit it
+    sells are one quantity rather than two that never meet. `spent_micros` is untouched by funding
+    — "spent today" stays what was actually published — and the funding is exposed on both surfaces
+    that show a cap and a spend, so `cap − spent` is never mistaken for the headroom the run obeys.
+    Pinned end to end by `test_the_pre_buy_door_delivers_the_run_it_promises`, which pays through
+    the real checkout-and-webhook path and then asserts the run: drop the funding term and it fails
+    three ways (breach still predicted, run `stopped_at_cap`, two pages handed back). Separately,
+    four comments stated that a hand publish *"billed once already"* or could spend against a
+    store's cap; this branch's own new test proves a hand publish appends **no** credit-ledger row
+    at all (it is paid for by the subscription), so the comments now say that — the evidence page
+    carries no credit event whatsoever, which is *why* the reconciliation identity counts it as its
+    own term. The dead `uq_credit_ledger_run_rebate` comment, which described the sample as
+    *"settled once"*, is corrected in the same pass: nothing writes a rebate, because a sampled page
+    is never billed in the first place. Refs #77.
+  - **From the unit's independent verification, round 3** — the two most load-bearing docstrings in
+    the enforcement path still said *"the ledger never crosses the cap"*, a sentence the pre-buy
+    fix made false and the branch's own test disproves (cap two units, four units spent, by design).
+    The arithmetic is correct and unchanged; the sentences were wrong, and now say what is true:
+    **the ledger never crosses the window's ceiling, `cap + funded`** — a cap brakes *unfunded*
+    spend, so the merchant's own number is crossed only by spend they have already paid for. The
+    window-scoping of that funding term — ADR 0010's entire stated cost, and the only thing keeping
+    a pre-buy from permanently raising every future cap — was **held by no test**: deleting the
+    window predicates from `purchased_credit_micros` left 101 tests green. It is now pinned by
+    `test_pre_bought_credit_funds_only_the_window_it_was_bought_in`, which measures that a purchase
+    stamped yesterday funds neither today's daily ceiling nor April's monthly one, so tomorrow's
+    daily headroom is `cap − spent` again — and which fails on exactly that deletion. Finally, the
+    *"sample rebate"* fiction removed everywhere else survived in a shipped test that justified
+    itself with a scenario that cannot occur (a sampled page has no debit to consume a cap with)
+    and a fabricated `reference="confidence_sample"` row shape no code path writes. The behaviour
+    under test is kept and the justification now states what it measures: a `rebate` frees the
+    headroom the charge it returns consumed, on a kind with **no writer today**, guarded
+    structurally. The same slip in `credits.py` — netting justified *"because a future correction
+    is an `adjustment` row"*, when `adjustment` is excluded from `_SPEND_KINDS` and moves no cap —
+    is corrected with it. Refs #77.
+  - **From the unit's independent verification, round 4** — the halt predicate that *is* the unit's
+    headline claim was held by no test. `_halt_at_cap`'s docstring says the check asks whether the
+    **next page's charge fits** the remaining headroom rather than whether the ceiling has already
+    been crossed, but the only test of it set the daily cap to exactly two pages' worth — at a whole
+    multiple of the page price, *"the next charge does not fit"* and *"the headroom is gone"* fire on
+    the same page, so the test could not tell the property from its negation. Measured: weakening the
+    predicate to `headroom <= 0` left the whole money file green (10 passed). Caps are not multiples
+    by construction — `daily_micros` is any integer ≥ 1, and a cap that is a whole multiple at one
+    tier's page price is not one at another's, while caps persist across tier changes. Now pinned by
+    `test_a_cap_that_is_not_a_whole_multiple_of_the_page_price_still_stops_one_page_short`, which
+    sets a two-and-a-half-page cap and asserts the ledger stops at two pages and never crosses the
+    daily ceiling; under the `headroom <= 0` weakening it is the only failing test in the file. No
+    code changed — the shipped predicate was already correct. Refs #77.
+  - **From the unit's independent verification, round 5** — the money invariant's own test carried a
+    docstring stating a measurement nobody can reproduce.
+    `test_a_killed_run_bills_each_published_page_exactly_once` claimed that dropping the
+    `settled_pages` consult *"was run"* and sent *"the debit count to 6 against 4 published pages,"*
+    failing both of its asserts. Verification ran both literal readings of that mutation and got
+    neither number: the run never reaches `done`, so the test fails earlier, at the state assert, and
+    the double-billing it describes is not merely unobserved but **structurally impossible** —
+    `record_outcome` inserts into `bulk_page_outcome` under the unique `(bulk_run_id, pdp_id)`, so a
+    re-walked page's version, debit and outcome roll back together and cannot leave a second debit.
+    The docstring now states the guard it actually holds — the consult, and the constraint behind it
+    saying the same thing — and hands the out-of-transaction counterfactual to
+    `test_the_meter_event_and_the_version_commit_are_one_transaction`, which holds it directly.
+    Prose only: no behaviour, assertion or test changed. This is the honesty rule applied where it is
+    easiest to skip — *pdpd never states a number or a finding it did not measure, in a docstring any
+    more than in the UI.* Refs #77.
 
 - **The staged rollout engine (M6 unit 2):** the fan-out half of bulk (spec 01 §12.6–12.9). A
   started run is a **queued job that publishes one bucket and stops**: the between-buckets pause is

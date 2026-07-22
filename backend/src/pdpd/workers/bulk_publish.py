@@ -36,9 +36,24 @@ than careful:
   outcome is recorded for the page that did not happen, and the budget is not spent proving it is
   exhausted.
 
-**What is not here.** The cost forecast, the spend caps and the confidence sample are issue #77;
-this worker records the per-page outcomes and per-run judge tiers those surfaces read, and stops
-at ``done`` rather than at a cap it does not yet know about.
+* **The spend cap stops the run before a page, never during one.** Between pages the worker asks
+  the ledger whether the *next* page's charge fits inside the store's remaining headroom
+  (:func:`pdpd.stores.credits.store_spend`). If it does not, the run goes ``stopped_at_cap`` and
+  the pages it never reached come back as a **named saved bulk action** — the remainder of spec 01
+  §12.4. Asking about the next charge rather than about the total is what makes *"a cap breach is
+  predicted, never hit"* a property of the code: **the ledger never crosses the window's ceiling —
+  ``cap + funded``** (:class:`pdpd.stores.credits.CapStatus`). The merchant's own cap number *is*
+  crossed when they have pre-bought credit inside the window, and only by that much: a cap brakes
+  unfunded spend, so spend they have already paid for is not spend the brake is protecting them
+  from (ADR 0010). There is no moment at which a merchant is billed past what they set **and**
+  bought.
+
+* **The confidence sample is chosen page by page, before each page is billed.** The sampler
+  (:mod:`pdpd.stores.bulk_sample`) is rebuilt at the start of every claim from the sample rows the
+  run already has, and it is consulted **inside** each page's publish transaction. A page it takes
+  has its debit simply not written — so the sample costs **zero** credit events rather than a
+  debit and a refund (spec 01 §12.7/§12.8), and a resumed run continues one sample rather than
+  starting a second.
 """
 
 from __future__ import annotations
@@ -52,11 +67,14 @@ from sqlalchemy.orm import Session as DbSession
 
 from pdpd.adapters.errors import RateBudgetExceeded
 from pdpd.adapters.interface import PlatformAdapter
+from pdpd.billing import pricing
+from pdpd.billing.money import format_usd
 from pdpd.catalog.css import store_has_preview_css
 from pdpd.db.models.bulk import (
     DONE,
     PAUSED_BETWEEN_BUCKETS,
     RUNNING,
+    STOPPED_AT_CAP,
     BulkBucket,
     BulkBucketMember,
     BulkRun,
@@ -65,6 +83,9 @@ from pdpd.db.models.catalog import Pdp
 from pdpd.db.models.jobs import Job
 from pdpd.seams import Seams
 from pdpd.stores import bulk_pipeline as pipeline
+from pdpd.stores import bulk_sample as sample_service
+from pdpd.stores import bulk_setup as setup_service
+from pdpd.stores import credits as credit_service
 from pdpd.workers import queue
 
 __all__ = [
@@ -100,6 +121,10 @@ class BulkPublishOutcome:
     failed: int
     #: True when the claim finished a bucket and the run is waiting for the user's look.
     stopped_between_buckets: bool = False
+    #: True when the store's spend cap stopped the run — the remainder is a saved bulk action.
+    stopped_at_cap: bool = False
+    #: The saved bulk action holding the pages the cap halt did not reach.
+    remainder_action_id: uuid.UUID | None = None
 
 
 def enqueue_bulk_publish(
@@ -286,6 +311,104 @@ def _reconcile_stopped_totals(db: DbSession, *, run: BulkRun) -> bool:
     return bool(result.rowcount)
 
 
+def _halt_at_cap(
+    db: DbSession,
+    *,
+    job: Job,
+    run: BulkRun,
+    bucket: BulkBucket,
+    stopped_before: uuid.UUID,
+    published: int,
+    skipped: int,
+    failed: int,
+) -> BulkPublishOutcome:
+    """The spend cap stopped the run — **before** the page, never during it (spec 01 §12.7).
+
+    This is what makes *"a cap breach is predicted, never hit"* literally true: the check that
+    lands here runs between pages and asks whether the *next* page's charge fits inside the
+    remaining headroom. It does not ask whether the ceiling has been exceeded, because by the time
+    that question has a yes the merchant has already been billed past it. So a run stops one page
+    early, and the **ceiling** — ``cap + funded``, per window — is the number the ledger never
+    crosses. The cap alone is not that number: credit pre-bought inside the window lifts the
+    ceiling above it by exactly what was bought (ADR 0010).
+
+    Everything the halt leaves behind is a measured record:
+
+    * the pages the run did not reach become a **named saved bulk action** — the *"remainder
+      returned as a saved bulk action"* of §12.4 — carrying the run's own approved selection rule
+      and exemplar, with the remainder's own forecast as its cost estimate;
+    * the run goes ``stopped_at_cap`` through the same guarded compare-and-set every other
+      terminal write uses, so a human's Stop still wins the race;
+    * no page is half-published: the page this halt stopped before was never started.
+    """
+    db.refresh(run)
+    settled = pipeline.settled_pages(db, bulk_run_id=run.id)
+    remainder = [
+        pdp_id
+        for pdp_id in db.scalars(
+            select(BulkBucketMember.pdp_id)
+            .join(BulkBucket, BulkBucket.id == BulkBucketMember.bucket_id)
+            .where(BulkBucketMember.bulk_run_id == run.id)
+            .order_by(BulkBucket.user_order, BulkBucketMember.pdp_id)
+        ).all()
+        if pdp_id not in settled
+    ]
+    tier = credit_service.store_tier(db, store_id=run.store_id)
+    remainder_cost = pricing.charge_micros(tier, len(remainder))
+    action = setup_service.save_remainder_action(
+        db,
+        run=run,
+        pdp_ids=remainder,
+        label=(
+            f"Remainder of the run stopped at your spend cap — {len(remainder)} page(s), "
+            f"at most {format_usd(remainder_cost)}"
+        ),
+        cost_estimate={
+            "pages": len(remainder),
+            "unit_price_micros": pricing.unit_price_micros(tier),
+            "forecast_micros": remainder_cost,
+            "tier": tier,
+        },
+    )
+    totals = pipeline.run_totals(pipeline.bucket_reports(db, bulk_run_id=run.id))
+    totals["stopped_at_cap"] = True
+    totals["remaining_at_cap"] = len(remainder)
+    claimed = _claim_terminal_state(db, run=run, state=STOPPED_AT_CAP, totals=totals)
+    if claimed:
+        # The link from the run to the work it handed back. Written only when this worker's
+        # terminal write won — a run a human ended keeps their record, remainder and all.
+        db.execute(
+            update(BulkRun)
+            .where(BulkRun.id == run.id, BulkRun.state == STOPPED_AT_CAP)
+            .values(remainder_saved_action_id=action.id)
+        )
+        db.refresh(run)
+    else:
+        _reconcile_stopped_totals(db, run=run)
+    queue.finish_job(
+        db,
+        job,
+        progress={
+            **_progress(db, run=run, bucket_id=bucket.id),
+            "stopped_at_cap": claimed,
+            "stopped_before_pdp_id": str(stopped_before),
+            "remainder_saved_action_id": str(action.id),
+            "remainder_pages": len(remainder),
+        },
+    )
+    db.commit()
+    return BulkPublishOutcome(
+        state="succeeded",
+        run_state=run.state,
+        bucket_id=bucket.id,
+        published=published,
+        skipped=skipped,
+        failed=failed,
+        stopped_at_cap=claimed,
+        remainder_action_id=action.id,
+    )
+
+
 def _stopped_mid_bucket(
     db: DbSession,
     *,
@@ -307,6 +430,10 @@ def _stopped_mid_bucket(
     """
     db.refresh(run)
     _reconcile_stopped_totals(db, run=run)
+    # Nothing about the sample is settled here, and no money is written here. Sample membership
+    # was decided page by page, inside each page's own publish transaction
+    # (:mod:`pdpd.stores.bulk_sample`), so a stopped run's sample is simply the sampled rows the
+    # pages it reached already left behind — there is nothing to draw, and nothing to give back.
     queue.finish_job(db, job, progress=_progress(db, run=run, bucket_id=bucket.id))
     db.commit()
     return BulkPublishOutcome(
@@ -384,6 +511,13 @@ def run_bulk_publish(
     db.flush()
     db.commit()
 
+    # The confidence sampler, rebuilt from the sample rows this run already has — so a resumed
+    # claim continues one sample instead of starting a second (spec 01 §12.8). Its decision is
+    # taken inside each page's own transaction, which is what makes a sampled page cost nothing
+    # rather than cost something and be refunded.
+    sampler = sample_service.build_sampler(db, run=run)
+    revenue = sample_service.plan_revenue(db, run=run)
+
     published = skipped = failed = 0
     for pdp_id in remaining:
         if _persisted_state(db, run) != RUNNING:
@@ -402,6 +536,30 @@ def run_bulk_publish(
         pdp = db.get(Pdp, pdp_id)
         if pdp is None:  # pragma: no cover - a member row's FK guarantees the page exists
             continue
+
+        # THE CAP, CHECKED BEFORE THE PAGE. Read from the ledger every page rather than from a
+        # tally carried through the claim: another bulk run or another worker can have spent
+        # against the same store's cap since the last page, and a credit pre-buy can have raised
+        # the ceiling since the last page (:class:`pdpd.stores.credits.CapStatus`) — a brake that
+        # is only right when nothing else is happening is not a brake. A hand publish is *not* in
+        # that list: it writes no ledger row at all (it is paid for by the subscription), so it
+        # moves neither side of this comparison. The question is always "does the *next* charge
+        # fit", never "have we gone over" — which is the difference between a cap predicted and a
+        # cap hit (spec 01 §12.4/§12.7).
+        spend = credit_service.store_spend(db, store_id=run.store_id)
+        headroom = spend.headroom_micros
+        if headroom is not None and headroom < spend.unit_price_micros:
+            return _halt_at_cap(
+                db,
+                job=job,
+                run=run,
+                bucket=bucket,
+                stopped_before=pdp_id,
+                published=published,
+                skipped=skipped,
+                failed=failed,
+            )
+
         left = adapter.budget.remaining
         if left is not None and left < PAGE_CALL_RESERVE:
             # Not enough platform allowance left to carry a page all the way through. Stop here,
@@ -433,6 +591,9 @@ def run_bulk_publish(
                 gateway=seams.model,
                 user_id=user_id,
                 has_stylesheet=has_stylesheet,
+                bucket_id=bucket.id,
+                sampler=sampler,
+                revenue=revenue,
             )
         except RateBudgetExceeded:
             # Slow down, do not spin: nothing is recorded for a page that did not happen, and the

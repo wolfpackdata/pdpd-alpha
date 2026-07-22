@@ -37,6 +37,7 @@ from pdpd.db.models.metrics import (
     MetricsRollup,
     TrackedSku,
 )
+from pdpd.db.models.money import CreditLedgerEntry, CreditPurchase, SpendCap
 from pdpd.db.models.session import Session
 from pdpd.db.models.usage import EntityTriage, UsageEvent
 from pdpd.db.models.version_tag import VersionTag
@@ -75,5 +76,8 @@ __all__ = [
     "Session",
     "UsageEvent",
     "EntityTriage",
+    "CreditLedgerEntry",
+    "SpendCap",
+    "CreditPurchase",
     "WebhookReceipt",
 ]

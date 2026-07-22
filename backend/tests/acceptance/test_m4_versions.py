@@ -36,7 +36,7 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from pdpd.adapters.normalized import MappedFieldWrite, PdpField
 from pdpd.adapters.shopify import MockShopifyAdapter
@@ -46,6 +46,7 @@ from pdpd.db.models.catalog import FieldMapping, Pdp
 from pdpd.db.models.editing import WipState
 from pdpd.db.models.identity import User
 from pdpd.db.models.media import MediaItem
+from pdpd.db.models.money import CreditLedgerEntry
 from pdpd.db.models.usage import UsageEvent
 from pdpd.db.models.versions import PdpVersion
 from pdpd.db.session import build_sessionmaker
@@ -216,8 +217,19 @@ def _versions(engine, pdp_id: str) -> list[PdpVersion]:
         )
 
 
-def _credit_events(engine, store_id: str) -> list[UsageEvent]:
-    """Every metered publish on this store. A revert must never add one (FR-5)."""
+def _publish_meter_events(engine, store_id: str) -> list[UsageEvent]:
+    """``usage_event`` rows of kind ``publish`` on this store — **that kind only**.
+
+    Renamed from ``_credit_events`` and narrowed in its claim (issue #62). The old name promised
+    to collect *credit* events while the query filtered ``kind == 'publish'``, so a path that
+    billed under ``model_call``, ``platform_call`` or ``judge`` — or, now, under
+    ``credit_ledger`` — would have satisfied a "zero credit events" assertion while charging the
+    user. A helper whose name is broader than its query is how a regression ships green.
+
+    The honest broad check is :func:`_billable_ledger`, and the revert assertions use **both**:
+    this one to count the publishes that are supposed to be there, that one to prove nothing else
+    moved.
+    """
     with build_sessionmaker(engine)() as db:
         return list(
             db.scalars(
@@ -227,6 +239,36 @@ def _credit_events(engine, store_id: str) -> list[UsageEvent]:
                 )
             )
         )
+
+
+def _billable_ledger(engine, store_id: str) -> dict[str, int]:
+    """**Everything on this store that could represent a charge**, grouped (issue #62).
+
+    Every ``usage_event`` kind — ``model_call`` / ``platform_call`` / ``publish`` / ``judge``, the
+    whole enum, counted whether or not pdpd bills on it today — plus every ``credit_ledger`` kind,
+    summed in micro-USD. This is the measurement the #57 verifier took by hand and the reason the
+    FR-5 guarantee was known to genuinely hold; taking it in the helper means a future path that
+    starts billing a revert under *any* of them turns the suite red instead of leaving it green.
+    """
+    with build_sessionmaker(engine)() as db:
+        store = uuid.UUID(store_id)
+        usage = {
+            f"usage:{kind}": int(count)
+            for kind, count in db.execute(
+                select(UsageEvent.kind, func.count())
+                .where(UsageEvent.store_id == store)
+                .group_by(UsageEvent.kind)
+            ).all()
+        }
+        credit = {
+            f"credit:{kind}": int(total or 0)
+            for kind, total in db.execute(
+                select(CreditLedgerEntry.kind, func.sum(CreditLedgerEntry.entry_micros))
+                .where(CreditLedgerEntry.store_id == store)
+                .group_by(CreditLedgerEntry.kind)
+            ).all()
+        }
+        return {**usage, **credit}
 
 
 def _assert_one_live_version_at_every_instant(rows: list[PdpVersion]) -> None:
@@ -359,9 +401,24 @@ def test_m4_acceptance_flow(wired_app, migrated_instance, monkeypatch):
     second = first.replace("</p>", " Built to last.</p>", 1)
     assert second != first
     _set_wip(engine, store_id, pdp_id, second)
+    # A HAND PUBLISH IS PAID FOR BY THE SUBSCRIPTION, NOT BY CREDITS (#77's ruling): it records
+    # its ``publish`` usage event — it is usage, and the Usage dashboard reads it — and appends
+    # **no** ledger debit. Measured across this publish with the same whole-ledger snapshot the
+    # revert uses, so the only thing that may move is the publish count.
+    # **Counterfactual, run:** drop the ``bulk_run_id is not None`` qualifier from
+    # :meth:`pdpd.stores.publish.PublishIntent.charges_credits` (one line) and this fails on the
+    # credit half — every hand publish would start debiting the merchant's credit ledger.
+    billable_before_hand_publish = _billable_ledger(engine, store_id)
     p2 = client.post(f"/stores/{store_id}/publish/pdps/{pdp_id}", headers={"X-CSRF-Token": csrf})
     assert p2.status_code == 200, p2.text
     assert p2.json()["status"] == "published"
+    billable_after_hand_publish = _billable_ledger(engine, store_id)
+    assert billable_after_hand_publish["usage:publish"] == (
+        billable_before_hand_publish.get("usage:publish", 0) + 1
+    ), "a hand publish is usage and must be recorded as such"
+    assert {k: v for k, v in billable_after_hand_publish.items() if k.startswith("credit:")} == {
+        k: v for k, v in billable_before_hand_publish.items() if k.startswith("credit:")
+    }, "a hand publish moved the credit ledger — it is paid for by the subscription"
 
     assert storefront.live(MAIN_GID) == second, "the second publish never reached the storefront"
 
@@ -415,8 +472,12 @@ def test_m4_acceptance_flow(wired_app, migrated_instance, monkeypatch):
     # === revert to the baseline — the four guarantees, together ===============================
     ids_before = [str(v.id) for v in rows]
     hashes_before = [v.content_hash for v in rows]
-    credits_before = len(_credit_events(engine, store_id))
+    credits_before = len(_publish_meter_events(engine, store_id))
     assert credits_before == 2, "the two publishes above are the metered events"
+    # The WHOLE billable ledger, not only the kind we expect to move: issue #62's widening. A
+    # revert that started charging under model_call / platform_call / judge / credit_ledger has to
+    # fail here, and it could not fail against a publish-only count.
+    billable_before = _billable_ledger(engine, store_id)
 
     # pdpd has an image on this page. The baseline predates it and does not reference it, which is
     # exactly the case the fourth hard constraint exists for: going back to copy written before an
@@ -453,8 +514,13 @@ def test_m4_acceptance_flow(wired_app, migrated_instance, monkeypatch):
     # ...and the invariant survived the append.
     _assert_one_live_version_at_every_instant(after)
 
-    # 3. ZERO credit events. A revert is the one publish path that bills nothing (FR-5).
-    assert len(_credit_events(engine, store_id)) == credits_before
+    # 3. ZERO credit events. A revert is the one publish path that bills nothing (FR-5) — and
+    #    "zero" is measured across **every** kind that could represent a charge (issue #62), not
+    #    only the publish meter. Nothing on the usage ledger and nothing on the credit ledger.
+    assert len(_publish_meter_events(engine, store_id)) == credits_before
+    assert _billable_ledger(engine, store_id) == billable_before, (
+        "the revert moved something billable — FR-5 says a revert costs nothing, of any kind"
+    )
 
     # 4. Media pdpd added is still present, still placed. Removing an asset is its own act.
     with build_sessionmaker(engine)() as db:
@@ -500,7 +566,8 @@ def test_m4_acceptance_flow(wired_app, migrated_instance, monkeypatch):
     assert queued.status_code == 202, queued.text
     assert queued.json()["state"] in ("pending", "running")
 
-    credits_before_bulk = len(_credit_events(engine, store_id))
+    credits_before_bulk = len(_publish_meter_events(engine, store_id))
+    billable_before_bulk = _billable_ledger(engine, store_id)
     worker = Worker(
         engine,
         seams=migrated_instance.seams,
@@ -539,8 +606,11 @@ def test_m4_acceptance_flow(wired_app, migrated_instance, monkeypatch):
         assert chain[1].fields["description"] == post
         _assert_one_live_version_at_every_instant(chain)
 
-    # Still free, however many pages it touched.
-    assert len(_credit_events(engine, store_id)) == credits_before_bulk
+    # Still free, however many pages it touched — across every billable kind (issue #62).
+    assert len(_publish_meter_events(engine, store_id)) == credits_before_bulk
+    assert _billable_ledger(engine, store_id) == billable_before_bulk, (
+        "a bulk revert moved something billable — a run revert is free, of any kind"
+    )
 
     # === merchant-native copy, across every surface this run produced =========================
     surfaces = [rv["message"], again.json()["message"], *(i["message"] for i in pj["items"])]

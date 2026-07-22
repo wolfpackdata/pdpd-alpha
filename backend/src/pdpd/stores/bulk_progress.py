@@ -32,7 +32,6 @@ from pdpd.db.models.bulk import (
     DONE,
     PAUSED_BETWEEN_BUCKETS,
     RUNNING,
-    STOPPED_AT_CAP,
     BulkRun,
 )
 from pdpd.db.models.jobs import Job
@@ -55,8 +54,12 @@ __all__ = [
 #: — a second click on *continue* must not be an error, it must be a no-op with a job.
 CONTINUABLE_STATES = (PAUSED_BETWEEN_BUCKETS, RUNNING)
 
-#: A run may be stopped while it is in flight. A finished run has nothing to stop.
-STOPPABLE_STATES = (RUNNING, PAUSED_BETWEEN_BUCKETS, STOPPED_AT_CAP)
+#: A run may be stopped while it is in flight. A finished run has nothing to stop — and that now
+#: includes ``stopped_at_cap`` (issue #77): a cap-halted run has already ended, its remainder is
+#: already a saved bulk action, and letting Stop rewrite it to ``done`` would erase the record of
+#: *why* it ended and of what pdpd handed back. The way to carry on past a cap is to raise the cap
+#: (or pre-buy credit) and start the remainder action — a new approval, which is the point.
+STOPPABLE_STATES = (RUNNING, PAUSED_BETWEEN_BUCKETS)
 
 
 class RunControlError(RuntimeError):

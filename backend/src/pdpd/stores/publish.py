@@ -40,6 +40,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from sqlalchemy import select
@@ -76,6 +77,7 @@ from pdpd.judge.report import PreservationReport
 from pdpd.seams.blobstore import BlobStore
 from pdpd.seams.model_gateway import ModelGateway
 from pdpd.stores import baseline as baseline_service
+from pdpd.stores import credits as credit_service
 from pdpd.stores import judge as judge_service
 from pdpd.stores import mapping as mapping_service
 from pdpd.stores import media as media_service
@@ -216,10 +218,39 @@ class PublishIntent:
     #: sides are pdpd's own stored versions and a shorter target is the literal intent, so only
     #: the last-known-mismatch check — the one that actually detects a merchant edit — applies.
     shape_conflict_checks: bool = True
+    #: Consulted at the commit, with this page's judge verdict, to decide whether the credit
+    #: debit is written. ``None`` means "always charge a metered bulk page"; the bulk pipeline
+    #: supplies one so the confidence sample's pages are never debited in the first place
+    #: (:mod:`pdpd.stores.bulk_sample`). It never affects the ``publish`` usage event, the judge,
+    #: the read-back, or anything else — it decides money and nothing but money.
+    meter_decision: Callable[[Verdict], bool] | None = None
 
     @property
     def is_revert(self) -> bool:
         return self.provenance == "revert_of"
+
+    def charges_credits(self, verdict: Verdict) -> bool:
+        """Whether this push appends a ``meter_debit`` to the credit ledger (spec 03 §5).
+
+        **The billable unit is one PDP successfully published in a bulk run** (planning 05 §2:
+        *"Nothing else ticks"*; the meter is the paid line on bulk). So a push charges credits
+        when it both meters and belongs to a run:
+
+        * a **revert** never charges — ``meter`` is already False for it (FR-5);
+        * a **hand publish** records its ``publish`` usage event (it is usage, and the Usage
+          dashboard and the NFR measurements read it) but appends no ledger debit, because the
+          subscription is what pays for hand publishing;
+        * a **bulk page** does both, in one transaction with its version — **unless**
+          :attr:`meter_decision` says this page joined the run's confidence sample, which bills
+          nothing (spec 01 §12.7).
+
+        The decision takes the page's ``verdict`` because it is made *here*, inside the version's
+        own transaction, with the judge's result in hand. That is what lets a sampled page have
+        **zero** credit events rather than a debit and a refund.
+        """
+        if not (self.meter and self.bulk_run_id is not None):
+            return False
+        return self.meter_decision is None or self.meter_decision(verdict)
 
 
 #: The ordinary paid publish: pdpd_push provenance, metered, all checks, media published.
@@ -908,6 +939,23 @@ def _commit_publish(
             operation="publish_pdp",
             user_id=user_id,
             attributes={"version_id": str(version.id), "pdp_id": str(pdp.id)},
+        )
+
+    # THE MONEY EVENT. One credit debit for one PDP successfully published in a bulk run — in
+    # this transaction, beside the version row it names (spec 03 §5, ADR 0002). Nothing about
+    # this is defensive: it is the *only* moment at which a debit can be written such that a
+    # worker killed a microsecond later leaves a published page that is billed exactly once and a
+    # rolled-back page that is billed not at all. The partial unique index
+    # ``uq_credit_ledger_meter_version`` is the backstop for the case this code cannot see — two
+    # workers, or a resumed claim that somehow reached the same version twice.
+    if intent.charges_credits(verdict):
+        credit_service.record_meter_debit(
+            db,
+            store_id=store_id,
+            version_id=version.id,
+            bulk_run_id=intent.bulk_run_id,
+            tier=credit_service.store_tier(db, store_id=store_id),
+            pdp_id=pdp.id,
         )
 
     # A SKU published through pdpd is always tracked, on every tier (R8, issue #64). Recorded at

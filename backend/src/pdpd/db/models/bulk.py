@@ -215,6 +215,13 @@ class BulkRun(Base):
         JSONB, nullable=False, server_default=sa.text("'{}'::jsonb")
     )
     started_at: Mapped[dt.datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    #: The saved bulk action holding the pages a ``stopped_at_cap`` halt did not reach (spec 01
+    #: §12.4/§12.7: *"the remainder returned as a saved bulk action"*). NULL on every run that was
+    #: not halted by a cap — the remainder is a thing pdpd made, so its absence is the statement
+    #: that no cap stopped this run.
+    remainder_saved_action_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("saved_bulk_action.id")
+    )
     created_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("user.id"))
     created_at: Mapped[dt.datetime] = created_at()
 
@@ -329,6 +336,15 @@ class BulkPageOutcome(Base):
     #: column, so it is per-page measured data rather than a counter anybody could increment.
     judge_tier: Mapped[int | None] = mapped_column(sa.SmallInteger)
     sampled: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, server_default=sa.false())
+    #: **Why** this page is in the confidence sample — the stratum that selected it (spec 01
+    #: §12.8). NULL on every unsampled page. The sample is *presented*, so the reason it contains
+    #: a page is a measured fact pdpd shows rather than a shuffle it asks to be trusted on.
+    sample_stratum: Mapped[str | None] = mapped_column(sa.String(64))
+    #: How far this page's published body moved from what was live before it — the *"largest
+    #: diffs"* stratum's measurement (spec 01 §12.8), 0.0 (identical) to 1.0 (nothing in common),
+    #: measured at publish time from the two bodies. NULL where pdpd did not publish the page and
+    #: therefore has nothing to compare: an unmeasured diff is absent, never zero.
+    diff_magnitude: Mapped[float | None] = mapped_column(sa.Float)
     detail: Mapped[str | None] = mapped_column(sa.Text)
     created_at: Mapped[dt.datetime] = created_at()
 

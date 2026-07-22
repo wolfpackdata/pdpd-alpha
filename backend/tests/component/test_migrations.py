@@ -66,12 +66,15 @@ EXPECTED_TABLES = {
     "bulk_bucket",
     "bulk_bucket_member",
     "bulk_page_outcome",
+    # M6 unit 3 (meter, caps, credits): the append-only credit ledger, the store's brake, and
+    # the credit pre-buy (spec 03 §5).
+    "credit_ledger",
+    "spend_cap",
+    "credit_purchase",
 }
 
 # Later-milestone tables that later migrations own — none may appear yet.
 FORBIDDEN_TABLES = {
-    "credit_ledger",
-    "spend_cap",
     "external_source",
     "source_binding",
     "source_group_rule",
@@ -97,7 +100,7 @@ def test_migration_applies_and_schema_matches_metadata(migrated_instance):
     # The version is stamped at head.
     with migrated_instance.engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0017_bulk_page_judge_tier"
+    assert version == "0018_money_ledger_caps"
 
 
 def test_append_only_triggers_installed(migrated_instance):

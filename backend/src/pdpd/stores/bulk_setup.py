@@ -119,6 +119,12 @@ __all__ = [
     "PlanOutOfScope",
     "PlanMissing",
     "ExemplarOutOfScope",
+    "SELECTION_UNRESOLVABLE",
+    "SCOPE_GREW",
+    "PLAN_COVERS_UNAPPROVED",
+    "PLAN_STALE",
+    "PLAN_ABSENT",
+    "CHECKED_PAGE_OUT_OF_SCOPE",
     "scope_for_planning",
     "planned_scope",
     "assert_plan_within_scope",
@@ -149,12 +155,29 @@ class SelectionRuleInvalid(ValueError):
     """The rule is malformed — an unknown kind, or a kind missing its parameter."""
 
 
+#: Machine-readable refusal codes — the contract a merchant-facing surface renders from.
+#:
+#: The exception *messages* below are written for a log: they say "exemplar", "fan out", "bucket",
+#: because that is what the code calls those things. A surface that renders the message verbatim
+#: therefore hands a merchant pdpd's machinery vocabulary, and names objects the interface does not
+#: have. The code says *which* refusal this is and nothing about how to word it; the wording belongs
+#: to whoever is doing the talking.
+SELECTION_UNRESOLVABLE = "selection_unresolvable"
+SCOPE_GREW = "scope_grew"
+PLAN_COVERS_UNAPPROVED = "plan_covers_unapproved_pages"
+PLAN_STALE = "plan_stale"
+PLAN_ABSENT = "plan_absent"
+CHECKED_PAGE_OUT_OF_SCOPE = "checked_page_out_of_scope"
+
+
 class SelectionRuleUnresolvable(RuntimeError):
     """pdpd cannot evaluate this rule against data it has measured.
 
     Raised rather than returning an empty set: an unmeasurable selection is a *reason*, never a
     zero (a fabricated count is the same defect as a fabricated 0%).
     """
+
+    code = SELECTION_UNRESOLVABLE
 
 
 class SavedActionError(RuntimeError):
@@ -166,7 +189,17 @@ class ScopeChanged(RuntimeError):
 
     Raised rather than quietly widening: the human signed off on a *set*, and a different set
     needs a fresh look. Satisfiable — :func:`confirm_run_scope` is the re-confirmation.
+
+    :attr:`code` names which refusal this is; subclasses override it. It is what the API reports
+    beside the message, and what a surface writes its own sentence from.
     """
+
+    code: str = SCOPE_GREW
+
+    def __init__(self, message: str, *, code: str | None = None) -> None:
+        super().__init__(message)
+        if code is not None:
+            self.code = code
 
 
 class PlanOutOfScope(ScopeChanged):
@@ -179,6 +212,8 @@ class PlanOutOfScope(ScopeChanged):
     Satisfiable — re-deriving the buckets is the fresh plan (see
     :func:`assert_plan_within_scope`).
     """
+
+    code = PLAN_COVERS_UNAPPROVED
 
 
 class PlanMissing(ScopeChanged):
@@ -201,6 +236,8 @@ class PlanMissing(ScopeChanged):
     refusal to point at.
     """
 
+    code = PLAN_ABSENT
+
 
 class ExemplarOutOfScope(ScopeChanged):
     """The hand-verified evidence page is not one of the pages this run's scope covers.
@@ -211,6 +248,8 @@ class ExemplarOutOfScope(ScopeChanged):
     exemplar's template — is then anchored to a page the run will never touch. Satisfiable: verify
     a page inside the selection, or widen/confirm the scope so the verified page is in it.
     """
+
+    code = CHECKED_PAGE_OUT_OF_SCOPE
 
 
 @dataclass(frozen=True)
@@ -949,7 +988,8 @@ def assert_plan_within_scope(
     if ghosts:
         raise PlanOutOfScope(
             f"this run's bucket plan covers {_pages(len(planned))}, but {len(ghosts)} of them are "
-            f"no longer in the selection — the plan is stale. {_replan_hint(run)}"
+            f"no longer in the selection — the plan is stale. {_replan_hint(run)}",
+            code=PLAN_STALE,
         )
     return planned
 

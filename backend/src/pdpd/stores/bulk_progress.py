@@ -76,7 +76,13 @@ STOPPABLE_STATES = (RUNNING, PAUSED_BETWEEN_BUCKETS)
 
 
 class RunControlError(RuntimeError):
-    """A continue/stop asked of a run in a state where it does not mean anything."""
+    """A continue/stop asked of a run in a state where it does not mean anything.
+
+    :attr:`code` is the renderable name of this refusal; the message is pdpd's own words and is for
+    a log (see :data:`pdpd.stores.bulk_setup.SELECTION_UNRESOLVABLE`).
+    """
+
+    code = "run_control_not_applicable"
 
 
 @dataclass(frozen=True)

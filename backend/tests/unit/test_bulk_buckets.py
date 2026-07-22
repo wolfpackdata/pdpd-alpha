@@ -228,7 +228,7 @@ def test_the_chosen_dimension_is_announced_as_a_procedure_not_a_ranking():
         assert superlative not in announcement.lower(), superlative
 
     # What it split by, and the procedure that chose it — a statement of what pdpd did.
-    assert "pdpd split this selection by URL shape (2 buckets)" in announcement
+    assert "pdpd split this selection by URL shape (2 ranges)" in announcement
     assert "stops at the first that has a value for every page" in announcement
 
     # Which dimensions were examined first, and the measured reason they were not used — with the
@@ -267,7 +267,7 @@ def test_an_empty_selection_produces_no_buckets_and_says_so():
     plan = derive_buckets([])
 
     assert plan.buckets == ()
-    assert "nothing to bucket" in plan.announcement
+    assert "nothing to group" in plan.announcement
 
 
 def test_the_plan_separates_dimensions_it_has_data_for_from_dimensions_it_weighed():
@@ -376,3 +376,83 @@ def test_an_exemplar_outside_the_selection_does_not_invent_a_bucket():
 
     assert not any(b.is_exemplar_bucket for b in plan.buckets)
     _assert_partition(plan, pages)
+
+
+# --- the announcement is a merchant's sentence, not pdpd's ---------------------------------------
+#: The vocabulary the bulk surface may never use, mirrored from ``frontend/src/bulk/copy.ts``'s
+#: ``FORBIDDEN_WORDS`` (``copy.test.ts`` checks every string in that file against it).
+#: ``announcement`` and ``notes`` escaped that check entirely: they are the server's words and the
+#: SPA renders them **verbatim** on the ordering step, so the same rule has to hold here — or the
+#: screen that calls these things *ranges* in every sentence it wrote carries a paragraph calling
+#: them buckets.
+_FORBIDDEN_WORDS = (
+    "agent",
+    "judge",
+    "commit",
+    "deploy",
+    "fan-out",
+    "fan out",
+    "fans out",
+    "fanning out",
+    "exemplar",
+    "escalation",
+    "escalated",
+    "tier 1",
+    "tier 2",
+    "bucket",
+    "guarantee",
+    "guaranteed",
+    "we verified",
+    "fully checked",
+    "checked everything",
+    "all pages are correct",
+)
+
+
+def _assert_merchant_native(text: str) -> None:
+    found = [word for word in _FORBIDDEN_WORDS if word in text.lower()]
+    assert not found, f"{found} in: {text}"
+
+
+@pytest.mark.parametrize(
+    "pages",
+    [
+        pytest.param([], id="empty-selection"),
+        pytest.param([_page(vendor="Bosch"), _page(vendor="Denso")], id="a-natural-break"),
+        pytest.param(
+            [_page(vendor="Bosch", tags=("a", "b")), _page(vendor="Denso", tags=("c",))],
+            id="a-dimension-with-a-tie-break-note",
+        ),
+        pytest.param([_page(), _page()], id="nothing-measured-at-all"),
+        pytest.param(
+            [
+                _page(url="https://s.example/products/a", template_ref="pagefly"),
+                _page(url="https://s.example/products/b", template_ref="pagefly"),
+            ],
+            id="the-size-fallback-with-measured-dimensions",
+        ),
+        pytest.param(
+            [_page(vendor="Bosch", template_ref=None), _page(vendor="Denso")],
+            id="an-unmeasurable-order",
+        ),
+    ],
+)
+def test_the_announcement_is_written_in_merchant_words(pages):
+    """Every sentence the ordering screen renders verbatim, in the merchant's vocabulary.
+
+    **Counterfactual:** put ``buckets`` back into any announcement or note — e.g. *"pdpd split this
+    selection by product type (3 buckets)"* — and this fails. Before it existed the whole suite was
+    green while step 3 of the happy path called ranges buckets.
+    """
+    plan = derive_buckets(pages)
+    _assert_merchant_native(plan.announcement)
+    for note in plan.notes:
+        _assert_merchant_native(note)
+
+
+def test_the_tag_tie_break_note_is_actually_produced():
+    """The parametrised case above is only worth anything if a note is really there to check."""
+    pages = [_page(vendor="Bosch", tags=("a", "b")), _page(vendor="Denso", tags=("c",))]
+    plan = derive_buckets(pages)
+
+    assert plan.notes, "no note was produced, so the vocabulary check over notes was vacuous"

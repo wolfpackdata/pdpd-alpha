@@ -49,6 +49,10 @@ function everySentence(): string[] {
     copy.USAGE_BALANCE("$0.50"),
     copy.EVIDENCE_DONE("2026-07-20T11:00:00Z"),
     copy.COVERAGE("tag", 12, 480),
+    copy.SCOPE_GREW(480, 512, 32),
+    copy.blockedReason("scope_grew", { snapshot_size: 480, size: 512, added: 32 }),
+    copy.blockedReason("scope_grew", null),
+    copy.blockedReason("a_refusal_this_build_has_never_heard_of"),
     copy.bucketConfidence({
       id: "b",
       derivation: "tag",
@@ -83,6 +87,60 @@ describe("the bulk surface speaks merchant, not pdpd", () => {
     }
     // And it states outright what it does NOT tell the merchant.
     expect(copy.SAMPLE_NOT_A_GUARANTEE.toLowerCase()).toContain("does not");
+  });
+});
+
+describe("the server's refusals, said in the merchant's words", () => {
+  /**
+   * Every refusal code the bulk API can send, from the server's own constants:
+   * `bulk_evidence.EVIDENCE_MISSING`/`_NO_LIVE_VERSION`/`_CHANGED`/`RUN_NOT_RUNNABLE` and
+   * `bulk_setup.SELECTION_UNRESOLVABLE`/`SCOPE_GREW`/`PLAN_COVERS_UNAPPROVED`/`PLAN_STALE`/
+   * `PLAN_ABSENT`/`CHECKED_PAGE_OUT_OF_SCOPE`, plus `bulk_buckets.BucketPlanLocked.code` and
+   * `bulk_progress.RunControlError.code`.
+   */
+  const CODES = [
+    "evidence_missing",
+    "evidence_no_live_version",
+    "evidence_changed",
+    "run_not_runnable",
+    "selection_unresolvable",
+    "scope_grew",
+    "plan_covers_unapproved_pages",
+    "plan_stale",
+    "plan_absent",
+    "checked_page_out_of_scope",
+    "plan_locked",
+    "run_control_not_applicable",
+  ];
+
+  it("has a sentence of its own for every gate the server can refuse with", () => {
+    // **Counterfactual:** drop one of these from `BLOCKED_REASONS` and the merchant meets
+    // `BLOCKED_UNKNOWN` on a refusal pdpd knows perfectly well how to explain.
+    for (const code of CODES) {
+      const said = copy.blockedReason(code, { snapshot_size: 480, size: 512, added: 32 });
+      expect(said, code).not.toBe(copy.BLOCKED_UNKNOWN);
+      expect(copy.forbiddenWordsIn(said), code).toEqual([]);
+    }
+  });
+
+  it("says outright that it has no wording, rather than falling back to pdpd's own", () => {
+    // The rule this mechanism exists for: no path renders the server's sentence to a person, and
+    // no path invents a reason pdpd did not give.
+    expect(copy.blockedReason("something_new")).toBe(copy.BLOCKED_UNKNOWN);
+    expect(copy.BLOCKED_UNKNOWN.toLowerCase()).toContain("doesn't have the reason");
+  });
+
+  it("carries the server's measured counts into the scope sentence, or none at all", () => {
+    const counted = copy.blockedReason("scope_grew", {
+      snapshot_size: 480,
+      size: 512,
+      added: 32,
+    });
+    expect(counted).toContain("32 pages");
+    expect(counted).toContain("480 pages");
+    expect(counted).toContain("512");
+    // With nothing measured to hand, the sentence is shorter — never filled in with an estimate.
+    expect(copy.blockedReason("scope_grew", null)).not.toMatch(/\d/);
   });
 });
 

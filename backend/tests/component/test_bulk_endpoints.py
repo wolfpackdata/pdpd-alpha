@@ -268,6 +268,17 @@ def test_a_run_refused_by_two_gates_reports_both(scenario):
     assert any("derive its buckets" in r for r in reasons), reasons
     assert report["bucket_derivation_required"] is True
 
+    # And every reason carries its **code**, position for position. The sentences above are
+    # written for a log — "exemplar", "fans out", "derive its buckets" — and a merchant-facing
+    # surface renders its own words from the code instead (issue #78 verification round 3).
+    #
+    # **Counterfactual:** drop `blocked_codes` (or let it fall out of step with `blocked_reasons`)
+    # and the SPA is back to rendering pdpd's machinery vocabulary to a merchant, with no way to
+    # tell which refusal it is holding.
+    codes = report["blocked_codes"]
+    assert len(codes) == len(reasons)
+    assert codes == ["evidence_missing", "plan_absent"], codes
+
     # And a run with nothing refusing it carries an empty list, not a list with a null in it.
     _approve_evidence(scenario, run_id)
     scenario["client"].post(
@@ -276,6 +287,7 @@ def test_a_run_refused_by_two_gates_reports_both(scenario):
     settled = scenario["client"].get(f"/stores/{store}/bulk-runs/{run_id}").json()
     assert settled["can_fan_out"] is True
     assert settled["blocked_reasons"] == []
+    assert settled["blocked_codes"] == []
     assert settled["blocked_reason"] is None
 
 
@@ -304,6 +316,10 @@ def test_approving_the_exemplar_opens_the_gate_and_start_moves_the_run(scenario)
     )
     assert refused.status_code == 409, refused.text
     assert "derive its buckets" in refused.text
+    # The refusal names itself in a header, so a surface can answer in its own words rather than
+    # showing a merchant the sentence above (which says "derive its buckets" — an action and an
+    # object the SPA does not have).
+    assert refused.headers["X-PDPD-Refusal"] == "plan_absent"
     assert (
         scenario["client"].get(f"/stores/{store}/bulk-runs/{run_id}").json()["state"] == "approved"
     ), "a run that cannot publish was moved into running anyway"
@@ -1054,6 +1070,7 @@ def test_a_plan_holding_an_unapproved_page_refuses_to_start_however_it_got_there
     # ask for one — it asks for the thing that would.
     assert report["scope_confirmation_required"] is False
     assert "Re-derive your buckets" in report["blocked_reason"]
+    assert report["blocked_codes"] == ["plan_covers_unapproved_pages"], report["blocked_codes"]
 
     refused = client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers)
     assert refused.status_code == 409, refused.text
@@ -1098,6 +1115,7 @@ def test_a_catalog_that_lost_a_product_is_not_published_to_the_ghost_in_the_plan
     assert report["scope_confirmation_required"] is False, "a removal is not a re-approval (D-018)"
     assert report["can_fan_out"] is False, "but the plan still names the departed page"
     assert "no longer in the selection" in report["blocked_reason"]
+    assert report["blocked_codes"] == ["plan_stale"], report["blocked_codes"]
 
     refused = client.post(f"/stores/{store}/bulk-runs/{run_id}/start", headers=headers)
     assert refused.status_code == 409, refused.text

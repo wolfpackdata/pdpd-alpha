@@ -125,6 +125,9 @@ class EvidenceOut(BaseModel):
     approved_by: str | None
     live_version_id: str | None
     reason: str | None
+    #: Which refusal ``reason`` is, as a stable name. ``reason`` is pdpd's own words and is for a
+    #: log; this is what a merchant-facing surface writes its own sentence from.
+    reason_code: str | None = None
 
 
 class ExemplarCandidateOut(BaseModel):
@@ -168,6 +171,14 @@ class RunOut(BaseModel):
     #: only the first fixes it and immediately hits the next. ``blocked_reason`` is
     #: ``blocked_reasons[0]``; that is a rule this response keeps, not a coincidence.
     blocked_reasons: list[str] = []
+    #: The same refusals as :attr:`blocked_reasons`, **position for position**, as stable names.
+    #:
+    #: The reasons are pdpd's own sentences: they say *exemplar*, *fan out*, *derive its buckets* —
+    #: words for a log, and objects a merchant's screen does not have. A surface that renders them
+    #: verbatim is writing its copy in pdpd's machinery vocabulary, which is what happened before
+    #: this field existed. The codes are the contract; the sentences are not, and a client that
+    #: renders anything to a person renders from these.
+    blocked_codes: list[str] = []
     #: True when the re-resolved set contains pages this run's approval never covered — fan-out is
     #: refused until the user confirms the new scope.
     scope_confirmation_required: bool = False
@@ -474,6 +485,24 @@ def _evidence_out(status_: evidence_service.EvidenceStatus) -> EvidenceOut:
         approved_by=str(status_.approved_by) if status_.approved_by else None,
         live_version_id=str(status_.live_version_id) if status_.live_version_id else None,
         reason=status_.reason,
+        reason_code=status_.reason_code,
+    )
+
+
+#: The header every refusal this router raises carries: **which** gate refused, as a stable name.
+#: A merchant-facing surface renders its own sentence from it — see the note on
+#: :data:`pdpd.stores.bulk_setup.SELECTION_UNRESOLVABLE`. The ``detail`` string stays what it always
+#: was, for logs and for API clients that are not a storefront UI.
+REFUSAL_CODE_HEADER = "X-PDPD-Refusal"
+
+
+def _refusal(exc: Exception, *, status_code: int = status.HTTP_409_CONFLICT) -> HTTPException:
+    """A refusal with its code in a header, so a UI never has to parse pdpd's own words."""
+    code = getattr(exc, "code", None)
+    return HTTPException(
+        status_code=status_code,
+        detail=str(exc),
+        headers={REFUSAL_CODE_HEADER: code} if code else None,
     )
 
 
@@ -540,10 +569,18 @@ def _run_out(db: DbSession, run: BulkRun) -> RunOut:
     except setup_service.SelectionRuleUnresolvable:
         resolution = None
     reasons: list[str] = []
+    # Kept strictly in step with `reasons` — same refusal, same index, one in pdpd's words and one
+    # in a name a surface can render its own sentence from.
+    codes: list[str] = []
+
+    def refused(exc: Exception) -> None:
+        reasons.append(str(exc))
+        codes.append(getattr(exc, "code", "blocked"))
+
     try:
         evidence_service.assert_fan_out_allowed(db, run=run)
     except evidence_service.EvidenceGateError as exc:
-        reasons.append(str(exc))
+        refused(exc)
     # The scope gate is reported whether or not the evidence gate is already refusing.
     scope_required = False
     resolved: setup_service.Resolution | None = None
@@ -551,15 +588,15 @@ def _run_out(db: DbSession, run: BulkRun) -> RunOut:
         resolved = setup_service.assert_scope_confirmed(db, run=run)
     except setup_service.ScopeChanged as exc:
         scope_required = True
-        reasons.append(str(exc))
+        refused(exc)
     except setup_service.SelectionRuleUnresolvable as exc:
-        reasons.append(str(exc))
+        refused(exc)
     # The plan gate is its own reason: it is satisfied by re-deriving the buckets, not by
     # confirming a scope, so it never sets `scope_confirmation_required`.
     try:
         setup_service.assert_plan_within_scope(db, run=run, resolution=resolved)
     except (setup_service.PlanOutOfScope, setup_service.SelectionRuleUnresolvable) as exc:
-        reasons.append(str(exc))
+        refused(exc)
     # "This run has no buckets yet" is its own reason, and it is the one the user most needs
     # (issue #81): before it existed, the report answered `can_fan_out: true` for a run that would
     # start and then be unable to publish anything. Only asked of a run that has not started —
@@ -570,11 +607,11 @@ def _run_out(db: DbSession, run: BulkRun) -> RunOut:
             setup_service.assert_plan_exists(db, run=run)
         except setup_service.PlanMissing as exc:
             plan_required = True
-            reasons.append(str(exc))
+            refused(exc)
     try:
         setup_service.assert_exemplar_in_scope(db, run=run)
     except setup_service.ExemplarOutOfScope as exc:
-        reasons.append(str(exc))
+        refused(exc)
     return RunOut(
         id=str(run.id),
         state=run.state,
@@ -584,6 +621,7 @@ def _run_out(db: DbSession, run: BulkRun) -> RunOut:
         can_fan_out=not reasons,
         blocked_reason=reasons[0] if reasons else None,
         blocked_reasons=reasons,
+        blocked_codes=codes,
         scope_confirmation_required=scope_required,
         bucket_derivation_required=plan_required,
         scope_confirmed_at=(
@@ -753,10 +791,10 @@ def confirm_run_scope(
         )
     except setup_service.ScopeChanged as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise _refusal(exc) from exc
     except setup_service.SavedActionError as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise _refusal(exc) from exc
     except setup_service.SelectionRuleUnresolvable as exc:
         db.rollback()
         raise HTTPException(
@@ -848,7 +886,7 @@ def submit_evidence(
         )
     except evidence_service.EvidenceGateError as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise _refusal(exc) from exc
     db.commit()
     return _run_out(db, run)
 
@@ -880,7 +918,7 @@ def start_run(
         job = progress_service.start_fan_out(db, run=run, user_id=ctx.user.id)
     except (evidence_service.EvidenceGateError, setup_service.ScopeChanged) as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise _refusal(exc) from exc
     except setup_service.SelectionRuleUnresolvable as exc:
         db.rollback()
         raise HTTPException(
@@ -918,7 +956,7 @@ def continue_run(
         setup_service.ScopeChanged,
     ) as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise _refusal(exc) from exc
     job_id = str(job.id)
     db.commit()
     out = _run_out(db, run)
@@ -942,7 +980,7 @@ def stop_run(
         progress_service.stop_run(db, run=run)
     except progress_service.RunControlError as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise _refusal(exc) from exc
     db.commit()
     return _run_out(db, run)
 
@@ -1223,7 +1261,7 @@ def derive_run_buckets(
         rows = buckets_service.persist_plan(db, bulk_run_id=run.id, plan=plan)
     except buckets_service.BucketPlanLocked as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise _refusal(exc) from exc
     db.commit()
     return _plan_out(plan, rows)
 
@@ -1268,7 +1306,7 @@ def reorder_run_buckets(
         rows = buckets_service.reorder_buckets(db, bulk_run_id=run.id, ordering=payload.bucket_ids)
     except buckets_service.BucketPlanLocked as exc:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise _refusal(exc) from exc
     except buckets_service.BucketOrderError as exc:
         db.rollback()
         raise HTTPException(

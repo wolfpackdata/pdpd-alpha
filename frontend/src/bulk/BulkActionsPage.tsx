@@ -46,6 +46,9 @@ interface Props {
 
 type Step = "select" | "evidence" | "buckets" | "forecast" | "run";
 
+/** The setup a store starts on: every product page. It is a rule, so it is saveable as it stands. */
+const DEFAULT_RULE: SelectionRule = { kind: "catalog", value: null };
+
 /**
  * The bulk-actions surface: setup → the evidence gate → ordering → cost → the staged rollout.
  *
@@ -63,7 +66,7 @@ type Step = "select" | "evidence" | "buckets" | "forecast" | "run";
 export function BulkActionsPage({ storeId, onSpendChanged }: Props) {
   const [csrf, setCsrf] = useState<string>("");
   const [step, setStep] = useState<Step>("select");
-  const [rule, setRule] = useState<SelectionRule>({ kind: "catalog", value: null });
+  const [rule, setRule] = useState<SelectionRule>(DEFAULT_RULE);
   const [autosave, setAutosave] = useState<SavedAction | null>(null);
   const [run, setRun] = useState<BulkRun | null>(null);
   const [candidates, setCandidates] = useState<EvidenceCandidate[]>([]);
@@ -87,17 +90,29 @@ export function BulkActionsPage({ storeId, onSpendChanged }: Props) {
 
   // "There is always a *last bulk action setup*" (spec 01 §12.2). The merchant comes back to what
   // they were building, not to an empty form — so the autosave is read on arrival and its rule
-  // becomes the form's state. A store with no autosave yet reads `null`, which is a first visit,
-  // not an error.
+  // becomes the form's state.
+  //
+  // **A first visit reads `null`, and that used to be the end of the tab.** Both step-1 buttons are
+  // disabled on `!autosave`, and the only writer was `save()`, which fires on a *change* of the
+  // selection — so a merchant who accepted "Every product page", the default and the obvious
+  // choice, sat on step 1 of 5 with two greyed buttons, no matched count and no other control. The
+  // always-present setup is now actually always present: when the read comes back empty this
+  // writes the default rule, which is the same PUT the first change would have made.
   useEffect(() => {
+    if (!csrf) return;
+    let live = true;
     void fetchAutosave(storeId)
+      .then((saved) => saved ?? saveAutosave(storeId, DEFAULT_RULE, csrf))
       .then((saved) => {
-        if (!saved) return;
+        if (!live) return;
         setAutosave(saved);
         setRule(saved.rule);
       })
       .catch(fail);
-  }, [fail, storeId]);
+    return () => {
+      live = false;
+    };
+  }, [csrf, fail, storeId]);
 
 
   // The gate's question needs answers, and the server is the only thing that knows which pages
@@ -136,6 +151,19 @@ export function BulkActionsPage({ storeId, onSpendChanged }: Props) {
     setRule(next);
     const saved = await guard(() => saveAutosave(storeId, next, csrf));
     if (saved) setAutosave(saved);
+  }
+
+  /**
+   * A kind change: saved when the rule is complete, held locally when it still needs a value.
+   *
+   * Every kind but `catalog` needs one, and the server refuses a rule without it — so sending the
+   * half-built rule handed the merchant a 422 for using the form in the order the form asks. The
+   * value input's `onBlur` saves those kinds, once there is a value to save.
+   */
+  function pickKind(kind: string) {
+    const next: SelectionRule = { kind, value: null };
+    if (kind === "catalog") return void save(next);
+    setRule(next);
   }
 
   async function nameIt(label: string) {
@@ -296,7 +324,7 @@ export function BulkActionsPage({ storeId, onSpendChanged }: Props) {
             id="selection-kind"
             className="bulk-select"
             value={rule.kind}
-            onChange={(e) => void save({ kind: e.target.value, value: null })}
+            onChange={(e) => pickKind(e.target.value)}
           >
             {SELECTION_KINDS.map((kind) => (
               <option key={kind} value={kind}>
@@ -314,7 +342,11 @@ export function BulkActionsPage({ storeId, onSpendChanged }: Props) {
                 className="bulk-input"
                 value={rule.value ?? ""}
                 onChange={(e) => setRule({ ...rule, value: e.target.value })}
-                onBlur={() => void save(rule)}
+                // Only once there is something to save. An empty value is a rule the server
+                // refuses, and a refusal for typing is not a thing to teach a merchant.
+                onBlur={() => {
+                  if (rule.value) void save(rule);
+                }}
               />
             </>
           )}

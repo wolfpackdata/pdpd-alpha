@@ -88,6 +88,10 @@ __all__ = [
     "STOPPED_AT_CAP",
     "DONE",
     "FAN_OUT_STATES",
+    "EVIDENCE_MISSING",
+    "EVIDENCE_NO_LIVE_VERSION",
+    "EVIDENCE_CHANGED",
+    "RUN_NOT_RUNNABLE",
     "EvidenceGateError",
     "EvidenceStale",
     "EvidenceStatus",
@@ -104,12 +108,40 @@ __all__ = [
 FAN_OUT_STATES = (APPROVED, RUNNING, PAUSED_BETWEEN_BUCKETS)
 
 
+#: Machine-readable refusal codes.
+#:
+#: A refusal crosses the wire twice: as a **message**, which is written for a developer reading a
+#: log and is full of pdpd's own machinery words (*exemplar*, *fan out*), and as a **code**, which
+#: is what a merchant-facing surface renders from — in its own vocabulary, and with the numbers it
+#: already holds. Before these existed the SPA rendered the message verbatim, so the one sentence a
+#: blocked merchant was given named objects and actions the interface does not have. The code is the
+#: contract; the message is not.
+EVIDENCE_MISSING = "evidence_missing"
+EVIDENCE_NO_LIVE_VERSION = "evidence_no_live_version"
+EVIDENCE_CHANGED = "evidence_changed"
+RUN_NOT_RUNNABLE = "run_not_runnable"
+
+
 class EvidenceGateError(RuntimeError):
-    """The gate refused: no exemplar, no approval, or the run is not in a runnable state."""
+    """The gate refused: no exemplar, no approval, or the run is not in a runnable state.
+
+    Carries a :attr:`code` — the stable, renderable name of *which* refusal this is. The message
+    stays free to be as technical as a log needs.
+    """
+
+    #: Overridden per raise site; this is the "some gate refused" fallback.
+    code: str = "evidence_gate"
+
+    def __init__(self, message: str, *, code: str | None = None) -> None:
+        super().__init__(message)
+        if code is not None:
+            self.code = code
 
 
 class EvidenceStale(EvidenceGateError):
     """The evidence page has changed since it was verified — re-verify before fan-out."""
+
+    code = EVIDENCE_CHANGED
 
 
 @dataclass(frozen=True)
@@ -126,6 +158,9 @@ class EvidenceStatus:
     #: side. ``None`` when the page has no live published version at all.
     live_version_id: uuid.UUID | None
     reason: str | None
+    #: Which refusal ``reason`` is, as a stable name a surface can render its own sentence from.
+    #: ``None`` exactly when ``reason`` is.
+    reason_code: str | None = None
 
 
 def _live_published_version(db: DbSession, *, pdp_id: uuid.UUID) -> PdpVersion | None:
@@ -294,6 +329,7 @@ def evidence_status(db: DbSession, *, run: BulkRun) -> EvidenceStatus:
                 "this run has no verified exemplar: one representative page must be published to "
                 "the live site and verified by hand before anything fans out"
             ),
+            reason_code=EVIDENCE_MISSING,
         )
 
     live = (
@@ -304,18 +340,21 @@ def evidence_status(db: DbSession, *, run: BulkRun) -> EvidenceStatus:
     live_id = live.id if live is not None else None
     stale = False
     reason: str | None = None
+    reason_code: str | None = None
     if live is None:
         stale = True
         reason = (
             "the evidence page has no live published version any more — re-publish and re-verify "
             "before fanning out"
         )
+        reason_code = EVIDENCE_NO_LIVE_VERSION
     elif live.id != run.exemplar_version_id or live.content_hash != run.evidence_content_hash:
         stale = True
         reason = (
             "the evidence page has changed since it was verified — look at it again and re-verify "
             "before fanning out"
         )
+        reason_code = EVIDENCE_CHANGED
     return EvidenceStatus(
         complete=True,
         stale=stale,
@@ -325,6 +364,7 @@ def evidence_status(db: DbSession, *, run: BulkRun) -> EvidenceStatus:
         approved_by=run.approved_by,
         live_version_id=live_id,
         reason=reason,
+        reason_code=reason_code,
     )
 
 
@@ -336,14 +376,21 @@ def assert_fan_out_allowed(db: DbSession, *, run: BulkRun) -> EvidenceStatus:
     """
     status = evidence_status(db, run=run)
     if not status.complete:
-        raise EvidenceGateError(status.reason or "the evidence gate is not satisfied")
+        raise EvidenceGateError(
+            status.reason or "the evidence gate is not satisfied",
+            code=status.reason_code or EVIDENCE_MISSING,
+        )
     if run.state not in FAN_OUT_STATES:
         raise EvidenceGateError(
             f"a run in state {run.state!r} does not fan out "
-            f"(runnable states: {', '.join(FAN_OUT_STATES)})"
+            f"(runnable states: {', '.join(FAN_OUT_STATES)})",
+            code=RUN_NOT_RUNNABLE,
         )
     if status.stale:
-        raise EvidenceStale(status.reason or "the evidence page has changed since verification")
+        raise EvidenceStale(
+            status.reason or "the evidence page has changed since verification",
+            code=status.reason_code or EVIDENCE_CHANGED,
+        )
     return status
 
 

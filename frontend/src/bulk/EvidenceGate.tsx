@@ -122,18 +122,29 @@ export function EvidenceGate({ run, candidates, onApprove, busy = false }: Props
  *
  * The server sends the whole list because the gates are independent: an evidence page that has gone
  * stale and a selection that has grown are two separate things to fix, and showing only the first
- * sends the merchant round the loop twice. The sentences are the server's own — they are the ones
- * the API would answer with on a 409, so the screen and the refusal cannot drift apart.
+ * sends the merchant round the loop twice.
+ *
+ * **What is rendered is `blocked_codes`, not `blocked_reasons`.** The reasons are the server's own
+ * sentences and they are written for a log: *"this run has no verified exemplar … before anything
+ * fans out"*, *"derive its buckets before starting it"*. Rendering them verbatim — which is what
+ * this component used to do — put pdpd's machinery vocabulary on the one screen a *stuck* merchant
+ * reads, and named a control ("derive") the interface does not have. The code says which refusal
+ * it is; `copy.blockedReason` says it in the words the rest of this surface uses.
+ *
+ * The list length still comes from the codes, so a refusal pdpd sends is a refusal the merchant is
+ * told about, even when this build has no sentence for it (`copy.BLOCKED_UNKNOWN` says so outright
+ * rather than inventing one).
  */
 export function BlockedReasons({ run }: { run: BulkRun }) {
-  if (run.can_fan_out || run.blocked_reasons.length === 0) return null;
+  const codes = run.blocked_codes ?? [];
+  if (run.can_fan_out || codes.length === 0) return null;
   return (
     <div className="bulk-blocked" role="status">
       <h4>{copy.BLOCKED_TITLE}</h4>
-      <p>{copy.BLOCKED_INTRO(run.blocked_reasons.length)}</p>
+      <p>{copy.BLOCKED_INTRO(codes.length)}</p>
       <ul>
-        {run.blocked_reasons.map((reason) => (
-          <li key={reason}>{reason}</li>
+        {codes.map((code, index) => (
+          <li key={`${code}-${index}`}>{copy.blockedReason(code, run.resolution)}</li>
         ))}
       </ul>
     </div>

@@ -3,7 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { BulkActionsPage } from "./BulkActionsPage";
-import { installBulkServer, STORE_ID, EXEMPLAR_VERSION_ID } from "../test/bulkServer";
+import { forbiddenWordsIn } from "./copy";
+import {
+  installBulkServer,
+  plan as planFixture,
+  SERVER_REASONS,
+  STORE_ID,
+  EXEMPLAR_VERSION_ID,
+} from "../test/bulkServer";
 
 // THE M6 acceptance flow at the screen a merchant actually touches (issue #78).
 //
@@ -35,6 +42,57 @@ async function reachEvidence(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: /check one page yourself/i }));
   return screen.findByRole("heading", { name: /check one page yourself first/i });
 }
+
+describe("a store's very first visit to the Bulk edits tab", () => {
+  it("gives the default setup somewhere to live instead of two greyed buttons", async () => {
+    // **Counterfactual:** take the "PUT the default when the read is null" line out of
+    // `BulkActionsPage` and this fails on the first assertion. `GET /bulk/autosave` answers `null`
+    // until an autosave exists, both step-1 buttons are disabled on `!autosave`, and the only
+    // writer fires on a *change* of the selection — so a merchant who accepts "Every product
+    // page", the default and the obvious choice, sat on step 1 of 5 for ever. The suite was green
+    // because the mock answered a populated autosave unconditionally; `withoutAutosave` is the
+    // state every store actually starts in.
+    const handle = installBulkServer({ withoutAutosave: true });
+    renderPage();
+
+    const onward = await screen.findByRole("button", { name: /check one page yourself/i });
+    await waitFor(() => expect(onward).toBeEnabled());
+    expect(screen.getByRole("button", { name: /save this setup under a name/i })).toBeEnabled();
+    // And the count is on screen, because there is now a setup for pdpd to have counted.
+    expect(screen.getByText(/matched when pdpd last counted/i)).toBeVisible();
+
+    // The setup pdpd wrote is the one on screen: every product page, nothing invented.
+    const written = handle.calls.find((c) => c.method === "PUT" && c.path.endsWith("/autosave"));
+    expect((written?.body as { rule: { kind: string } }).rule.kind).toBe("catalog");
+  });
+
+  it("does not send a half-built rule the server would refuse", async () => {
+    // The escape a stuck merchant would try, before the fix: picking another kind PUT
+    // `{kind, value: null}`, which the real server answers 422 — an error banner, and still stuck.
+    // A kind that needs a value is now held until there is one.
+    const user = userEvent.setup();
+    const handle = installBulkServer({ withoutAutosave: true });
+    renderPage();
+    await screen.findByText(/matched when pdpd last counted/i);
+
+    await user.selectOptions(screen.getByRole("combobox", { name: /which pages/i }), [
+      "collection",
+    ]);
+    const puts = () =>
+      handle.calls.filter((c) => c.method === "PUT" && c.path.endsWith("/autosave"));
+    expect(puts().map((c) => (c.body as { rule: { value: string | null } }).rule.value)).toEqual([
+      null, // the catalog rule, which needs no value
+    ]);
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    // With a value typed, the same blur saves it — the rule is complete, so the server takes it.
+    await user.type(screen.getByLabelText(/collection name/i), "Brakes");
+    await user.tab();
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect((puts()[1].body as { rule: { value: string } }).rule.value).toBe("Brakes");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
 
 describe("M6 acceptance — the merchant's walk through a bulk edit", () => {
   it("asks the server which pages it would accept, and offers those", async () => {
@@ -98,8 +156,15 @@ describe("M6 acceptance — the merchant's walk through a bulk edit", () => {
 
     const blocked = await screen.findByText(/things to sort out first/i);
     const panel = blocked.closest("div") as HTMLElement;
-    expect(within(panel).getByText(/verified by hand/i)).toBeInTheDocument();
-    expect(within(panel).getByText(/no ranges yet/i)).toBeInTheDocument();
+    expect(within(panel).getByText(/you haven't checked a page yet/i)).toBeInTheDocument();
+    expect(within(panel).getByText(/hasn't worked out the ranges yet/i)).toBeInTheDocument();
+
+    // And it is the merchant's screen, not pdpd's log. The mock answers with the server's *real*
+    // sentences (`SERVER_REASONS`), so this fails the moment anything renders `blocked_reasons`.
+    expect(forbiddenWordsIn(panel.textContent ?? "")).toEqual([]);
+    for (const reason of Object.values(SERVER_REASONS)) {
+      expect(panel.textContent).not.toContain(reason);
+    }
 
     // The submit is inert until the merchant both names a page and says they looked at it.
     const submit = screen.getByRole("button", { name: /this is my checked page/i });
@@ -217,6 +282,27 @@ describe("the ranges screen explains itself without contradicting itself (issue 
     // And the absent dimensions are stated as absent, never as a finding.
     expect(screen.getByText("pdpd has no information about")).toBeInTheDocument();
     expect(screen.getByText(/no opinion about them either way/i)).toBeInTheDocument();
+  });
+
+  it("renders the server's announcement, and the server's announcement is merchant words", async () => {
+    // `copy.planAnnouncement` is a pass-through, so this paragraph escaped `copy.test.ts`'s
+    // vocabulary check entirely — and the server used to write *"pdpd split this selection by
+    // product type (3 buckets): it takes the dimensions it buckets on…"*. Step 3 of the happy
+    // path, the screen headed "The order pdpd will work in", called ranges buckets.
+    //
+    // **Counterfactual:** put "buckets" back into the fixture announcement (it is the server's own
+    // string — `backend/.../bulk_buckets.py`, pinned there by
+    // `test_the_announcement_is_written_in_merchant_words`) and this fails.
+    const user = userEvent.setup();
+    installBulkServer({ evidenceComplete: true });
+    renderPage();
+    await reachEvidence(user);
+    await user.click(screen.getByRole("button", { name: /^set the order$/i }));
+    await screen.findByRole("heading", { name: /the order pdpd will work in/i });
+
+    const said = screen.getByText(/pdpd split this selection by product type/i);
+    expect(said.textContent).toBe(planFixture().announcement);
+    expect(forbiddenWordsIn(said.textContent ?? "")).toEqual([]);
   });
 
   it("announces size batches as batches rather than as a grouping pdpd found", async () => {

@@ -90,7 +90,13 @@ PLANNABLE_STATES = (PENDING_EVIDENCE, APPROVED)
 
 
 class BucketPlanLocked(RuntimeError):
-    """The run has left the planning states — its buckets are a record, not a draft."""
+    """The run has left the planning states — its buckets are a record, not a draft.
+
+    :attr:`code` is the renderable name of this refusal; the message is pdpd's own words and is for
+    a log (see :data:`pdpd.stores.bulk_setup.SELECTION_UNRESOLVABLE`).
+    """
+
+    code = "plan_locked"
 
 
 #: The natural breaks of spec 01 §12.5, in the spec's own preference order.
@@ -332,7 +338,7 @@ def derive_buckets(
             derivation=SIZE_FALLBACK,
             buckets=(),
             announced=True,
-            announcement="This selection matches no pages, so there is nothing to bucket.",
+            announcement="This selection matches no pages, so there is nothing to group.",
             dimensions_without_data=CANDIDATE_DIMENSIONS,
         )
 
@@ -368,17 +374,21 @@ def derive_buckets(
         # The announcement may name ONLY dimensions this selection was actually measured on. The
         # finding sentence is built from `examined`; anything pdpd had no data for is reported as
         # unavailable in its own sentence and carries no finding.
+        #
+        # It is also **the merchant's own sentence**, rendered verbatim on the ordering step, so it
+        # is written in the words that screen uses — *ranges*, *groups* — and never in pdpd's
+        # internal ones. `test_the_announcement_is_written_in_merchant_words` is the enforcement.
         if examined:
             finding = (
                 f"pdpd found no usable structure in the dimensions it measured for this selection "
-                f"— {_phrase(examined, coverage, total)} — so these buckets are size-based "
-                f"tranches of up to {tranche_size} pages, not natural breaks."
+                f"— {_phrase(examined, coverage, total)} — so these ranges are same-sized batches "
+                f"of up to {tranche_size} pages, not natural breaks."
             )
         else:
             finding = (
-                "pdpd found no usable structure to bucket this selection by: it has no measured "
-                f"values for any of the dimensions it buckets on, so these buckets are size-based "
-                f"tranches of up to {tranche_size} pages, not natural breaks."
+                "pdpd found no usable structure to group this selection by: it has no measured "
+                f"values for any of the dimensions it groups on, so these ranges are same-sized "
+                f"batches of up to {tranche_size} pages, not natural breaks."
             )
         caveat = (
             f" pdpd has no data for {_phrase(unavailable)} on these pages, so it was not examined "
@@ -403,8 +413,8 @@ def derive_buckets(
 
     if chosen in ("collection", "tag"):
         notes.append(
-            f"Pages carrying more than one {chosen} are bucketed by their first {chosen} "
-            "alphabetically, so every page lands in exactly one bucket."
+            f"Pages carrying more than one {chosen} are grouped by their first {chosen} "
+            "alphabetically, so every page lands in exactly one range."
         )
 
     buckets = tuple(
@@ -430,9 +440,9 @@ def derive_buckets(
     tried_first = tuple(d for d in CANDIDATE_DIMENSIONS[:index] if d in examined)
     never_reached = tuple(d for d in CANDIDATE_DIMENSIONS[index + 1 :] if d in examined)
     announcement = (
-        f"pdpd split this selection by {DIMENSION_LABELS[chosen]} ({len(buckets)} buckets): it "
-        "takes the dimensions it buckets on in a fixed order and stops at the first that has a "
-        "value for every page in the selection and yields more than one bucket."
+        f"pdpd split this selection by {DIMENSION_LABELS[chosen]} ({len(buckets)} ranges): it "
+        "takes the dimensions it groups on in a fixed order and stops at the first that has a "
+        "value for every page in the selection and yields more than one range."
         + (
             f" It measured {_phrase(tried_first, coverage, total)} first, which did not both "
             "cover every page and split it in two."
@@ -453,10 +463,11 @@ def derive_buckets(
         )
         + " "
         + (
-            "They are ordered from the bucket your evidence page is in outward, most like it first."
+            "They are ordered from the range the page you checked is in outward, most like it "
+            "first."
             if measured
-            else "Your evidence page's template is unknown, so pdpd cannot measure how like it "
-            "each bucket is; the order is largest bucket first. Reorder them as you see fit."
+            else "The template of the page you checked is unknown, so pdpd cannot measure how "
+            "like it each range is; the order is largest range first. Reorder them as you see fit."
         )
     )
     return BucketPlan(

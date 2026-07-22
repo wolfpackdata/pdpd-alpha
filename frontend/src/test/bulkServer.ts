@@ -34,12 +34,37 @@ export const STORE_ID = "store-1";
 export const RUN_ID = "run-1";
 export const EXEMPLAR_VERSION_ID = "ver-exemplar";
 
-function json(body: unknown, status = 200): Response {
+function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...headers },
   });
 }
+
+/** The header a real pdpd refusal carries — see `_refusal` in `backend/.../routers/bulk.py`. */
+export const REFUSAL_CODE_HEADER = "X-PDPD-Refusal";
+
+/**
+ * The refusals **as the real server words them**, keyed by the code it sends beside each.
+ *
+ * These strings are copied from `bulk_evidence.evidence_status` and `bulk_setup`; they are
+ * deliberately pdpd's own machinery vocabulary, because that is what the server actually says.
+ * This mock used to invent kinder, merchant-worded reasons of its own — so the acceptance tests
+ * approved a screen the server never produces, and the surface shipped rendering *"no verified
+ * exemplar … before anything fans out"* to a merchant. Keeping the server's real words here is
+ * what makes those tests able to catch it.
+ */
+export const SERVER_REASONS: Record<string, string> = {
+  evidence_missing:
+    "this run has no verified exemplar: one representative page must be published to the live " +
+    "site and verified by hand before anything fans out",
+  evidence_changed:
+    "the evidence page has changed since it was verified — look at it again and re-verify " +
+    "before fanning out",
+  plan_absent:
+    "this run has no buckets, so there is nothing for it to publish — derive its buckets " +
+    "(and order them) before starting it.",
+};
 
 export const AUTOSAVE: SavedAction = {
   id: "action-1",
@@ -108,14 +133,17 @@ export function plan(overrides: Partial<BucketPlan> = {}): BucketPlan {
   return {
     derivation: "product_type",
     size_fallback: false,
+    // Word for word what `bulk_buckets.derive_buckets` builds — the SPA renders this verbatim, so
+    // a fixture in kinder words than the server's would approve a paragraph nobody ever sees.
     announcement:
-      "pdpd split this selection by product type (3 buckets): it takes the dimensions it buckets " +
+      "pdpd split this selection by product type (3 ranges): it takes the dimensions it groups " +
       "on in a fixed order and stops at the first that has a value for every page in the " +
-      "selection and yields more than one bucket. It measured tags (12 of 480 pages) first, " +
+      "selection and yields more than one range. It measured tags (12 of 480 pages) first, " +
       "which did not both cover every page and split it in two. pdpd has no data for collection " +
       "membership on these pages, so it was not examined and pdpd says nothing about how it " +
       "would have split this selection. pdpd stopped before vendor and template, so it makes no " +
-      "claim about how this split compares with those.",
+      "claim about how this split compares with those. They are ordered from the range the page " +
+      "you checked is in outward, most like it first.",
     notes: [],
     dimensions_with_data: ["tag", "product_type", "vendor", "template"],
     dimensions_without_data: ["collection", "url"],
@@ -368,6 +396,15 @@ export interface BulkServerOptions {
   reviewOverrides?: Partial<ReviewBucket>;
   sampleOverrides?: Partial<ConfidenceSample>;
   runState?: BulkRun["state"];
+  /**
+   * A store that has never saved a bulk setup — **the state every store starts in**.
+   *
+   * `GET /bulk/autosave` then answers `null`, exactly as the real route does ("or ``null`` before
+   * one exists"), until something PUTs one. Until this existed the mock answered a populated
+   * autosave unconditionally, so no test ever rendered a store's first visit — and the shipped tab
+   * was a dead end there.
+   */
+  withoutAutosave?: boolean;
 }
 
 export interface BulkServerHandle {
@@ -389,8 +426,12 @@ export function installBulkServer(options: BulkServerOptions = {}): BulkServerHa
     reviewOverrides = {},
     sampleOverrides = {},
     runState,
+    withoutAutosave = false,
   } = options;
 
+  //: The one autosave row this store/user has, or `null` before one is written — the real table's
+  //: shape, so a component that never writes one never gets one.
+  let autosave: SavedAction | null = withoutAutosave ? null : AUTOSAVE;
   let evidence = evidenceComplete;
   let planDerived = false;
   let order = buckets().map((b) => b.id);
@@ -403,18 +444,18 @@ export function installBulkServer(options: BulkServerOptions = {}): BulkServerHa
   };
 
   function runBody(): BulkRun {
-    // **Every** refusal, in the order the server checks them (issue #82, NB-2).
-    const reasons: string[] = [];
+    // **Every** refusal, in the order the server checks them (issue #82, NB-2) — as a code and the
+    // server's own sentence, position for position, exactly as the real response carries them.
+    const codes: string[] = [];
     if (!evidence) {
-      reasons.push(
-        "this run has no page you have verified by hand, so it cannot touch anything yet",
-      );
+      codes.push("evidence_missing");
     } else if (evidenceStale) {
-      reasons.push("the page you checked has changed since you approved it — check it again");
+      codes.push("evidence_changed");
     }
     if (!planDerived && (state === "pending_evidence" || state === "approved")) {
-      reasons.push("this run has no ranges yet — derive its buckets before starting");
+      codes.push("plan_absent");
     }
+    const reasons = codes.map((code) => SERVER_REASONS[code]);
     return {
       id: RUN_ID,
       state,
@@ -427,7 +468,8 @@ export function installBulkServer(options: BulkServerOptions = {}): BulkServerHa
         verified_at: evidence ? "2026-07-20T11:00:00Z" : null,
         approved_by: evidence ? "user-1" : null,
         live_version_id: evidence ? EXEMPLAR_VERSION_ID : null,
-        reason: evidence ? null : "pdpd needs a page you have verified by hand",
+        reason: evidence ? null : SERVER_REASONS.evidence_missing,
+        reason_code: evidence ? null : "evidence_missing",
       },
       resolution: {
         size: 480,
@@ -437,9 +479,10 @@ export function installBulkServer(options: BulkServerOptions = {}): BulkServerHa
         changed: false,
         resolved_at: "2026-07-20T11:00:00Z",
       },
-      can_fan_out: reasons.length === 0,
+      can_fan_out: codes.length === 0,
       blocked_reason: reasons[0] ?? null,
       blocked_reasons: reasons,
+      blocked_codes: codes,
       scope_confirmation_required: false,
       bucket_derivation_required: !planDerived,
       scope_confirmed_at: null,
@@ -466,9 +509,21 @@ export function installBulkServer(options: BulkServerOptions = {}): BulkServerHa
       return json({ user_id: "user-1", email: "m@example.com", scope: "full", csrf_token: "csrf" });
     }
 
-    if (method === "GET" && path.endsWith("/bulk/autosave")) return json(AUTOSAVE);
-    if (method === "PUT" && path.endsWith("/bulk/autosave")) return json(AUTOSAVE);
-    if (method === "GET" && path.endsWith("/bulk/saved-actions")) return json([AUTOSAVE]);
+    if (method === "GET" && path.endsWith("/bulk/autosave")) return json(autosave);
+    if (method === "PUT" && path.endsWith("/bulk/autosave")) {
+      // The rule rules the real route enforces: every kind but `catalog` needs a value, and a
+      // rule without one is refused rather than stored half-built.
+      const rule = body?.rule as SavedAction["rule"] | undefined;
+      if (!rule?.kind) return json({ detail: "a selection rule needs a kind" }, 422);
+      if (rule.kind !== "catalog" && !rule.value) {
+        return json({ detail: `selection kind '${rule.kind}' requires a value` }, 422);
+      }
+      autosave = { ...AUTOSAVE, rule };
+      return json(autosave);
+    }
+    if (method === "GET" && path.endsWith("/bulk/saved-actions")) {
+      return json(autosave ? [autosave] : []);
+    }
     if (method === "POST" && path.endsWith("/bulk/saved-actions")) {
       return json({ ...AUTOSAVE, status: "named", label: body?.label ?? null }, 201);
     }
@@ -506,7 +561,12 @@ export function installBulkServer(options: BulkServerOptions = {}): BulkServerHa
 
     if (method === "POST" && path.endsWith("/start")) {
       const current = runBody();
-      if (!current.can_fan_out) return json({ detail: current.blocked_reason }, 409);
+      if (!current.can_fan_out) {
+        // The real 409: pdpd's own sentence in `detail`, and the refusal's name in the header.
+        return json({ detail: current.blocked_reason }, 409, {
+          [REFUSAL_CODE_HEADER]: current.blocked_codes[0],
+        });
+      }
       state = "running";
       return json(runBody());
     }

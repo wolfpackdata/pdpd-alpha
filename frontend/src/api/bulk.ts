@@ -14,6 +14,7 @@
 //    and the merchant is the one who finds the two disagreeing.
 
 import { ApiError } from "./editor";
+import { blockedReason } from "../bulk/copy";
 import {
   billingCapsPath,
   billingCheckoutPath,
@@ -43,19 +44,31 @@ function mutatingHeaders(csrfToken: string): HeadersInit {
   };
 }
 
-async function detailOf(res: Response, fallback: string): Promise<string> {
-  try {
-    const body = (await res.json()) as { detail?: string };
-    if (body.detail) return body.detail;
-  } catch {
-    /* non-JSON body — keep the fallback */
-  }
-  return fallback;
+/**
+ * The header a pdpd refusal carries: **which** gate refused, as a stable name.
+ *
+ * The response's `detail` is pdpd's own sentence — written for a log, and full of the words this
+ * surface may not say (*exemplar*, *fan out*, *derive its buckets*). This layer used to render it
+ * straight to the merchant, which is how the screens a stuck merchant reads ended up in pdpd's
+ * machinery vocabulary. It is the code that crosses the wire as a contract.
+ */
+const REFUSAL_CODE_HEADER = "X-PDPD-Refusal";
+
+/**
+ * A refusal in merchant words. **Nothing here renders the server's sentence to a person.**
+ *
+ * A refusal pdpd named gets `copy`'s wording for that name; anything else gets this call's own
+ * fallback, which is written in the same voice. The body is deliberately not read: a `detail`
+ * string reaching a screen is the defect, not the safety net.
+ */
+function refusalMessage(res: Response, fallback: string): string {
+  const code = res.headers.get(REFUSAL_CODE_HEADER);
+  return code ? blockedReason(code) : fallback;
 }
 
 async function getJson<T>(path: string, fallback: string): Promise<T> {
   const res = await fetch(path, { headers: { Accept: "application/json" } });
-  if (!res.ok) throw new ApiError(res.status, await detailOf(res, fallback));
+  if (!res.ok) throw new ApiError(res.status, refusalMessage(res, fallback));
   return (await res.json()) as T;
 }
 
@@ -71,7 +84,7 @@ async function sendJson<T>(
     headers: mutatingHeaders(csrfToken),
     body: JSON.stringify(body ?? {}),
   });
-  if (!res.ok) throw new ApiError(res.status, await detailOf(res, fallback));
+  if (!res.ok) throw new ApiError(res.status, refusalMessage(res, fallback));
   return (await res.json()) as T;
 }
 
@@ -154,7 +167,10 @@ export interface EvidenceStatus {
   verified_at: string | null;
   approved_by: string | null;
   live_version_id: string | null;
+  /** pdpd's own sentence, for a log. Nothing renders it to a merchant — see `reason_code`. */
   reason: string | null;
+  /** Which refusal `reason` is. The surface writes its own sentence from this. */
+  reason_code: string | null;
 }
 
 export interface ScopeResolution {
@@ -181,8 +197,14 @@ export interface BulkRun {
   resolution: ScopeResolution | null;
   can_fan_out: boolean;
   blocked_reason: string | null;
-  /** Every gate refusing right now — the surface shows them all, not the first one (issue #82). */
+  /**
+   * Every gate refusing right now, **in pdpd's own words** — the surface shows them all, not the
+   * first one (issue #82), but it does not show *these*: they are written for a log and name
+   * machinery a merchant does not have. `blocked_codes` is what gets rendered.
+   */
   blocked_reasons: string[];
+  /** The same refusals, position for position, as stable names the surface has wording for. */
+  blocked_codes: string[];
   scope_confirmation_required: boolean;
   bucket_derivation_required: boolean;
   scope_confirmed_at: string | null;

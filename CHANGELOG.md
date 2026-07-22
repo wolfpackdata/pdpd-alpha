@@ -50,6 +50,44 @@ the scannable one.
 
 ### Fixed
 
+- **The Bulk edits tab is no longer a dead end on a store's *first* visit (M6 unit 4).** The same
+  defect one step earlier than the evidence-gate one below, and worse: it needed only a **new**
+  store. `GET /stores/{id}/bulk/autosave` answers `null` until an autosave exists, both step-1
+  buttons are disabled without one, and the only writer of the autosave fired on a *change* of the
+  selection — so a merchant who accepted the default (*"Every product page"*, the obvious choice)
+  never wrote one and sat on step 1 of 5 with two greyed buttons, no matched-page count and no
+  other control. Spec 01 §12.2 says *"there is always a last bulk action setup"*, so now there is:
+  an empty read writes the default rule, which is the same PUT the first change would have made.
+  The escape a merchant might have stumbled on is closed too — picking a kind that needs a value
+  sent `{kind, value: null}`, which the server refuses with a 422, so the attempt produced an
+  error banner and left them exactly where they were; that rule is now held until there is a value
+  to save. Green before this because the test backend answered a populated autosave
+  unconditionally: it now starts empty on request, which is the state every store is really in.
+  Refs #78.
+
+- **The refusals a stuck merchant reads are now written in the merchant's words (M6 unit 4).** The
+  screens rendered the server's own sentences verbatim — *"this run has no verified **exemplar**:
+  … before anything **fans out**"*, *"this run has no **buckets** … **derive its buckets** before
+  starting it"* — every flagged word on this surface's own forbidden-word list, and "derive its
+  buckets" naming an object and an action the interface does not have (the step is *Set the
+  order*; the things are *ranges*). The vocabulary test only ever saw `copy.ts`. Fixed on both
+  sides: each refusal now crosses the wire as a **code** (`blocked_codes`, position for position
+  with `blocked_reasons`; `X-PDPD-Refusal` on the 409s) and the SPA writes its own sentence from
+  the code — a refusal it has no wording for says exactly that rather than falling back to pdpd's
+  own words or inventing a reason. The bucket plan's `announcement`, which the ordering step
+  renders verbatim and which said *"pdpd split this selection by product type (3 **buckets**)"*,
+  is reworded server-side and pinned by a vocabulary test over `derive_buckets` itself. The mock
+  backend now answers with the server's **real** strings, so the tests can no longer approve a
+  screen the server never produces. Refs #78.
+
+- **"A page pdpd errored on is not review work" is now a test, not a docstring (M6 unit 4).**
+  `REVIEW_OUTCOMES` deliberately excludes `error` — a page pdpd tried and could not finish is a
+  failure the report counts, not a judgement waiting for the merchant — and the surface lists every
+  review page under *"pdpd decided not to write to these. Your live pages are exactly as you left
+  them"*, which pdpd has not measured for a page it errored part-way through. Folding `error` in
+  left the whole suite green. A component test now drives a real platform fault mid-run and asserts
+  the page is counted as a failure on the report and **absent** from `/review`. Refs #78.
+
 - **The Bulk edits tab is no longer a dead end at the evidence gate (M6 unit 4).** The shipped tab
   asked *"which page did you check?"* and had nothing to offer in reply: the candidate list was a
   prop nothing but a test ever supplied, so in the real SPA the control held one blank option and

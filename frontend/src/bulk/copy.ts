@@ -126,10 +126,101 @@ export const EVIDENCE_STALE_BODY =
   "What's live on your checked page is no longer what you approved, so pdpd won't copy it. " +
   "Take another look and confirm it again.";
 
-/** The server's own refusal, shown verbatim. Every reason, not the first (issue #82). */
+/** Every gate refusing right now, not just the first (issue #82). */
 export const BLOCKED_TITLE = "Not ready to run yet";
 export const BLOCKED_INTRO = (n: number): string =>
   n === 1 ? "One thing to sort out first:" : `${count.format(n)} things to sort out first:`;
+
+/**
+ * THE REFUSALS, IN THE MERCHANT'S WORDS.
+ *
+ * These used to be the server's own sentences, rendered verbatim. That is how the one screen a
+ * *stuck* merchant reads came to be written in pdpd's machinery vocabulary: *"this run has no
+ * verified **exemplar** … before anything **fans out**"*, *"this run has no **buckets** — **derive
+ * its buckets** before starting it"*. Every flagged word is on this file's own
+ * `FORBIDDEN_WORDS` list, and "derive its buckets" names an object and an action the interface
+ * does not have — the step is *Set the order*, the things are *ranges*.
+ *
+ * So the server now sends a **code** beside each refusal (`run.blocked_codes`, position for
+ * position with `blocked_reasons`), and the wording is this file's job. The server's sentence is
+ * still there, for logs and for API clients that are not a storefront; nothing renders it to a
+ * person.
+ *
+ * Each sentence says the same thing the refusal says and names the door out of it, because a
+ * refusal a merchant cannot act on is a dead end.
+ */
+export const BLOCKED_REASONS: Record<string, string> = {
+  evidence_missing:
+    "You haven't checked a page yet. Edit one of these pages, publish it, open it on your live " +
+    "store — then tell pdpd which one it was.",
+  evidence_no_live_version:
+    "The page you checked has nothing of yours live on it any more. Publish it again, look at " +
+    "it, and confirm it.",
+  evidence_changed:
+    "The page you checked has changed since you looked at it, so pdpd won't copy it. Take " +
+    "another look and confirm it again.",
+  run_not_runnable:
+    "This bulk edit isn't at a point pdpd can work from — it has either finished already or " +
+    "hasn't been set up yet.",
+  plan_absent: "pdpd hasn't worked out the ranges yet. Open “Set the order” and it will.",
+  plan_covers_unapproved_pages:
+    "The ranges pdpd worked out cover pages you never chose — your selection moved after they " +
+    "were worked out. Open “Set the order” to do them again.",
+  plan_stale:
+    "The ranges pdpd worked out include pages your selection no longer matches. Open “Set the " +
+    "order” to do them again.",
+  checked_page_out_of_scope:
+    "The page you checked isn't one of the pages you chose, so it doesn't tell pdpd anything " +
+    "about them. Check one of these pages instead, or confirm a selection that includes it.",
+  selection_unresolvable:
+    "pdpd can't work out which pages this setup means, so it isn't guessing. Change the " +
+    "selection and it will count them again.",
+  plan_locked:
+    "This bulk edit has already started, so its ranges and their order are the queue pdpd is " +
+    "working through. They can't be changed while it runs.",
+  run_control_not_applicable:
+    "This bulk edit isn't at a point where that does anything — it has either finished or hasn't " +
+    "started.",
+};
+
+/**
+ * What the screen says when the server refuses with a code this build has no sentence for.
+ *
+ * Rendering the server's own string instead would be the defect this whole mechanism exists to
+ * stop, and inventing a reason would be pdpd stating a finding it does not have. So it says the
+ * true thing: pdpd is holding the run back, and this screen cannot put the reason into words.
+ */
+export const BLOCKED_UNKNOWN =
+  "pdpd is holding this bulk edit back, and this screen doesn't have the reason in words it can " +
+  "show you. Nothing has been published.";
+
+/** The scope gate, with the counts the server measured — or without them when it sent none. */
+export const SCOPE_GREW = (approved: number, now: number, added: number): string =>
+  `${pages(added)} have joined your selection since you approved it — you approved ` +
+  `${pages(approved)} and it now matches ${count.format(now)}. Look at the selection as it ` +
+  `stands and confirm it before pdpd writes to anything.`;
+export const SCOPE_GREW_UNCOUNTED =
+  "Your selection has grown since you approved it. Look at it as it stands and confirm it " +
+  "before pdpd writes to anything.";
+
+/**
+ * One refusal, in merchant words — from the code, never from the server's sentence.
+ *
+ * `resolution` is the server's own measured before/after count, so the scope sentence can carry
+ * numbers pdpd took rather than numbers this file worked out. When it is absent the sentence is
+ * simply shorter; it never fills the gap with an estimate.
+ */
+export function blockedReason(
+  code: string,
+  resolution?: { snapshot_size: number; size: number; added: number } | null,
+): string {
+  if (code === "scope_grew") {
+    return resolution
+      ? SCOPE_GREW(resolution.snapshot_size, resolution.size, resolution.added)
+      : SCOPE_GREW_UNCOUNTED;
+  }
+  return BLOCKED_REASONS[code] ?? BLOCKED_UNKNOWN;
+}
 
 // --- buckets: ordering only ----------------------------------------------------------------------
 export const BUCKETS_TITLE = "The order pdpd will work in";

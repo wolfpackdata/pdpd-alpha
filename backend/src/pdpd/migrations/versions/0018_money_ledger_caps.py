@@ -127,6 +127,9 @@ def upgrade() -> None:
         unique=True,
         postgresql_where=sa.text("kind = 'meter_debit'"),
     )
+    # At most one rebate per run. Nothing writes a ``rebate`` row today (a sampled page is never
+    # billed, so there is nothing to give back) — this is a structural guard on the kind, not a
+    # record of money that moves.
     op.create_index(
         "uq_credit_ledger_run_rebate",
         "credit_ledger",

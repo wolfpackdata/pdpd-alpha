@@ -121,7 +121,11 @@ class CreditLedgerEntry(Base):
             unique=True,
             postgresql_where=sa.text("kind = 'meter_debit'"),
         ),
-        # One sample rebate per run — the confidence sample is settled once (spec 01 §12.8).
+        # At most one rebate per run. Nothing in pdpd writes a ``rebate`` row today — the
+        # confidence sample is never settled, because a sampled page is never billed in the first
+        # place (spec 01 §12.7, :mod:`pdpd.stores.bulk_sample`). The index is here so that if a
+        # rebate against a run is ever written, it can only be written once; it is a structural
+        # guard on a kind with no writer, not a description of money that moves.
         sa.Index(
             "uq_credit_ledger_run_rebate",
             "bulk_run_id",

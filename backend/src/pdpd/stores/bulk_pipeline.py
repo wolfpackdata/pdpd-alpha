@@ -612,9 +612,12 @@ def publish_page(
     #    committed version would supersede the exemplar the rest of the run is authorised by,
     #    leaving the run unable to continue without a re-verification it should never have needed.
     #    So it is recorded as what it is: published, as this run's approved version, by the person
-    #    who approved it. No second write, and no second credit event — the hand publish billed
-    #    once already, which is exactly the one-event-per-published-page rule holding across the
-    #    boundary rather than being broken at it.
+    #    who approved it. No second write, and no credit event: the meter's unit is one PDP
+    #    *published by a bulk run*, and this run published nothing here. The hand publish that put
+    #    the copy there wrote no ledger row of its own either — hand publishing is paid for by the
+    #    subscription (asserted in ``test_m4_versions.py``) — so this page carries no credit event
+    #    at all, which is why the reconciliation identity counts it as its own term
+    #    (``published = billed + sampled + evidence``) instead of expecting a debit behind it.
     if pdp.id == evidence.pdp_id:
         return PageResult(
             pdp_id=pdp.id,

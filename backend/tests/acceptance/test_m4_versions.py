@@ -401,9 +401,24 @@ def test_m4_acceptance_flow(wired_app, migrated_instance, monkeypatch):
     second = first.replace("</p>", " Built to last.</p>", 1)
     assert second != first
     _set_wip(engine, store_id, pdp_id, second)
+    # A HAND PUBLISH IS PAID FOR BY THE SUBSCRIPTION, NOT BY CREDITS (#77's ruling): it records
+    # its ``publish`` usage event — it is usage, and the Usage dashboard reads it — and appends
+    # **no** ledger debit. Measured across this publish with the same whole-ledger snapshot the
+    # revert uses, so the only thing that may move is the publish count.
+    # **Counterfactual, run:** drop the ``bulk_run_id is not None`` qualifier from
+    # :meth:`pdpd.stores.publish.PublishIntent.charges_credits` (one line) and this fails on the
+    # credit half — every hand publish would start debiting the merchant's credit ledger.
+    billable_before_hand_publish = _billable_ledger(engine, store_id)
     p2 = client.post(f"/stores/{store_id}/publish/pdps/{pdp_id}", headers={"X-CSRF-Token": csrf})
     assert p2.status_code == 200, p2.text
     assert p2.json()["status"] == "published"
+    billable_after_hand_publish = _billable_ledger(engine, store_id)
+    assert billable_after_hand_publish["usage:publish"] == (
+        billable_before_hand_publish.get("usage:publish", 0) + 1
+    ), "a hand publish is usage and must be recorded as such"
+    assert {k: v for k, v in billable_after_hand_publish.items() if k.startswith("credit:")} == {
+        k: v for k, v in billable_before_hand_publish.items() if k.startswith("credit:")
+    }, "a hand publish moved the credit ledger — it is paid for by the subscription"
 
     assert storefront.live(MAIN_GID) == second, "the second publish never reached the storefront"
 

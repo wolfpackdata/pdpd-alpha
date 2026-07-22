@@ -279,8 +279,11 @@ def test_the_random_stratum_is_seeded_by_the_run_and_stable_across_resumes():
     assert [a._random_hit(i) for i in ids] != [c._random_hit(i) for i in ids]
 
 
-def test_no_single_stratum_can_eat_the_sample():
+def test_no_single_signal_stratum_can_eat_the_sample():
     """Per-stratum quotas: a run of nothing but near-misses does not fill the sample with them.
+
+    Scoped to the **signal** strata — coverage is unquota'd on purpose and the test below
+    measures that, so this one starts with both coverage sets already satisfied.
 
     **Counterfactual:** drop the quotas and this fails — the first stratum in the offer order
     takes every slot, and "stratified" degrades to "sorted by whichever signal fired first".
@@ -294,6 +297,40 @@ def test_no_single_stratum_can_eat_the_sample():
     assert near, "the near-miss stratum must select something"
     assert len(near) <= sample_service.SAMPLE_TARGET * 3 // 10
     assert len([t for t in taken if t]) < sample_service.SAMPLE_TARGET
+
+
+def test_coverage_is_unquotad_and_can_fill_the_whole_sample():
+    """``per_bucket`` / ``per_template`` have no quota — a bucket-per-page plan is all coverage.
+
+    This pins the behaviour :meth:`RunSampler.offer` now states outright, because the previous
+    docstring claimed the opposite ("each stratum has its own quota so no single one can eat the
+    sample") and nothing measured it. Every page here is *also* a near-miss with a maximal diff
+    and top revenue, so if coverage were quota'd the signal strata would take a share.
+
+    **Counterfactual, run:** make the coverage strata quota-checked the way the signals are
+    (an entry in :func:`_quotas` *and* the same ``quotas.get(...) > 0`` guard on the two coverage
+    branches) and this fails — which is the point: whichever way the precedence is ruled, it is
+    now ruled by a test rather than by a sentence.
+    """
+    sampler = _sampler(1_000, revenue_threshold=1.0)
+    taken = [
+        sampler.offer(
+            _signals(
+                i,
+                bucket=uuid.UUID(int=i),
+                template=f"t{i}",
+                judge_tier=2,
+                diff_magnitude=1.0,
+                revenue=5_000.0,
+            )
+        )
+        for i in range(1, 100)
+    ]
+    selected = [t for t in taken if t]
+    assert len(selected) == sample_service.SAMPLE_TARGET == sampler.target
+    assert set(selected) == {sample_service.PER_BUCKET}, (
+        "coverage is deliberately unbounded — the sample can be entirely per-bucket"
+    )
 
 
 # --- the webhook signature ----------------------------------------------------------------------

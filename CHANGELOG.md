@@ -204,8 +204,12 @@ the scannable one.
     Membership is decided **inside each page's own publish transaction**, with the judge's verdict
     in hand, so a sampled page's debit is simply never written. Stratified on measured signals with
     stated policy lines (judge near-misses, large diffs, top-revenue SKUs, one per bucket/template,
-    a couple seeded-random), each sampled page recording **which** stratum chose it; a stratum the
-    store has no data for contributes nothing and the report says so. Bounded twice — ~25 and never
+    a couple seeded-random), each sampled page recording **which** stratum chose it; the report
+    also names the strata that contributed **no** page — stated plainly as absence, because pdpd
+    does not record whether a stratum found nothing, spent its quota, or was never reached before
+    the sample filled. The two coverage strata (per bucket, per template) are deliberately
+    unquota'd and take precedence over the signal strata, which is measured rather than asserted.
+    Bounded twice — ~25 and never
     more than a tenth of the run's plan — so it never grows with the batch and is never *the* batch.
     Resume-safe: the sampler is rebuilt from the sample rows the run already has.
   - **Stripe credit purchase, TEST MODE ONLY.** Checkout behind a payment seam (the stub gateway
@@ -223,6 +227,21 @@ the scannable one.
     `POST …/billing/caps/remove`, `POST …/billing/credits/checkout`, `POST /billing/webhooks/stripe`,
     and `GET …/bulk-runs/{id}/forecast` · `…/reconciliation` · `…/sample`. Migration
     `0018_money_ledger_caps`. Refs #77.
+  - **From the unit's independent verification, round 1** — three statements corrected and three
+    behaviours pinned by tests that fail when they are reverted (each counterfactual run):
+    a stale comment claiming the worker writes a *rebate* at a user stop (no rebate is written
+    anywhere, and the sample is decided online, not drawn at the stop) is gone; the sample's
+    `strata_unmeasured` — documented as *"strata pdpd had no data for"* while, on this unit's own
+    twelve-page run, five strata were reported that way with twelve pages of measured diffs and
+    judge tiers behind them — is now `strata_absent` and says only what it computes; the sampler's
+    claim that *"each stratum has its own quota"* is corrected to the signal strata, which is what
+    it was ever true of. Newly protected: **stop is refused on a cap-halted run** (restoring
+    `stopped_at_cap` to `STOPPABLE_STATES` now fails the cap test); **the debit and the version
+    are one transaction** (a debit made to fail leaves no version, no outcome row and no ledger
+    row — moving the debit into its own commit fails it); **a hand publish appends no credit
+    ledger row** (the whole billable ledger is snapshotted across one, so dropping the bulk-only
+    qualifier fails the M4 acceptance run); and **coverage is unquota'd** (quota-checking it fails
+    the new unit test). Refs #77.
 
 - **The staged rollout engine (M6 unit 2):** the fan-out half of bulk (spec 01 §12.6–12.9). A
   started run is a **queued job that publishes one bucket and stops**: the between-buckets pause is

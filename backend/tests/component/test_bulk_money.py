@@ -17,6 +17,7 @@ The load-bearing tests, in order of how expensive being wrong would be:
 
 from __future__ import annotations
 
+import contextlib
 import uuid
 
 import pytest
@@ -37,6 +38,7 @@ from pdpd.adapters.shopify import MockShopifyAdapter
 from pdpd.billing import pricing
 from pdpd.db.models.bulk import BulkPageOutcome, BulkRun, SavedBulkAction
 from pdpd.db.models.money import CreditLedgerEntry
+from pdpd.db.models.versions import PdpVersion
 from pdpd.db.session import build_sessionmaker
 from pdpd.stores import bulk_forecast as forecast_service
 from pdpd.stores import bulk_progress as progress_service
@@ -142,6 +144,44 @@ def test_a_killed_run_bills_each_published_page_exactly_once(migrated_instance):
     assert len(debits) == len(published), "one debit per published page — never zero, never two"
     assert {d.version_id for d in debits} == {o.version_id for o in published}
     assert all(d.entry_micros < 0 and d.quantity == 1 for d in debits)
+
+
+def test_the_meter_event_and_the_version_commit_are_one_transaction(migrated_instance, monkeypatch):
+    """A debit that cannot be written takes the version down with it — one transaction, not two.
+
+    This is the property that makes :func:`test_a_killed_run_bills_each_published_page_exactly_once`
+    mean anything: the guarantee is not "the worker remembers to debit", it is that a published
+    page and its debit either both exist or neither does. Killing a process between two commits
+    is awkward to stage; failing the *second* write is not, and it observes the same seam. The
+    ledger write is made to raise, one page is driven, and the assertion is that the page left
+    **nothing** behind — no ``pdp_version``, no ``bulk_page_outcome``, no ledger row.
+
+    **Counterfactual, run:** insert ``db.commit()`` immediately before the
+    ``intent.charges_credits(verdict)`` block in :func:`pdpd.stores.publish._commit_publish` and
+    this fails — the version survives a failed debit, i.e. a page published and billed to nobody,
+    forever. Unmodified it passes on the first attempt (debit attempted once, zero versions).
+    """
+    engine = migrated_instance.engine
+    adapter = MockShopifyAdapter()
+    fx = _seed_rollout(migrated_instance, adapter, buckets=(_DEFAULT_TEMPLATE_GIDS[:2],))
+    _start(engine, fx)
+
+    attempted: list[uuid.UUID] = []
+
+    def _ledger_is_unavailable(_db, **kw):
+        attempted.append(kw["version_id"])
+        raise RuntimeError("the credit ledger is unavailable")
+
+    monkeypatch.setattr(credit_service, "record_meter_debit", _ledger_is_unavailable)
+    with contextlib.suppress(Exception):
+        _worker(migrated_instance, adapter).run_once()
+
+    assert attempted, "the debit must actually have been attempted for this to prove anything"
+    with build_sessionmaker(engine)() as db:
+        versions = list(db.scalars(select(PdpVersion).where(PdpVersion.bulk_run_id == fx.run_id)))
+    assert versions == [], "a version survived a debit that failed — the two are not one write"
+    assert _outcomes(engine, fx) == {}
+    assert _debits(engine, fx.run_id) == []
 
 
 def test_skipped_and_flagged_pages_bill_nothing(migrated_instance):
@@ -317,6 +357,18 @@ def test_the_run_halts_at_the_cap_with_no_partial_page_and_a_resumable_remainder
         assert run.totals["stopped_at_cap"] is True
         assert run.totals["remaining_at_cap"] == 2
 
+    # A cap-halted run has already ended, so Stop has nothing to stop (#77). Restoring
+    # ``stopped_at_cap`` to ``STOPPABLE_STATES`` makes this pass silently rewrite the run to
+    # ``done`` — erasing why it ended and the remainder it handed back — and this raises instead.
+    with build_sessionmaker(engine)() as db:
+        with pytest.raises(progress_service.RunControlError):
+            progress_service.stop_run(db, run=db.get(BulkRun, fx.run_id))
+    assert _run_state(engine, fx) == "stopped_at_cap"
+    with build_sessionmaker(engine)() as db:
+        run = db.get(BulkRun, fx.run_id)
+        assert run.remainder_saved_action_id is not None
+        assert run.totals["stopped_at_cap"] is True
+
 
 def test_the_confidence_sample_bills_nothing_at_all(migrated_instance):
     """Sampled pages carry **no ledger row** — zero credit events, not a debit and a refund.
@@ -357,10 +409,25 @@ def test_the_confidence_sample_bills_nothing_at_all(migrated_instance):
     assert sample.size <= sample.target <= sample_service.SAMPLE_CAP
     assert sample.billed_micros == 0
     assert all(p.stratum in sample_service.STRATA for p in sample.pages)
-    assert sample.strata_measured, "a sampled page with no stated reason is a shuffle"
-    assert set(sample.strata_unmeasured) & set(sample_service.STRATA) == set(
+    assert sample.strata_represented, "a sampled page with no stated reason is a shuffle"
+    assert set(sample.strata_absent) & set(sample_service.STRATA) == set(
         sample_service.STRATA
-    ) - set(sample.strata_measured)
+    ) - set(sample.strata_represented)
+    # ``strata_absent`` is absence and nothing more. MEASURED here: every one of the twelve pages
+    # carries a measured diff and a judge tier, and the strata that read them are still absent —
+    # the one-page budget was spent on coverage. So the field must never be presented as "pdpd
+    # had no data for these"; that reading is what this assertion exists to keep out.
+    assert sample_service.LARGEST_DIFF in sample.strata_absent
+    with build_sessionmaker(engine)() as db:
+        with_diff = db.scalar(
+            select(func.count())
+            .select_from(BulkPageOutcome)
+            .where(
+                BulkPageOutcome.bulk_run_id == fx.run_id,
+                BulkPageOutcome.diff_magnitude.is_not(None),
+            )
+        )
+    assert with_diff == 12, "twelve pages of measured diff behind an 'absent' stratum"
 
     published = [o for o in _outcomes(engine, fx).values() if o.outcome == "published"]
     assert len(published) == 12

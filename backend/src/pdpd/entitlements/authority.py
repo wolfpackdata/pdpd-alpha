@@ -14,8 +14,15 @@ may hide a button, but the button being hidden is not what stops the request.
 
 **The trial expires by date, not by a job.** ``store.tier = 'trial'`` with a ``trial_ends_at`` in
 the past resolves to :data:`~pdpd.entitlements.catalog.FREE` at read time — every read, everywhere,
-because :func:`effective_tier` is the only way anything learns a store's tier. A sweep job that
-flips expired rows would be a second answer that can lag; this one cannot.
+because :func:`effective_tier` / :func:`resolve_tier` is how anything learns a store's tier. That
+holds outside the gates too: :func:`pdpd.stores.credits.store_tier` (pricing and caps) and the
+metrics worker's sale window both resolve through here, so an expired trial is priced, capped and
+windowed as free rather than keeping tier 3 while every gate refuses it. A sweep job that flips
+expired rows would be a second answer that can lag; this one cannot.
+
+**One deliberate raw read, and it is labelled as one:** ``store_entitlement_view`` also returns
+``recorded_tier``, the un-resolved column, so a client can tell *"trial that ran out"* from
+*"never had one"*. It is reported, never decided on.
 
 **A downgrade deletes nothing.** :func:`change_tier` writes exactly two things: the store's ``tier``
 column and one ``audit_log`` row. It issues no ``DELETE`` and touches no version, metric or ledger
@@ -126,7 +133,12 @@ def _load_store(db: DbSession, store_id: uuid.UUID) -> Store:
 
 # --- resolution --------------------------------------------------------------------------------
 def effective_tier(db: DbSession, *, store_id: uuid.UUID, now: dt.datetime | None = None) -> str:
-    """The tier this store is on **right now** — the only tier read in pdpd.
+    """The tier this store is on **right now** — the tier every decision in pdpd is made on.
+
+    Entitlement gates, pricing, spend caps and the metrics sale window all arrive here (directly
+    or via :func:`resolve_tier`); nothing decides on the raw ``store.tier`` column. The single
+    place that column is *reported* is ``store_entitlement_view``'s ``recorded_tier``, which is
+    labelled as the recorded value and is never a decision.
 
     Two things happen here that a bare ``store.tier`` read would miss: an expired trial resolves to
     free, and an unrecognised (or absent) tier resolves to free. Both fall the same way, and it is

@@ -7,8 +7,14 @@ goes through (:func:`pdpd.stores.publish.publish_pdp`), and **appends** a new ve
 History only ever grows; the version you reverted *from* is still there, still immutable, still
 in the dropdown. That is the git-revert shape spec 01 §11 rules.
 
-Four properties this module exists to guarantee:
+Five properties this module exists to guarantee:
 
+* **It only restores what was live.** The target must be a ``baseline`` or a ``published``
+  version (:data:`pdpd.stores.versions.LIVE_KINDS`); a ``draft`` is refused with
+  :class:`RevertTargetNotLive`. This is load-bearing twice over, because revert is entitled on
+  *every* tier and bills nothing: without it, reverting to a draft would be an ungated,
+  unmetered way to publish brand-new copy to a live storefront — a free store publishing at
+  will, and a published page with zero credit events.
 * **It is the same pipeline.** Pre-read → conflict check → judge → field-scoped write →
   read-back → append. A revert therefore cannot bypass the deterministic veto, cannot skip the
   read-back, and cannot leave a half-written field set. The only thing revert supplies is a
@@ -56,6 +62,7 @@ __all__ = [
     "RevertError",
     "RevertConfirmationRequired",
     "RevertTargetError",
+    "RevertTargetNotLive",
     "RevertOutcome",
     "revert_intent",
     "revert_target_for_run_version",
@@ -83,6 +90,20 @@ class RevertConfirmationRequired(RevertError):
 
 class RevertTargetError(RevertError):
     """The target cannot be reverted to — wrong PDP, wrong store, or not a real version."""
+
+
+class RevertTargetNotLive(RevertTargetError):
+    """The version exists, but it was **never live on the storefront** — a draft.
+
+    Reverting is a *return to something that was live*. A ``draft`` is a saved direction the
+    merchant has not published; pushing one is not an undo, it is a first publish. Allowing it
+    would make revert a second, ungated, unmetered way to publish brand-new content — which is
+    both a hole in the entitlement boundary (revert is entitled on every tier while
+    :data:`~pdpd.entitlements.catalog.PLATFORM_PUBLISH` is not) and a breach of *exactly one
+    credit event per published page* (a revert bills nothing, by rule). So the target set is
+    :data:`pdpd.stores.versions.LIVE_KINDS`, checked here in the service, where every caller —
+    HTTP, bulk worker, or a future one — passes through it.
+    """
 
 
 @dataclass(frozen=True)
@@ -176,8 +197,9 @@ def revert_pdp_to_version(
 ) -> RevertOutcome:
     """Revert one PDP to the stored version ``version_id`` by re-pushing it.
 
-    Raises :class:`RevertConfirmationRequired` unless ``confirmed``, and
-    :class:`RevertTargetError` if the version is not this store's (or not the named PDP's). The
+    Raises :class:`RevertConfirmationRequired` unless ``confirmed``,
+    :class:`RevertTargetError` if the version is not this store's (or not the named PDP's), and
+    :class:`RevertTargetNotLive` if it is a draft — a revert restores a version that was live. The
     push's own outcomes — a judge block, a your-page-changed conflict, a read-back auto-revert —
     come back *in* the :class:`RevertOutcome`, re-presented rather than raised, exactly as they
     do for a publish.
@@ -199,6 +221,11 @@ def revert_pdp_to_version(
         raise RevertTargetError(str(exc)) from exc
     if pdp_id is not None and target.pdp_id != pdp_id:
         raise RevertTargetError("that version belongs to another PDP")
+    if target.kind not in version_service.LIVE_KINDS:
+        # A draft was never on the storefront, so re-pushing it is a publish, not an undo. See
+        # :class:`RevertTargetNotLive` for why this is the entitlement and metering boundary and
+        # not a mere validation nicety.
+        raise RevertTargetNotLive("a revert restores a version that was live; that one never was")
 
     # Idempotency: the live version already *is* the target content — a second push would append
     # a version identical to the one on the page, which is exactly the double-push a resumed run

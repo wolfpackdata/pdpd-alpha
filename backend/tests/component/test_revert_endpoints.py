@@ -24,13 +24,16 @@ from sqlalchemy import select
 
 from pdpd.adapters.shopify import MockShopifyAdapter
 from pdpd.adapters.shopify.fixtures.generate import STORE_ACCOUNT_EMAIL
+from pdpd.billing.pricing import TIER_3
 from pdpd.db.models.catalog import FieldMapping, Pdp
-from pdpd.db.models.identity import StoreConnection
+from pdpd.db.models.identity import Store, StoreConnection
 from pdpd.db.models.jobs import Job
+from pdpd.db.models.money import CreditLedgerEntry
 from pdpd.db.models.usage import UsageEvent
 from pdpd.db.models.versions import PdpVersion
 from pdpd.db.session import build_sessionmaker
 from pdpd.db.version_store import content_hash
+from pdpd.entitlements import catalog
 
 pytestmark = pytest.mark.component
 
@@ -242,6 +245,123 @@ def test_an_unknown_version_is_a_404(wired):
         headers={"X-CSRF-Token": w["csrf"]},
     )
     assert r.status_code == 404, r.text
+
+
+# --- what may be reverted *to* ------------------------------------------------------------------
+def _seed_draft(engine, store_id: str, pdp_id: str, body: str) -> str:
+    """A saved draft on this PDP — brand-new copy that was never on the storefront."""
+    with build_sessionmaker(engine)() as db:
+        draft = PdpVersion(
+            store_id=uuid.UUID(store_id),
+            pdp_id=uuid.UUID(pdp_id),
+            content_hash=content_hash({"description": body}),
+            fields={"description": body},
+            kind="draft",
+            provenance="pdpd_push",
+        )
+        db.add(draft)
+        db.commit()
+        return str(draft.id)
+
+
+def test_a_draft_is_not_a_revert_target(wired):
+    """Revert restores what was **live**. A draft never was, so pushing it is a publish.
+
+    This is the entitlement and metering boundary, not a validation nicety. ``revert`` is entitled
+    on *every* tier and bills nothing by rule, so if a draft were a legal target then a **free**
+    store — which is what ``/connect/read`` creates, asserted below — could push brand-new copy to
+    its live storefront through this endpoint, unmetered, while ``POST /publish/pdps/{id}`` refuses
+    it 403. The refusal is measured on rows here: no version appended, no meter event.
+
+    **Counterfactual:** drop the ``LIVE_KINDS`` check from
+    :func:`pdpd.stores.revert.revert_pdp_to_version` and this returns 200
+    ``{"status": "published"}`` with a new ``kind='published'`` row carrying the draft's hash —
+    which is exactly how the hole was found.
+    """
+    w = wired
+    with build_sessionmaker(w["engine"])() as db:
+        assert db.get(Store, uuid.UUID(w["store_id"])).tier == catalog.FREE
+
+    new_copy = _LIVE + "<p>Copy the merchant has never published anywhere.</p>"
+    draft_id = _seed_draft(w["engine"], w["store_id"], w["pdp_id"], new_copy)
+    before = _version_ids(w["engine"], w["store_id"])
+
+    r = w["client"].post(
+        _url(w),
+        json={"version_id": draft_id, "confirm": True},
+        headers={"X-CSRF-Token": w["csrf"]},
+    )
+    assert r.status_code == 400, r.text
+    assert r.json()["detail"]["reason"] == "not_a_revert_target"
+
+    with build_sessionmaker(w["engine"])() as db:
+        assert _version_ids(w["engine"], w["store_id"]) == before, "the refused revert wrote a row"
+        assert (
+            db.scalars(
+                select(PdpVersion).where(
+                    PdpVersion.store_id == uuid.UUID(w["store_id"]),
+                    PdpVersion.content_hash == content_hash({"description": new_copy}),
+                    PdpVersion.kind == "published",
+                )
+            ).all()
+            == []
+        ), "draft copy reached the storefront as a published version"
+        assert db.scalars(select(UsageEvent)).all() == [], "an unmetered publish was recorded"
+
+
+def _version_ids(engine, store_id: str) -> set[str]:
+    with build_sessionmaker(engine)() as db:
+        return {
+            str(v)
+            for v in db.scalars(
+                select(PdpVersion.id).where(PdpVersion.store_id == uuid.UUID(store_id))
+            )
+        }
+
+
+def test_a_paid_store_cannot_publish_a_draft_unmetered_through_revert(wired):
+    """The other half of the same hole: on a **paid** store it would be a *free* publish.
+
+    Publishing is entitled here, so the entitlement gate is not what matters — the meter is.
+    A revert bills nothing by rule (FR-5), so a draft accepted as a revert target would put new
+    copy on the storefront with **zero** credit events, breaking *exactly one credit event per
+    published page*. Measured on ``usage_event`` and ``credit_ledger``, which stay empty.
+    """
+    w = wired
+    with build_sessionmaker(w["engine"])() as db:
+        db.get(Store, uuid.UUID(w["store_id"])).tier = TIER_3
+        db.commit()
+
+    draft_id = _seed_draft(
+        w["engine"], w["store_id"], w["pdp_id"], _LIVE + "<p>Never-published copy.</p>"
+    )
+    r = w["client"].post(
+        _url(w),
+        json={"version_id": draft_id, "confirm": True},
+        headers={"X-CSRF-Token": w["csrf"]},
+    )
+    assert r.status_code == 400, r.text
+    assert r.json()["detail"]["reason"] == "not_a_revert_target"
+    with build_sessionmaker(w["engine"])() as db:
+        assert db.scalars(select(UsageEvent)).all() == []
+        assert db.scalars(select(CreditLedgerEntry)).all() == []
+
+
+def test_a_baseline_is_still_a_revert_target(wired):
+    """The narrowing is to *drafts only* — the ordinary revert path is untouched.
+
+    Stated as its own test so a future tightening that accidentally excluded ``baseline`` or
+    ``published`` versions could not pass by making the test above greener.
+    """
+    w = wired
+    _seed_draft(w["engine"], w["store_id"], w["pdp_id"], _LIVE + "<p>Unrelated draft.</p>")
+    r = w["client"].post(
+        _url(w),
+        json={"version_id": w["version_id"], "confirm": True},
+        headers={"X-CSRF-Token": w["csrf"]},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "published"
 
 
 # --- tenancy -----------------------------------------------------------------------------------

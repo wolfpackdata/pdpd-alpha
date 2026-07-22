@@ -117,6 +117,11 @@ METRICS = "metrics"
 #: Reverting a page or a run to a past version. Entitled on **every** tier, deliberately: revert is
 #: the undo of writes pdpd itself made, and a downgrade that removed it would leave pdpd's changes
 #: on a merchant's store with no way back. It costs no credits (spec 01 §18).
+#:
+#: That "undo of writes pdpd itself made" is enforced, not merely intended: a revert target must be
+#: a version that was **live** (:data:`pdpd.stores.versions.LIVE_KINDS`), so a saved draft is not a
+#: revert target. Without that rule this free-on-every-tier, bills-nothing capability would be a
+#: second door onto :data:`PLATFORM_PUBLISH` — a free store publishing new copy, unmetered.
 REVERT = "revert"
 
 #: Writing a PDP to the live store through pdpd — the write consent and the paid publish sequence.

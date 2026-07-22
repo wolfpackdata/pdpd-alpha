@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 
 from pdpd.adapters.shopify.fixtures.generate import STORE_ACCOUNT_EMAIL
+from pdpd.billing import pricing
 from pdpd.billing.pricing import TIER_1, TIER_3
 from pdpd.db.models.catalog import Pdp
 from pdpd.db.models.identity import Store, StoreUser, User
@@ -33,6 +34,8 @@ from pdpd.db.models.versions import PdpVersion
 from pdpd.db.session import build_sessionmaker
 from pdpd.db.version_store import content_hash
 from pdpd.entitlements import authority, catalog
+from pdpd.stores import tracked_sku
+from pdpd.workers import metrics as metrics_worker
 
 pytestmark = pytest.mark.component
 
@@ -473,6 +476,69 @@ def test_a_trial_that_ran_out_reads_as_free_without_a_sweep_running(account):
         headers=_headers(account),
     )
     assert refused.status_code == 403
+
+
+def _expire_the_trial(account, store_id: str) -> None:
+    c = account["client"]
+    assert c.post(f"/stores/{store_id}/tier/trial", headers=_headers(account)).status_code == 201
+    with build_sessionmaker(account["engine"])() as db:
+        db.get(Store, uuid.UUID(store_id)).trial_ends_at = dt.datetime.now(dt.UTC) - dt.timedelta(
+            seconds=1
+        )
+        db.commit()
+
+
+def test_an_expired_trial_is_priced_and_capped_as_free_too(account):
+    """The money surface reads the **same** tier the gates read — there is only one answer.
+
+    An expired trial refused at every gate but still charged tier-3's cheap unit price and given
+    tier-3's $100 daily cap would be two tiers at once: pdpd's own two halves disagreeing about
+    what the merchant is on. So :func:`pdpd.stores.credits.store_tier` resolves through the
+    authority rather than reading ``store.tier``.
+
+    **Counterfactual:** put ``select(Store.tier)`` back in ``credits.store_tier`` and this fails on
+    the unit price — the expired trial keeps $0.005 and the $100 cap it no longer holds.
+    """
+    c, free = account["client"], account["free"]
+    _expire_the_trial(account, free)
+
+    usage = c.get(f"/stores/{free}/billing/usage")
+    assert usage.status_code == 200, usage.text
+    body = usage.json()
+    assert body["tier"] == catalog.FREE
+    # Free carries the dearest unit price and the smaller cap (planning 05 §3/§6); tier 3, which
+    # the trial *was*, is $0.005 and $100.
+    assert body["unit_price_micros"] == pricing.unit_price_micros(catalog.FREE)
+    assert body["unit_price_micros"] != pricing.unit_price_micros(TIER_3)
+    assert body["daily"]["cap_micros"] == pricing.pricing_for(catalog.FREE).default_daily_cap_micros
+
+
+def test_an_expired_trial_gets_the_free_sale_window(account, monkeypatch):
+    """R8's population lookback is a tier decision, so it resolves the tier like every other one.
+
+    2 years on paid, 30 days otherwise. An expired trial keeping the 2-year window would quietly
+    track a population the store is no longer entitled to.
+
+    **Counterfactual:** pass ``store.tier`` raw (as the worker did) and the captured tier below is
+    ``"trial"`` and the window is the paid one.
+    """
+    free = account["free"]
+    _expire_the_trial(account, free)
+
+    seen: list[str | None] = []
+    real = tracked_sku.tier_sale_window
+
+    def _capture(tier):
+        seen.append(tier)
+        return real(tier)
+
+    monkeypatch.setattr(tracked_sku, "tier_sale_window", _capture)
+    with build_sessionmaker(account["engine"])() as db:
+        metrics_worker.refresh_population(db, store_id=uuid.UUID(free))
+        db.commit()
+
+    assert seen == [catalog.FREE]
+    assert real(seen[0]) == tracked_sku.FREE_SALE_WINDOW
 
 
 def test_a_trial_cannot_be_assigned_as_an_ordinary_tier(account):

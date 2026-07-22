@@ -34,6 +34,7 @@ from pdpd.adapters.interface import PlatformAdapter
 from pdpd.adapters.normalized import ReportWindow
 from pdpd.db.models.identity import Store
 from pdpd.db.models.jobs import Job
+from pdpd.entitlements import authority
 from pdpd.stores import metrics as metrics_store
 from pdpd.stores import metrics_rollup as metrics_rollup_service
 from pdpd.stores import tracked_sku as tracked_sku_service
@@ -171,7 +172,11 @@ def refresh_population(
     """
     at = now or dt.datetime.now(dt.UTC)
     store = db.get(Store, store_id)
-    sale_window = tracked_sku_service.tier_sale_window(store.tier if store is not None else None)
+    # The **effective** tier, never the raw column: an expired trial is free everywhere, so it
+    # gets the free 30-day sale window here just as it gets a free store's refusals at the gates.
+    sale_window = tracked_sku_service.tier_sale_window(
+        authority.resolve_tier(store) if store is not None else None
+    )
 
     sold_at = tracked_sku_service.sold_signal_from_observations(
         db, store_id=store_id, now=at, sale_window=sale_window

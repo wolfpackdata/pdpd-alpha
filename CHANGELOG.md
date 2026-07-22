@@ -74,6 +74,29 @@ the scannable one.
 
 ### Fixed
 
+- **A free store could publish to its live storefront through revert (M7 unit 1).** `revert` is
+  entitled on every tier by rule, and its target was resolved with no filter on version *kind* — so
+  a saved **draft**, which the editor mints on the free tier, was a legal revert target, and
+  reverting to one ran the real publish pipeline. Measured over the API on database rows: a store
+  downgraded to `free` was refused `POST /publish/pdps/{id}` with 403 `capability_not_entitled` and
+  then published the very same brand-new copy with 200 through
+  `POST /pdps/{id}/revert`. The same path was also an **unmetered** publish on a *paid* store —
+  `usage_event` and `credit_ledger` both stayed empty while a `kind='published'` row appeared —
+  which is a breach of *exactly one credit event per published page*, since a revert bills nothing
+  by rule. A revert target must now be a version that was **live** (`baseline` or `published`);
+  a draft is refused 400 `not_a_revert_target` before any adapter call. Ry's ruling that revert
+  stays entitled after a downgrade is untouched: reverting to a version that *was* live still
+  works on every tier. Refs #87.
+
+- **Pricing, caps and the metrics sale window read the tier the gates read (M7 unit 1).**
+  `credits.store_tier` and the metrics worker's population refresh each read `store.tier` raw
+  rather than resolving it, so an **expired trial** kept tier 3's $0.005 unit price, its $100 daily
+  cap and the paid 2-year sale window while every entitlement gate already treated the store as
+  free — pdpd's two halves disagreeing about what a merchant is on. Both now resolve through
+  `entitlements.authority`, and the authority's docstrings no longer claim more than is true: the
+  one place the raw column is still read is `store_entitlement_view`'s `recorded_tier`, which is
+  reported and never decided on. Refs #87.
+
 - **The Bulk edits tab is no longer a dead end on a store's *first* visit (M6 unit 4).** The same
   defect one step earlier than the evidence-gate one below, and worse: it needed only a **new**
   store. `GET /stores/{id}/bulk/autosave` answers `null` until an autosave exists, both step-1

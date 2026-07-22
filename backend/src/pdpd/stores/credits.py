@@ -41,6 +41,7 @@ from sqlalchemy.orm import Session as DbSession
 from pdpd.billing import pricing
 from pdpd.db.models.identity import Store
 from pdpd.db.models.money import CreditLedgerEntry, SpendCap
+from pdpd.entitlements import authority, catalog
 
 __all__ = [
     "CapStatus",
@@ -89,13 +90,23 @@ def month_window(now: dt.datetime | None = None) -> tuple[dt.datetime, dt.dateti
     return start, end
 
 
-def store_tier(db: DbSession, *, store_id: uuid.UUID) -> str | None:
-    """The store's tier string, or ``None`` when it has none recorded.
+def store_tier(db: DbSession, *, store_id: uuid.UUID) -> str:
+    """The store's **effective** tier — the same one every gate reads.
 
-    ``None`` is handed straight to :mod:`pdpd.billing.pricing`, which prices an unknown tier at
-    the **dearest** rate — the direction that cannot under-forecast a merchant.
+    Money does not get its own answer to *what tier is this store on*. This delegates to
+    :func:`pdpd.entitlements.authority.resolve_tier`, so a trial that has run out is priced and
+    capped as ``free`` rather than as tier 3, exactly as it is refused as ``free`` at the gates.
+    A raw ``store.tier`` read here would be a second source of truth that lags the first by
+    however long the merchant's expired trial row sits unswept — and there is no sweep.
+
+    A store pdpd cannot find resolves to :data:`~pdpd.entitlements.catalog.FREE`, which
+    :mod:`pdpd.billing.pricing` charges at the **dearest** rate — the direction that cannot
+    under-forecast a merchant.
     """
-    return db.scalar(sa.select(Store.tier).where(Store.id == store_id))
+    store = db.get(Store, store_id)
+    if store is None:
+        return catalog.FREE
+    return authority.resolve_tier(store)
 
 
 def balance_micros(db: DbSession, *, store_id: uuid.UUID) -> int:

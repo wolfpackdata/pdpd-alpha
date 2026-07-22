@@ -390,7 +390,9 @@ def test_tier_change_re_evaluates_without_destroying_baselines(migrated_instance
 
     # Upgrade to paid and refresh: the 2-year sale now qualifies; the baseline is untouched.
     with build_sessionmaker(engine)() as db:
-        db.get(Store, store_id).tier = "growth"
+        # A real paid tier from the closed catalog (issue #87): "growth" was never a pdpd tier,
+        # and since migration 0019 the database refuses a value outside it.
+        db.get(Store, store_id).tier = "tier_2"
         db.commit()
     with build_sessionmaker(engine)() as db:
         refresh_population(db, store_id=store_id, now=_NOW)

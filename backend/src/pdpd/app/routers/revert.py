@@ -7,7 +7,7 @@ gating it on desktop would break the mobile safety valve.
 * ``POST /stores/{store_id}/pdps/{pdp_id}/revert`` — re-push a stored version. The publish
   sequence's own outcomes (judge block, your-page-changed, auto-revert, push failure) come back
   as a 409 carrying the reason, exactly as they do for a publish; only a *precondition* failure
-  (missing confirmation, unknown version) is a 4xx of its own.
+  (missing confirmation, unknown version, a target that was never live) is a 4xx of its own.
 * ``POST /stores/{store_id}/bulk-runs/{bulk_run_id}/revert`` — queue the whole run as one job
   (**202 + job id**, per spec 06 §3's long-running-operation convention).
 * ``GET  /stores/{store_id}/bulk-runs/{bulk_run_id}/revert`` — that job's per-page report.
@@ -146,6 +146,14 @@ def revert_pdp(
         )
     except revert_service.RevertConfirmationRequired as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except revert_service.RevertTargetNotLive as exc:
+        # The version exists — it is simply not a thing that was ever live, so it is not a thing
+        # to return to. 400 rather than 404 says exactly that, and the reason code is what the
+        # client renders from (D-023).
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"reason": "not_a_revert_target", "message": str(exc)},
+        ) from exc
     except revert_service.RevertTargetError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except WriteConnectionRequired as exc:

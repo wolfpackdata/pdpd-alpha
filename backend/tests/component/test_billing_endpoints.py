@@ -38,7 +38,11 @@ def store_admin(wired_app, db_session):
 
     admin = db_session.scalar(select(User).where(User.email == "billing-admin@example.com"))
     member = db_session.scalar(select(User).where(User.email == "billing-member@example.com"))
-    store = Store(account_id=admin.account_id, platform="shopify", name="Billing Store")
+    # A paid store: the credit pre-buy is a paid capability (issue #87), and credit funds a meter
+    # that only ever ticks on a paid tier.
+    store = Store(
+        account_id=admin.account_id, platform="shopify", name="Billing Store", tier=pricing.TIER_1
+    )
     db_session.add(store)
     db_session.flush()
     db_session.add(StoreUser(store_id=store.id, user_id=admin.id, role="admin"))

@@ -29,10 +29,12 @@ from pdpd.auth.dependencies import (
     current_session,
     desktop_only,
     get_db,
+    require_capability,
     require_csrf,
     require_membership,
 )
 from pdpd.db.models.identity import Store, StoreUser
+from pdpd.entitlements import catalog as entitlements
 from pdpd.seams import Seams
 from pdpd.stores import mapping as mapping_service
 from pdpd.stores import publish as publish_service
@@ -177,6 +179,7 @@ def grant_consent(
     payload: ConsentRequest,
     ctx: AuthContext = Depends(current_session),
     _membership: StoreUser = Depends(require_membership),
+    _entitled: str = Depends(require_capability(entitlements.PLATFORM_PUBLISH)),
     _csrf: AuthContext = Depends(require_csrf),
     _desktop: None = Depends(desktop_only),
     db: DbSession = Depends(get_db),
@@ -212,6 +215,7 @@ def publish(
     payload: PublishRequest | None = None,
     ctx: AuthContext = Depends(current_session),
     _membership: StoreUser = Depends(require_membership),
+    _entitled: str = Depends(require_capability(entitlements.PLATFORM_PUBLISH)),
     _csrf: AuthContext = Depends(require_csrf),
     _desktop: None = Depends(desktop_only),
     db: DbSession = Depends(get_db),

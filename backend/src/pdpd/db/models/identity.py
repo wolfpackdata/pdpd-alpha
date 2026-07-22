@@ -71,15 +71,29 @@ class Store(Base):
     platform: Mapped[str] = mapped_column(PLATFORM, nullable=False)
     name: Mapped[str] = mapped_column(sa.String(255), nullable=False)
     public_base_url: Mapped[str | None] = mapped_column(sa.String(2048))
-    # Tier and its dates are text/timestamps at M0 — the tier catalog is later work; the
-    # column exists so tenancy and billing seams hang off the store, never invented here.
-    tier: Mapped[str | None] = mapped_column(sa.String(64))
+    # The tier — on the STORE, never the account (spec 01 §19): two stores under one account may
+    # sit on different tiers at once. NOT NULL defaulting to 'free' and CHECK-constrained to the
+    # catalog since migration 0019, so "what may this store do" is never a guess; what each value
+    # entitles is :mod:`pdpd.entitlements.catalog`, and only that module.
+    tier: Mapped[str] = mapped_column(
+        sa.String(64), nullable=False, server_default=sa.text("'free'")
+    )
     trial_ends_at: Mapped[dt.datetime | None] = mapped_column(sa.DateTime(timezone=True))
     tier_started_at: Mapped[dt.datetime | None] = mapped_column(sa.DateTime(timezone=True))
     settings: Mapped[dict] = mapped_column(
         JSONB, nullable=False, server_default=sa.text("'{}'::jsonb")
     )
     created_at: Mapped[dt.datetime] = created_at()
+
+    __table_args__ = (
+        sa.CheckConstraint(
+            "tier IN ('free', 'trial', 'tier_1', 'tier_2', 'tier_3')", name="ck_store_tier_known"
+        ),
+        # A trial without an end date is an unbounded tier 3 (migration 0019).
+        sa.CheckConstraint(
+            "tier <> 'trial' OR trial_ends_at IS NOT NULL", name="ck_store_trial_has_end"
+        ),
+    )
 
 
 class StoreUser(Base):

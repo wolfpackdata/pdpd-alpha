@@ -46,6 +46,7 @@ from pdpd.db.version_store import (
 from pdpd.seams.blobstore import BlobStore
 
 __all__ = [
+    "LIVE_KINDS",
     "MAX_TAG_LENGTH",
     "VersionNotFoundError",
     "InvalidTagNameError",
@@ -77,7 +78,10 @@ __all__ = [
 
 #: Version kinds that participate in the live/temporal chain. Drafts are saved directions, never
 #: something that was ever live on a storefront, so they are excluded from every temporal answer.
-_LIVE_KINDS = ("baseline", "published")
+#: Public because it is also the definition of a **legal revert target**
+#: (:func:`pdpd.stores.revert.revert_pdp_to_version`): reverting is a return to something that
+#: was live, so the set of things you can revert to is exactly the set of kinds that were.
+LIVE_KINDS = ("baseline", "published")
 
 MAX_TAG_LENGTH = 64
 # Deliberately conservative: a tag is a user-facing label that ends up in URLs and CLI output.
@@ -119,7 +123,7 @@ class VersionSummary:
     @property
     def is_live(self) -> bool:
         """True while this version is the one on the storefront (its validity is still open)."""
-        return self.live_until is None and self.kind in _LIVE_KINDS
+        return self.live_until is None and self.kind in LIVE_KINDS
 
 
 @dataclass(frozen=True)
@@ -276,7 +280,7 @@ def pdp_history(
     """
     stmt = select(PdpVersion).where(PdpVersion.store_id == store_id, PdpVersion.pdp_id == pdp_id)
     if not include_drafts:
-        stmt = stmt.where(PdpVersion.kind.in_(_LIVE_KINDS))
+        stmt = stmt.where(PdpVersion.kind.in_(LIVE_KINDS))
     stmt = stmt.order_by(
         PdpVersion.live_from.desc(), PdpVersion.created_at.desc(), PdpVersion.id.desc()
     )
@@ -311,7 +315,7 @@ def version_live_at(
         .where(
             PdpVersion.store_id == store_id,
             PdpVersion.pdp_id == pdp_id,
-            PdpVersion.kind.in_(_LIVE_KINDS),
+            PdpVersion.kind.in_(LIVE_KINDS),
             PdpVersion.live_from <= at,
             (PdpVersion.live_until.is_(None)) | (PdpVersion.live_until > at),
         )
@@ -330,7 +334,7 @@ def live_version(db: DbSession, *, store_id: uuid.UUID, pdp_id: uuid.UUID) -> Ve
         .where(
             PdpVersion.store_id == store_id,
             PdpVersion.pdp_id == pdp_id,
-            PdpVersion.kind.in_(_LIVE_KINDS),
+            PdpVersion.kind.in_(LIVE_KINDS),
             PdpVersion.live_until.is_(None),
         )
         .order_by(PdpVersion.live_from.desc())
@@ -443,7 +447,7 @@ def _hydrate_changed(db: DbSession, *, store_id: uuid.UUID, rows: list) -> list[
         select(PdpVersion.pdp_id, PdpVersion.id, PdpVersion.live_from).where(
             PdpVersion.store_id == store_id,
             PdpVersion.pdp_id.in_(pdp_ids),
-            PdpVersion.kind.in_(_LIVE_KINDS),
+            PdpVersion.kind.in_(LIVE_KINDS),
             PdpVersion.live_until.is_(None),
         )
     )

@@ -34,12 +34,14 @@ from pdpd.auth.dependencies import (
     desktop_only,
     get_db,
     require_admin,
+    require_capability,
     require_csrf,
     require_membership,
 )
 from pdpd.billing import stripe
 from pdpd.billing.money import format_usd
 from pdpd.db.models.identity import Store
+from pdpd.entitlements import catalog as entitlements
 from pdpd.stores import credit_purchase as purchase_service
 from pdpd.stores import credits as credit_service
 
@@ -221,7 +223,13 @@ def remove_caps(
     "/stores/{store_id}/billing/credits/checkout",
     response_model=CheckoutOut,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_csrf), Depends(desktop_only)],
+    dependencies=[
+        Depends(require_csrf),
+        Depends(desktop_only),
+        # Credit funds the meter, and nothing on the free tier meters — so the pre-buy door is
+        # closed there rather than opening onto a balance that could never be spent.
+        Depends(require_capability(entitlements.CREDIT_PREBUY)),
+    ],
 )
 def start_credit_checkout(
     store_id: uuid.UUID,

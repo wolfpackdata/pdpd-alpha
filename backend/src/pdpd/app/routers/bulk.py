@@ -57,12 +57,14 @@ from pdpd.auth.dependencies import (
     current_session,
     desktop_only,
     get_db,
+    require_capability,
     require_csrf,
     require_membership,
 )
 from pdpd.billing.money import format_usd
 from pdpd.db.models.bulk import BulkRun, SavedBulkAction
 from pdpd.db.models.identity import Store, StoreUser
+from pdpd.entitlements import catalog as entitlements
 from pdpd.stores import bulk_buckets as buckets_service
 from pdpd.stores import bulk_evidence as evidence_service
 from pdpd.stores import bulk_forecast as forecast_service
@@ -765,6 +767,7 @@ def open_run(
     payload: RunCreateIn,
     ctx: AuthContext = Depends(current_session),
     _membership: StoreUser = Depends(require_membership),
+    _entitled: str = Depends(require_capability(entitlements.BULK_RUN)),
     _csrf: AuthContext = Depends(require_csrf),
     _desktop: None = Depends(desktop_only),
     db: DbSession = Depends(get_db),
@@ -930,6 +933,7 @@ def start_run(
     run_id: uuid.UUID,
     ctx: AuthContext = Depends(current_session),
     _membership: StoreUser = Depends(require_membership),
+    _entitled: str = Depends(require_capability(entitlements.BULK_RUN)),
     _csrf: AuthContext = Depends(require_csrf),
     _desktop: None = Depends(desktop_only),
     db: DbSession = Depends(get_db),
@@ -970,6 +974,7 @@ def continue_run(
     run_id: uuid.UUID,
     ctx: AuthContext = Depends(current_session),
     _membership: StoreUser = Depends(require_membership),
+    _entitled: str = Depends(require_capability(entitlements.BULK_RUN)),
     _csrf: AuthContext = Depends(require_csrf),
     _desktop: None = Depends(desktop_only),
     db: DbSession = Depends(get_db),

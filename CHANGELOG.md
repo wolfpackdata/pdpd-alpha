@@ -12,6 +12,27 @@ the scannable one.
 
 ### Added
 
+- **Tiers, store-scoped seats, and the entitlement boundary (M7 unit 1):** what a tier *is*, what
+  it *entitles*, and one place that decides. The tier lives on the **store**, never the account
+  (spec 01 §19), so two stores under one account sit on different tiers at once and neither leaks
+  the other's abilities — proved over the API, not asserted. `pdpd.entitlements` is the single
+  authority: a pure catalog (free / trial / tier 1–3, the free band of **5 seats / 1 store /
+  unlimited edits**, and the capability sets) plus a store-facing authority that resolves the tier,
+  expires a trial **at read time** rather than by a sweep, and answers every gate. Endpoints hold a
+  `require_capability` dependency and invent no rules of their own; the free tier's refusal is a
+  server-side **403 on the request itself**, so a client that lies gains nothing — the acceptance
+  test drives it with hand-rolled calls rather than through the SPA. Money is not duplicated: the
+  tier's unit price and cap defaults are read from M6's table (`billing.pricing`), with `trial`
+  priced and capped as tier 3 by rule and `free` carrying the dearest price it should never reach.
+  Seats are store-scoped and the band refuses **before writing** with the limit, the current count
+  and the remedies that would satisfy it (codes only — the client authors the words). A downgrade
+  is the *same two writes* as an upgrade — one column and one audit row, with no direction branch
+  for a cleanup to be added to — and the test reads every version, metric and ledger row out of
+  Postgres before and after and compares them value for value; the append-only triggers of ADR 0002
+  refuse the deletion independently, so "downgrade keeps everything" is structural rather than
+  untested. Migration `0019` makes `store.tier` NOT NULL, defaulted to `free`, CHECK-constrained to
+  the catalog, and a trial without an end date unrepresentable. Refs #87.
+
 - **The bulk surfaces and the M6 acceptance flow (M6 unit 4):** the milestone made legible to a
   merchant. The setup wizard (target selection, the always-present autosave, named saved setups)
   with the **evidence gate** step — a page picked, an attestation the merchant *looked at it on
@@ -52,6 +73,29 @@ the scannable one.
   on the fixture corpus. Refs #78.
 
 ### Fixed
+
+- **A free store could publish to its live storefront through revert (M7 unit 1).** `revert` is
+  entitled on every tier by rule, and its target was resolved with no filter on version *kind* — so
+  a saved **draft**, which the editor mints on the free tier, was a legal revert target, and
+  reverting to one ran the real publish pipeline. Measured over the API on database rows: a store
+  downgraded to `free` was refused `POST /publish/pdps/{id}` with 403 `capability_not_entitled` and
+  then published the very same brand-new copy with 200 through
+  `POST /pdps/{id}/revert`. The same path was also an **unmetered** publish on a *paid* store —
+  `usage_event` and `credit_ledger` both stayed empty while a `kind='published'` row appeared —
+  which is a breach of *exactly one credit event per published page*, since a revert bills nothing
+  by rule. A revert target must now be a version that was **live** (`baseline` or `published`);
+  a draft is refused 400 `not_a_revert_target` before any adapter call. Ry's ruling that revert
+  stays entitled after a downgrade is untouched: reverting to a version that *was* live still
+  works on every tier. Refs #87.
+
+- **Pricing, caps and the metrics sale window read the tier the gates read (M7 unit 1).**
+  `credits.store_tier` and the metrics worker's population refresh each read `store.tier` raw
+  rather than resolving it, so an **expired trial** kept tier 3's $0.005 unit price, its $100 daily
+  cap and the paid 2-year sale window while every entitlement gate already treated the store as
+  free — pdpd's two halves disagreeing about what a merchant is on. Both now resolve through
+  `entitlements.authority`, and the authority's docstrings no longer claim more than is true: the
+  one place the raw column is still read is `store_entitlement_view`'s `recorded_tier`, which is
+  reported and never decided on. Refs #87.
 
 - **The Bulk edits tab is no longer a dead end on a store's *first* visit (M6 unit 4).** The same
   defect one step earlier than the evidence-gate one below, and worse: it needed only a **new**

@@ -49,6 +49,26 @@ def apply_migrations(config: InstanceConfig, password: str) -> None:
     upgrade_to_head(config, password)
 
 
+def set_store_tier(engine, store_id, tier: str) -> None:
+    """Put a store on ``tier`` directly (M7 unit 1, issue #87).
+
+    Every store is born on **free** (:func:`pdpd.stores.connect.complete_read_connection`), and free
+    does not entitle the platform-publish, bulk or credit-pre-buy surfaces. A test that exercises
+    one of those is testing a *paid* store, so it says so — here, in one line, rather than by
+    accident. Tests use the ORM rather than the tier endpoint on purpose: the endpoint has its own
+    dedicated coverage, and a test of publishing should not fail because tier-setting broke.
+    """
+    import uuid as _uuid
+
+    from pdpd.db.models.identity import Store
+    from pdpd.db.session import build_sessionmaker
+
+    sid = store_id if isinstance(store_id, _uuid.UUID) else _uuid.UUID(str(store_id))
+    with build_sessionmaker(engine)() as db:
+        db.get(Store, sid).tier = tier
+        db.commit()
+
+
 def free_port() -> int:
     """Grab a currently-free localhost TCP port (races are vanishingly unlikely in tests)."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:

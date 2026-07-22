@@ -11,7 +11,13 @@ The chain, smallest to largest:
 * :func:`require_admin` — that seat's role is ``admin``. 403 for a ``regular`` member.
 * :func:`require_metrics_visibility` — admin, or a ``regular`` member an admin has granted
   metrics access (R7 Q25). 403 otherwise — the server-side half of the admin-by-default split.
+* :func:`require_capability` — the store's **tier** entitles the capability
+  (:mod:`pdpd.entitlements`). 403 with a coded payload otherwise.
 * :func:`count_seats` — seats on a store (the seat-band count).
+
+Role and entitlement are different questions and are asked separately on purpose: *"is this person
+allowed to do it"* is a seat, *"has this store bought it"* is a tier. A route that needs both holds
+both dependencies, and neither one implies the other.
 
 The store-scoped guards read ``store_id`` from the path, so the tenant boundary is enforced by
 construction: no route reaches store data without one of these having run.
@@ -34,6 +40,8 @@ from pdpd.auth.oidc import OidcProvider
 from pdpd.auth.sessions import load_valid_session
 from pdpd.db.models.identity import StoreUser, User
 from pdpd.db.models.session import Session as SessionRow
+from pdpd.entitlements.authority import EntitlementDenied, assert_entitled
+from pdpd.entitlements.catalog import CAPABILITIES
 
 SESSION_COOKIE = "pdpd_session"
 CSRF_COOKIE = "pdpd_csrf"
@@ -175,3 +183,38 @@ def require_metrics_visibility(
     if membership.role == "admin" or membership.metrics_visibility:
         return membership
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="metrics access not granted")
+
+
+# --- tier-scoped authorization (the entitlement gate) -----------------------------------
+def entitlement_error(denied: EntitlementDenied) -> HTTPException:
+    """Turn a refusal from the authority into the HTTP shape, unchanged.
+
+    403, and the authority's **codes** as the detail — never a sentence (D-023). The client owns the
+    words a merchant reads; the server owns the fact, the numbers, and the remedies that satisfy it.
+    """
+    return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=denied.payload())
+
+
+def require_capability(capability: str):
+    """Build a dependency that admits a request only if the path's store is entitled.
+
+    Every gated route holds one of these, and **no route decides for itself**: the rule is
+    :func:`pdpd.entitlements.authority.assert_entitled`, here as everywhere. A client-side check is
+    a rendering decision — this is the one that stops a hand-rolled request, which is the only kind
+    that matters.
+    """
+    if capability not in CAPABILITIES:  # a typo'd gate must fail at import, not deny a merchant
+        raise ValueError(f"unknown capability: {capability!r}")
+
+    def _dependency(
+        store_id: uuid.UUID,
+        _membership: StoreUser = Depends(require_membership),
+        db: DbSession = Depends(get_db),
+    ) -> str:
+        try:
+            assert_entitled(db, store_id=store_id, capability=capability)
+        except EntitlementDenied as exc:
+            raise entitlement_error(exc) from exc
+        return capability
+
+    return _dependency

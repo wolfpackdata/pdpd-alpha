@@ -76,6 +76,7 @@ from pdpd.db.models.catalog import CssTemplate, Pdp
 from pdpd.db.models.versions import PdpVersion
 from pdpd.seams.blobstore import BlobStore
 from pdpd.seams.model_gateway import ModelGateway
+from pdpd.stores import bulk_sample as sample_service
 from pdpd.stores import publish as publish_service
 from pdpd.stores import versions as version_queries
 
@@ -102,6 +103,7 @@ __all__ = [
     "visible_text",
     "check_css_consistency",
     "measure_divergence",
+    "measure_diff_magnitude",
     "load_evidence",
     "build_candidate",
     "publish_page",
@@ -190,6 +192,17 @@ class PageResult:
     detail: str
     version_id: uuid.UUID | None = None
     judge_tier: int | None = None
+    #: How far the publish moved this page's prose (:func:`measure_diff_magnitude`). ``None``
+    #: where nothing was published and there is therefore nothing to compare.
+    diff_magnitude: float | None = None
+    #: The confidence-sample stratum that took this page, or ``None``. Set **inside** the page's
+    #: publish transaction, because it is the same decision as "do not bill this page".
+    sample_stratum: str | None = None
+
+    @property
+    def sampled(self) -> bool:
+        return self.sample_stratum is not None
+
     #: The measured checks, kept for the report and for tests to assert against.
     css: CssConsistency | None = None
     divergence: Divergence | None = None
@@ -222,6 +235,24 @@ def _weighted_jaccard(left: Counter, right: Counter) -> float:
     intersection = sum(min(left[k], right[k]) for k in keys)
     union = sum(max(left[k], right[k]) for k in keys)
     return intersection / union if union else 1.0
+
+
+def measure_diff_magnitude(before: str, after: str) -> float:
+    """How far a publish moved the page's prose: ``0.0`` identical … ``1.0`` nothing in common.
+
+    The *"largest diffs"* stratum of the confidence sample (spec 01 §12.8) needs a number, and
+    this is it — ``1 - SequenceMatcher.ratio()`` over the two bodies' **visible text**, so the
+    measure tracks what a merchant would read as changed rather than markup churn they would
+    never see. Recorded per page on ``bulk_page_outcome.diff_magnitude`` at publish time, because
+    it is measured against the body that was live *then*; recomputing it later would compare
+    against a page that has since moved.
+    """
+    from difflib import SequenceMatcher
+
+    left, right = visible_text(before), visible_text(after)
+    if not left and not right:
+        return 0.0
+    return 1.0 - SequenceMatcher(None, left, right).ratio()
 
 
 def check_css_consistency(
@@ -510,6 +541,9 @@ def record_outcome(
         outcome=result.outcome,
         version_id=result.version_id,
         judge_tier=result.judge_tier,
+        diff_magnitude=result.diff_magnitude,
+        sampled=result.sampled,
+        sample_stratum=result.sample_stratum,
         detail=result.detail,
     )
     db.add(row)
@@ -557,6 +591,9 @@ def publish_page(
     gateway: ModelGateway,
     user_id: uuid.UUID,
     has_stylesheet: bool,
+    bucket_id: uuid.UUID | None = None,
+    sampler: sample_service.RunSampler | None = None,
+    revenue: dict[uuid.UUID, float] | None = None,
 ) -> PageResult:
     """Run the whole per-page pipeline for one page and return what happened.
 
@@ -650,6 +687,32 @@ def publish_page(
         )
 
     # 5–7. Judge → field-scoped push → read-back → version commit + meter, one transaction shape.
+    #
+    # The confidence sample is decided **here**, inside that transaction, by the closure below:
+    # the judge's verdict is in hand, so a page can be offered to the strata that need it
+    # (near-miss) and to the ones measured earlier (diff, bucket, template, revenue) at the one
+    # moment when saying "this page is a sample page" also means "do not write its debit". A
+    # sampled page therefore has **zero** credit events — not a debit and a refund (spec 01
+    # §12.7).
+    diff_magnitude = measure_diff_magnitude(live_body, turn.new_body)
+    decision: dict[str, str | None] = {"stratum": None}
+
+    def _meter_decision(verdict) -> bool:
+        if sampler is None:
+            return True
+        decision["stratum"] = sampler.offer(
+            sample_service.PageSignals(
+                pdp_id=pdp.id,
+                bucket_id=bucket_id,
+                template_ref=pdp.template_ref,
+                diff_magnitude=diff_magnitude,
+                judge_tier=verdict.tier_reached,
+                judge_outcome=verdict.outcome,
+                revenue=(revenue or {}).get(pdp.id),
+            )
+        )
+        return decision["stratum"] is None
+
     try:
         outcome = publish_service.publish_pdp(
             db,
@@ -660,7 +723,9 @@ def publish_page(
             blobs=blobs,
             gateway=gateway,
             candidate_fields={_BODY_FIELD: turn.new_body},
-            intent=publish_service.PublishIntent(bulk_run_id=run.id),
+            intent=publish_service.PublishIntent(
+                bulk_run_id=run.id, meter_decision=_meter_decision
+            ),
         )
     except RateBudgetExceeded:
         raise
@@ -674,12 +739,21 @@ def publish_page(
         )
 
     tier = outcome.verdict.tier_reached if outcome.verdict is not None else None
+    status = outcome_for_publish_status(outcome.status)
     return PageResult(
         pdp_id=pdp.id,
-        outcome=outcome_for_publish_status(outcome.status),
+        outcome=status,
         detail=f"{outcome.status}: {outcome.message}",
         version_id=outcome.version.id if outcome.version is not None else None,
         judge_tier=tier,
+        # Measured against the body that was live at the pre-flight read — the change the merchant
+        # would see. Only for a page that actually published: on any other outcome there is no
+        # new body, and an unmeasured diff is absent rather than zero.
+        diff_magnitude=(diff_magnitude if status == PUBLISHED else None),
+        # The sampler only ever runs at the commit, so a page that did not publish cannot be in
+        # the sample — which is right: a confidence sample of pages pdpd refused to touch would
+        # be the review bucket wearing another name.
+        sample_stratum=(decision["stratum"] if status == PUBLISHED else None),
         css=css,
         divergence=divergence,
     )

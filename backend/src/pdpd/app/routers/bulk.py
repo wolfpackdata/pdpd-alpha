@@ -27,6 +27,12 @@ and the database's ``ck_bulk_run_evidence_gate`` backs it up if a future route f
   never move.
 * ``GET      /stores/{id}/bulk-runs/{run_id}/report`` — published / skipped / failed **by bucket**,
   the route to the review bucket, and the per-page judge-tier split (spec 01 §12.9).
+* ``GET      /stores/{id}/bulk-runs/{run_id}/forecast`` — the pre-run cost forecast against the
+  store's caps and, when a breach is predicted, the three doors (spec 01 §12.4).
+* ``GET      /stores/{id}/bulk-runs/{run_id}/reconciliation`` — forecast vs. what the **credit
+  ledger** actually holds, compared against the run's own per-page record.
+* ``GET      /stores/{id}/bulk-runs/{run_id}/sample`` — the confidence sample and why each page is
+  in it (spec 01 §12.8).
 
 Publishing at catalog scale is a desktop action, so the mutating routes are ``desktop_only`` in the
 same spirit as publish (spec 01 §18) — reads are not, so the mobile activity view can watch a run.
@@ -51,11 +57,14 @@ from pdpd.auth.dependencies import (
     require_csrf,
     require_membership,
 )
+from pdpd.billing.money import format_usd
 from pdpd.db.models.bulk import BulkRun, SavedBulkAction
 from pdpd.db.models.identity import Store, StoreUser
 from pdpd.stores import bulk_buckets as buckets_service
 from pdpd.stores import bulk_evidence as evidence_service
+from pdpd.stores import bulk_forecast as forecast_service
 from pdpd.stores import bulk_progress as progress_service
+from pdpd.stores import bulk_sample as sample_service
 from pdpd.stores import bulk_setup as setup_service
 
 router = APIRouter(prefix="/stores", tags=["bulk"])
@@ -238,7 +247,138 @@ class RunReportOut(BaseModel):
     judge: JudgeAccountingOut
 
 
+class DoorOut(BaseModel):
+    """One of the three doors out of a predicted cap breach (spec 01 §12.4)."""
+
+    kind: str
+    available: bool
+    headline: str
+    pages_now: int | None
+    pages_remaining: int | None
+    credit_needed_micros: int | None
+    price_micros: int | None
+
+
+class ForecastOut(BaseModel):
+    """The pre-run forecast: what this run costs at most, against the store's caps.
+
+    The page count is broken out (``plan_pages`` minus ``already_settled_pages`` minus the
+    evidence page) so a merchant can audit the number rather than take it — pdpd states no number
+    it cannot show the arithmetic for.
+    """
+
+    run_id: str
+    tier: str | None
+    billable_pages: int
+    plan_pages: int
+    already_settled_pages: int
+    evidence_page_excluded: bool
+    unit_price_micros: int
+    unit_price_display: str
+    forecast_micros: int
+    forecast_display: str
+    #: Pages the confidence sample is budgeted to hand over free, and the forecast if it does.
+    sample_budget_pages: int
+    forecast_after_sample_micros: int
+    balance_micros: int
+    caps_removed: bool
+    daily_cap_micros: int
+    daily_spent_micros: int
+    monthly_cap_micros: int
+    monthly_spent_micros: int
+    breach_predicted: bool
+    binding_cap: str | None
+    pages_before_cap: int | None
+    doors: list[DoorOut]
+
+
+class ReconciliationOut(BaseModel):
+    """Forecast against what the credit ledger actually holds for this run."""
+
+    run_id: str
+    state: str
+    forecast_micros: int
+    forecast_display: str
+    forecast_after_sample_micros: int
+    billed_pages: int
+    billed_micros: int
+    billed_display: str
+    sampled_pages: int
+    #: What the sampled pages would have cost — the free look, stated rather than invisible.
+    sampled_value_micros: int
+    published_pages: int
+    unbilled_published_pages: int
+    evidence_page_carried: bool
+    agrees: bool
+    stored_published: int | None
+
+
+class SampledPageOut(BaseModel):
+    pdp_id: str
+    bucket_id: str | None
+    version_id: str | None
+    #: **Why** this page is in front of you — the stratum that selected it.
+    stratum: str
+    diff_magnitude: float | None
+    judge_tier: int | None
+
+
+class SampleOut(BaseModel):
+    """The confidence sample (spec 01 §12.8) — presented as a sample, never as the safety net."""
+
+    run_id: str
+    size: int
+    target: int
+    cap: int
+    plan_pages: int
+    published_pages: int
+    #: Zero, always — no debit is ever written for a sampled page.
+    billed_micros: int
+    strata_measured: list[str]
+    #: Strata pdpd had no data for — stated rather than silently empty.
+    strata_unmeasured: list[str]
+    pages: list[SampledPageOut]
+
+
 # --- helpers -----------------------------------------------------------------------------------
+def _forecast_out(f: forecast_service.RunForecast) -> ForecastOut:
+    return ForecastOut(
+        run_id=str(f.run_id),
+        tier=f.tier,
+        billable_pages=f.billable_pages,
+        plan_pages=f.plan_pages,
+        already_settled_pages=f.already_settled_pages,
+        evidence_page_excluded=f.evidence_page_excluded,
+        unit_price_micros=f.unit_price_micros,
+        unit_price_display=format_usd(f.unit_price_micros),
+        forecast_micros=f.forecast_micros,
+        forecast_display=f.forecast_display,
+        sample_budget_pages=f.sample_budget_pages,
+        forecast_after_sample_micros=f.forecast_after_sample_micros,
+        balance_micros=f.spend.balance_micros,
+        caps_removed=f.spend.caps_removed,
+        daily_cap_micros=f.spend.daily.cap_micros,
+        daily_spent_micros=f.spend.daily.spent_micros,
+        monthly_cap_micros=f.spend.monthly.cap_micros,
+        monthly_spent_micros=f.spend.monthly.spent_micros,
+        breach_predicted=f.breach_predicted,
+        binding_cap=f.binding_cap,
+        pages_before_cap=f.pages_before_cap,
+        doors=[
+            DoorOut(
+                kind=d.kind,
+                available=d.available,
+                headline=d.headline,
+                pages_now=d.pages_now,
+                pages_remaining=d.pages_remaining,
+                credit_needed_micros=d.credit_needed_micros,
+                price_micros=d.price_micros,
+            )
+            for d in f.doors
+        ],
+    )
+
+
 def _rule(payload: SelectionRuleIn) -> setup_service.SelectionRule:
     try:
         return setup_service.SelectionRule(kind=payload.kind, value=payload.value)
@@ -757,6 +897,107 @@ def read_run_report(
             unjudged=progress.escalation.unjudged,
             tier1_only_rate=progress.escalation.tier1_only_rate,
         ),
+    )
+
+
+# --- money: the forecast, the reconciliation, the confidence sample ---------------------------
+@router.get("/{store_id}/bulk-runs/{run_id}/forecast", response_model=ForecastOut)
+def read_run_forecast(
+    store_id: uuid.UUID,
+    run_id: uuid.UUID,
+    _ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    db: DbSession = Depends(get_db),
+):
+    """The pre-run cost forecast against the store's caps, and the three doors (spec 01 §12.4).
+
+    The number is :func:`pdpd.billing.pricing.charge_micros` over the run's **billable plan** —
+    the same function the meter calls once per published page, which is why *"the pre-flight
+    estimate and the cap forecast are the same numbers"* (§15) is a property rather than a
+    coincidence. The doors appear only when a breach is actually predicted: three choices offered
+    against a cap that is not going to break would be an invented problem.
+    """
+    run = _load_run(db, store_id, run_id)
+    forecast = forecast_service.forecast_run(db, run=run)
+    out = _forecast_out(forecast)
+    db.commit()  # the caps row is created on first read
+    return out
+
+
+@router.get("/{store_id}/bulk-runs/{run_id}/reconciliation", response_model=ReconciliationOut)
+def read_run_reconciliation(
+    store_id: uuid.UUID,
+    run_id: uuid.UUID,
+    _ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    db: DbSession = Depends(get_db),
+):
+    """What was forecast against what the **ledger** actually holds (spec 01 §12.4/§12.9).
+
+    The actual side is summed from ``credit_ledger`` and the page side counted from
+    ``bulk_page_outcome`` — two independent records, compared. ``agrees`` is that comparison, and
+    it holds for a run a human stopped as well as one that ran to the end.
+    """
+    run = _load_run(db, store_id, run_id)
+    rec = forecast_service.reconcile_run(db, run=run)
+    return ReconciliationOut(
+        run_id=str(rec.run_id),
+        state=rec.run_state,
+        forecast_micros=rec.forecast_micros,
+        forecast_display=rec.forecast_display,
+        forecast_after_sample_micros=rec.forecast_after_sample_micros,
+        billed_pages=rec.billed_pages,
+        billed_micros=rec.billed_micros,
+        billed_display=rec.billed_display,
+        sampled_pages=rec.sampled_pages,
+        sampled_value_micros=rec.sampled_value_micros,
+        published_pages=rec.published_pages,
+        unbilled_published_pages=rec.unbilled_published_pages,
+        evidence_page_carried=rec.evidence_page_carried,
+        agrees=rec.agrees,
+        stored_published=rec.stored_published,
+    )
+
+
+@router.get("/{store_id}/bulk-runs/{run_id}/sample", response_model=SampleOut)
+def read_run_sample(
+    store_id: uuid.UUID,
+    run_id: uuid.UUID,
+    _ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    db: DbSession = Depends(get_db),
+):
+    """The run's confidence sample — the pages it published for your look, free (spec 01 §12.8).
+
+    Presented as a confidence sample and labelled as one: every page carries the **stratum that
+    selected it**, and ``strata_unmeasured`` names the strata that had no data to contribute, so a
+    merchant is never left to assume a page was chosen for a reason pdpd could not measure. Read
+    only — membership was decided page by page as the run published, inside each page's own
+    transaction, which is what makes ``billed_micros`` zero rather than refunded.
+    """
+    run = _load_run(db, store_id, run_id)
+    sample = sample_service.read_sample(db, run=run)
+    return SampleOut(
+        run_id=str(sample.run_id),
+        size=sample.size,
+        target=sample.target,
+        cap=sample.cap,
+        plan_pages=sample.plan_pages,
+        published_pages=sample.published_pages,
+        billed_micros=sample.billed_micros,
+        strata_measured=list(sample.strata_measured),
+        strata_unmeasured=list(sample.strata_unmeasured),
+        pages=[
+            SampledPageOut(
+                pdp_id=str(p.pdp_id),
+                bucket_id=str(p.bucket_id) if p.bucket_id else None,
+                version_id=str(p.version_id) if p.version_id else None,
+                stratum=p.stratum,
+                diff_magnitude=p.diff_magnitude,
+                judge_tier=p.judge_tier,
+            )
+            for p in sample.pages
+        ],
     )
 
 

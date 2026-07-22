@@ -12,6 +12,18 @@ the scannable one.
 
 ### Fixed
 
+- **The `_credit_events` test helper no longer under-checks the "a revert costs nothing"
+  guarantee:** the helper's docstring claimed to collect *credit* events while its query filtered
+  `kind == 'publish'` only, so a path that began billing a revert under `model_call`,
+  `platform_call`, `judge` — or, now, under `credit_ledger` — would have satisfied a "zero credit
+  events" assertion while charging the merchant. **Both** remedies the issue offered are applied:
+  the helper is renamed `_publish_meter_events` with a docstring narrowed to what it actually
+  queries (honest at the call site), **and** a new `_billable_ledger` helper measures the whole
+  billable surface — every `usage_event` kind and every `credit_ledger` kind, grouped — which the
+  single-page and bulk revert assertions now snapshot before and compare after. A revert that
+  started emitting *any* billable event turns the suite red instead of leaving it green.
+  Refs #62. Refs #77.
+
 - **Stop now stops a run inside the bucket it is publishing, and the worker cannot erase it (M6
   unit 2):** `POST …/bulk-runs/{id}/stop` is offered on a `running` run, but the worker never
   re-read the run's state inside its per-page loop and both of its terminal writes were
@@ -157,6 +169,60 @@ the scannable one.
   Refs #71. Refs #66. Refs #62.
 
 ### Added
+
+- **The meter, the spend caps, the breach forecast, the confidence sample, and credit purchase
+  (M6 unit 3):** money (spec 01 §12.4/§12.7/§12.8 + §15, spec 03 §5, planning 05). Five things
+  land together because each of them is only true if the others are:
+  - **One credit event per PDP successfully published in a bulk run — never zero, never two.** The
+    `credit_ledger` debit is written in the **same transaction as the version commit**, beside the
+    row it names, so a worker killed anywhere leaves a page either published-and-billed-once or
+    not-started-and-not-billed. Never-two is enforced three times over: the per-page
+    `bulk_page_outcome` anchor a resumed run consults, the shared transaction boundary, and a
+    partial unique index on `(store_id, version_id) WHERE kind = 'meter_debit'` that refuses a
+    second debit even if the first two were wrong. Measured under a killed-and-resumed claim:
+    12 published pages, 12 outcome rows, 11 debits and 1 sampled page — no page twice.
+  - **`credit_ledger` is append-only and credits never expire.** Append-only is a database trigger
+    (`UPDATE`/`DELETE` raise), not a convention, so a balance can only ever be re-derived by adding
+    rows. There is **no expiry column and no sweep** — the ruled promise (planning 05 §4) is kept by
+    having nowhere to write an expiry, and a test fails if a future migration adds one.
+  - **Spend caps are the merchant's brake, never null and never zero.** One `spend_cap` row per
+    store, seeded from the tier defaults on first read (so a store that never opened settings still
+    has one), `> 0` CHECKs on both columns, and removal as the explicit recorded `caps_removed`
+    flag with who and when.
+  - **A cap breach is predicted, never hit.** The forecast and the meter call the *same* function —
+    `pricing.charge_micros`, integer micro-USD, never a float — so *"the pre-flight estimate and the
+    cap forecast are the same numbers"* (§15) is a property rather than two code paths agreeing.
+    A predicted breach offers the three doors of §12.4 (pre-buy at 25% off · run to the cap with the
+    remainder returned as a **named saved bulk action** · save and go get approval), each carrying
+    measured numbers. In flight the worker asks the ledger, between pages, whether the *next*
+    page's charge fits the remaining headroom — never whether the total has been exceeded — so the
+    run halts at `stopped_at_cap` one page short with no half-published page. Measured with room
+    for exactly two pages of four: two published, two untouched on the storefront, spend equal to
+    the cap and never over it, and a remainder saved action carrying the run's own approved rule,
+    exemplar and a measured cost estimate.
+  - **The confidence sample bills nothing — zero credit events, not a debit and a refund.**
+    Membership is decided **inside each page's own publish transaction**, with the judge's verdict
+    in hand, so a sampled page's debit is simply never written. Stratified on measured signals with
+    stated policy lines (judge near-misses, large diffs, top-revenue SKUs, one per bucket/template,
+    a couple seeded-random), each sampled page recording **which** stratum chose it; a stratum the
+    store has no data for contributes nothing and the report says so. Bounded twice — ~25 and never
+    more than a tenth of the run's plan — so it never grows with the batch and is never *the* batch.
+    Resume-safe: the sampler is rebuilt from the sample rows the run already has.
+  - **Stripe credit purchase, TEST MODE ONLY.** Checkout behind a payment seam (the stub gateway
+    runs locally and in the suite — no key, no network), and a webhook whose **signature is the
+    authentication**: HMAC over `"<t>.<raw body>"`, constant-time, with a replay window. A bad or
+    stale signature is 401 and stores nothing; a replayed delivery — which the provider sends by
+    design — is an idempotent 200 that credits nothing twice. A live key or a live-mode event is
+    refused outright.
+  - **Forecast-vs-actual reconciliation, read from the ledger.** `GET …/bulk-runs/{id}/reconciliation`
+    compares two independent records — `credit_ledger` and `bulk_page_outcome` — against one exact
+    identity: *published = billed + sampled + (the evidence page, if the run carried it)*. It agrees
+    for a run a human **stopped** as well as one that ran to the end, which is what makes M6 unit 2's
+    stopped-totals reconcile checkable rather than merely written down.
+  - New surfaces: `GET /stores/{id}/billing/usage`, `PUT …/billing/caps`,
+    `POST …/billing/caps/remove`, `POST …/billing/credits/checkout`, `POST /billing/webhooks/stripe`,
+    and `GET …/bulk-runs/{id}/forecast` · `…/reconciliation` · `…/sample`. Migration
+    `0018_money_ledger_caps`. Refs #77.
 
 - **The staged rollout engine (M6 unit 2):** the fan-out half of bulk (spec 01 §12.6–12.9). A
   started run is a **queued job that publishes one bucket and stops**: the between-buckets pause is

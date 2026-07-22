@@ -103,6 +103,7 @@ __all__ = [
     "promote_to_named",
     "list_saved_actions",
     "delete_saved_action",
+    "save_remainder_action",
     "Resolution",
     "resolve_at_run_time",
     "ResolutionSummary",
@@ -448,6 +449,46 @@ def promote_to_named(
     db.add(named)
     db.flush()
     return named
+
+
+def save_remainder_action(
+    db: DbSession,
+    *,
+    run: BulkRun,
+    pdp_ids: Sequence[uuid.UUID],
+    label: str,
+    cost_estimate: dict | None = None,
+) -> SavedBulkAction:
+    """The pages a run did not reach, handed back as a **named saved bulk action** (§12.4/§12.7).
+
+    Spec 01 §12.4 promises the remainder of a cap-halted run *"returned as a saved bulk action"*,
+    and this is that return. It carries the **run's own** selection rule — the one the human
+    approved — so re-running it re-resolves against the catalog exactly as any saved action does
+    (an intention, not a work order). Its ``resolved_snapshot`` is the measured remainder: the
+    pages that were in the approved plan and had no outcome row when the cap stopped the run.
+
+    The exemplar reference travels too, so the remainder arrives at the evidence gate already
+    pointing at the page the user verified by hand rather than sending them back to find it.
+    Flushed, not committed — the halt owns the transaction.
+    """
+    label = (label or "").strip()
+    if not label:
+        raise SavedActionError("a named bulk action needs a label")
+    action = SavedBulkAction(
+        store_id=run.store_id,
+        created_by=run.created_by or run.approved_by,
+        status=NAMED,
+        label=label,
+        exemplar_version_id=run.exemplar_version_id,
+        selection_rule_kind=run.selection_rule_kind,
+        selection_rule_params=dict(run.selection_rule_params or {}),
+        resolved_snapshot=_snapshot(list(pdp_ids)),
+        cost_estimate_at_save=cost_estimate,
+        saved_at=dt.datetime.now(dt.UTC),
+    )
+    db.add(action)
+    db.flush()
+    return action
 
 
 def list_saved_actions(

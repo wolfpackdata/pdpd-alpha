@@ -322,6 +322,9 @@ class ReviewPageOut(BaseModel):
     bucket_id: str | None
     bucket_value: str | None
     title: str | None
+    #: Where the page lives on the merchant's store — the review list is a to-do list, and a page
+    #: they cannot go and open is not one they can do anything about.
+    url: str | None
     #: The reason, as a stable name. This is what a UI renders from.
     outcome: str
     #: pdpd's own words for the reason. For a log — never rendered to a person (see above).

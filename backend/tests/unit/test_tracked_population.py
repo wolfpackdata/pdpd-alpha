@@ -44,9 +44,16 @@ def _id() -> uuid.UUID:
         ("Free", False),
         ("FREE", False),
         ("  free  ", False),
-        ("paid", True),
-        ("growth", True),
-        ("starter", True),
+        ("trial", True),
+        ("tier_1", True),
+        ("tier_2", True),
+        ("TIER_3", True),
+        # The tier catalog is **closed** since issue #87 (M7 owns the free/paid boundary, as the
+        # M5 note here always said it would): a string outside it is not a paid tier by default.
+        # It cannot occur in the database either — ``ck_store_tier_known`` refuses it — and if one
+        # ever did, free is the narrower population, so this direction never over-tracks.
+        ("growth", False),
+        ("starter", False),
     ],
 )
 def test_tier_paid_classification(tier, paid) -> None:

@@ -111,6 +111,11 @@ CSS = ".product__description{color:#111}.pdp-note{font-size:14px}"
 #: the unit economics, so the milestone measures it rather than assuming it.
 D2_TIER1_ONLY_FLOOR = 0.95
 
+#: The tier this flow's merchant is on. Bulk is a paid capability (issue #87), so the store has to
+#: be on a paid tier for the run to be reachable at all; tier 1 is the one whose economics this
+#: flow's cap and forecast assertions are written against ($0.01 a page, a $50 daily default).
+ACCEPTANCE_TIER = pricing.TIER_1
+
 
 class Storefront:
     """One pinned mock storefront every router and the worker share.
@@ -178,7 +183,7 @@ def _connect(client: TestClient, csrf: str, engine=None) -> str:
     # Bulk is a paid capability (issue #87): a store is born free and free runs no bulk. This is a
     # paid merchant's flow, so the tier is bought here rather than assumed.
     if engine is not None:
-        set_store_tier(engine, store_id, "tier_3")
+        set_store_tier(engine, store_id, ACCEPTANCE_TIER)
     return store_id
 
 
@@ -365,7 +370,7 @@ def test_m6_acceptance_flow(wired_app, migrated_instance, monkeypatch):
     storefront = Storefront()
     _pin(monkeypatch, storefront)
     client = TestClient(wired_app)
-    unit = pricing.unit_price_micros(None)
+    unit = pricing.unit_price_micros(ACCEPTANCE_TIER)
 
     # --- the instance under test IS a fresh test instance (spec 07 seam) -----------------------
     health = client.get("/health").json()
@@ -519,7 +524,7 @@ def test_m6_acceptance_flow(wired_app, migrated_instance, monkeypatch):
     assert generous["evidence_page_excluded"] is True, "the run publishes nothing to the exemplar"
     assert billable == len(all_gids) - 1
     # THE SAME NUMBER THE METER WILL BILL — the forecast is the meter's own function over the plan.
-    assert generous["forecast_micros"] == pricing.charge_micros(None, billable)
+    assert generous["forecast_micros"] == pricing.charge_micros(ACCEPTANCE_TIER, billable)
     assert generous["breach_predicted"] is False
     assert [d for d in generous["doors"]] == [], "three choices against a cap that will not break"
 

@@ -60,6 +60,14 @@ export function EvidenceGate({ run, candidates, onApprove, busy = false }: Props
         <p className="bulk-settled" role="status">
           {copy.EVIDENCE_DONE(run.evidence.verified_at)}
         </p>
+      ) : candidates.length === 0 ? (
+        // No page in this selection has anything pdpd published still live on it, so there is
+        // nothing the gate could take. Rendering the form anyway is what made this step a dead
+        // end: a control with one blank option and a submit that can never enable. The way out
+        // is stated instead.
+        <p className="bulk-empty" role="status">
+          {copy.EVIDENCE_NO_CANDIDATES}
+        </p>
       ) : (
         <form className="evidence-form" onSubmit={submit}>
           <label className="bulk-label" htmlFor="evidence-page">

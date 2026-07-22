@@ -14,6 +14,8 @@ and the database's ``ck_bulk_run_evidence_gate`` backs it up if a future route f
   run's copy of what was approved is what the diff is measured against).
 * ``POST     /stores/{id}/bulk-runs/{run_id}/scope`` — re-confirm a scope that has since grown, the
   satisfiable half of ``start``'s refusal.
+* ``GET      /stores/{id}/bulk-runs/{run_id}/evidence-candidates`` — the pages the gate would
+  accept, so the *"which page did you check?"* question has answers to offer.
 * ``POST     /stores/{id}/bulk-runs/{run_id}/evidence`` — the exemplar + approval + verified-at, and
   the **re-verification** path for a run whose evidence has since gone stale.
 * ``POST/GET /stores/{id}/bulk-runs/{run_id}/buckets`` — derive / read the buckets.
@@ -90,6 +92,10 @@ class SavedActionOut(BaseModel):
     exemplar_version_id: str | None
     rule: SelectionRuleIn
     snapshot_size: int
+    #: When ``snapshot_size`` was counted. It is a measurement, not a live figure — the rule is
+    #: re-resolved when the run starts, not on this read — so the surface has to be able to say
+    #: *when* pdpd counted rather than implying it counted just now.
+    snapshot_resolved_at: str | None
     saved_at: str
     cost_estimate_at_save: dict | None = None
 
@@ -119,6 +125,16 @@ class EvidenceOut(BaseModel):
     approved_by: str | None
     live_version_id: str | None
     reason: str | None
+
+
+class ExemplarCandidateOut(BaseModel):
+    """One page the merchant could offer as the page they checked."""
+
+    version_id: str
+    pdp_id: str
+    title: str | None
+    url: str | None
+    published_at: str
 
 
 class ResolutionOut(BaseModel):
@@ -440,6 +456,7 @@ def _action_out(row: SavedBulkAction) -> SavedActionOut:
         exemplar_version_id=(str(row.exemplar_version_id) if row.exemplar_version_id else None),
         rule=SelectionRuleIn(kind=rule.kind, value=rule.value),
         snapshot_size=int((row.resolved_snapshot or {}).get("size", 0)),
+        snapshot_resolved_at=(row.resolved_snapshot or {}).get("resolved_at"),
         saved_at=row.saved_at.isoformat(),
         cost_estimate_at_save=row.cost_estimate_at_save,
     )
@@ -759,6 +776,41 @@ def read_run(
 ):
     """The run's state, its evidence status, and the rule **re-resolved now** vs. its snapshot."""
     return _run_out(db, _load_run(db, store_id, run_id))
+
+
+@router.get(
+    "/{store_id}/bulk-runs/{run_id}/evidence-candidates",
+    response_model=list[ExemplarCandidateOut],
+)
+def read_evidence_candidates(
+    store_id: uuid.UUID,
+    run_id: uuid.UUID,
+    limit: int = 50,
+    _ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    db: DbSession = Depends(get_db),
+):
+    """The pages this run's evidence gate would accept — the surface's *pick a page* list.
+
+    Without this the gate is a question with no answers: the screen asks which page the merchant
+    checked and has nothing to offer them. The list is the gate's own four conditions read back
+    (published, live, this store, inside the run's approved scope), so a page offered here is a
+    page ``POST …/evidence`` will take.
+
+    An empty list is a measured state of the store — pdpd has published nothing still live inside
+    this selection — and the surface says so rather than showing an empty control.
+    """
+    run = _load_run(db, store_id, run_id)
+    return [
+        ExemplarCandidateOut(
+            version_id=str(c.version_id),
+            pdp_id=str(c.pdp_id),
+            title=c.title,
+            url=c.url,
+            published_at=c.published_at.isoformat(),
+        )
+        for c in evidence_service.exemplar_candidates(db, run=run, limit=limit)
+    ]
 
 
 @router.post("/{store_id}/bulk-runs/{run_id}/evidence", response_model=RunOut)

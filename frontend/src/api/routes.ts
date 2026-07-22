@@ -216,6 +216,9 @@ const oneRun = (storeId: string, runId: string): string =>
 export const bulkRunPath = oneRun;
 export const bulkRunEvidencePath = (storeId: string, runId: string): string =>
   `${oneRun(storeId, runId)}/evidence`;
+/** The pages the gate would accept — without it, "which page did you check?" has no answers. */
+export const bulkRunEvidenceCandidatesPath = (storeId: string, runId: string): string =>
+  `${oneRun(storeId, runId)}/evidence-candidates`;
 export const bulkRunScopePath = (storeId: string, runId: string): string =>
   `${oneRun(storeId, runId)}/scope`;
 export const bulkRunBucketsPath = (storeId: string, runId: string): string =>

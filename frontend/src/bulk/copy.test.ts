@@ -43,7 +43,8 @@ function everySentence(): string[] {
     copy.BREACH_BODY("daily", 200),
     copy.FORECAST_AT_MOST("$4.79", 479),
     copy.FORECAST_ALREADY_DONE(12),
-    copy.MATCHED_PAGES(480),
+    copy.MATCHED_PAGES(480, "2026-07-20T10:00:00Z"),
+    copy.MATCHED_PAGES(480, null),
     copy.PAGES_AFFORDABLE(200),
     copy.USAGE_BALANCE("$0.50"),
     copy.EVIDENCE_DONE("2026-07-20T11:00:00Z"),
@@ -155,6 +156,17 @@ describe("a gap is a sentence, never a number", () => {
   it("reports a measured rate as a percentage of the pages it actually checked", () => {
     expect(copy.qualityLine(0.98, 200)).toContain("2%");
     expect(copy.qualityLine(0.98, 200)).toContain("200 pages");
+  });
+
+  it("dates a count it took earlier rather than claiming it holds now", () => {
+    // **Counterfactual:** `${pages(n)} match right now` — the shipped sentence — and both
+    // assertions fail. `snapshot_size` is counted when the setup is saved and the read
+    // re-resolves nothing, so "right now" is a present-tense claim about a past measurement.
+    const dated = copy.MATCHED_PAGES(480, "2026-07-20T10:00:00Z");
+    expect(dated).not.toMatch(/right now/i);
+    expect(dated).toContain(new Date("2026-07-20T10:00:00Z").toLocaleString());
+    // And with no measured-at to name, it still refuses the present tense.
+    expect(copy.MATCHED_PAGES(480, null)).toMatch(/matched when pdpd last counted/i);
   });
 
   it("says a range's resemblance is unknown rather than drawing a reassuring zero", () => {

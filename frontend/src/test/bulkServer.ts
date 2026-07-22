@@ -22,6 +22,7 @@ import type {
   BucketPlan,
   BulkRun,
   ConfidenceSample,
+  EvidenceCandidate,
   ReviewBucket,
   RunForecast,
   RunReport,
@@ -47,9 +48,28 @@ export const AUTOSAVE: SavedAction = {
   exemplar_version_id: null,
   rule: { kind: "catalog", value: null },
   snapshot_size: 480,
+  // The count is a measurement with a time on it. The real server re-resolves nothing on this
+  // read, so a surface that renders `snapshot_size` in the present tense is making a claim about
+  // the catalog now out of a number counted then.
+  snapshot_resolved_at: "2026-07-20T10:00:00Z",
   saved_at: "2026-07-20T10:00:00Z",
   cost_estimate_at_save: null,
 };
+
+/**
+ * The pages this run's gate would accept — the server's own list, which is why the surface has
+ * one at all. The real endpoint filters to published-and-still-live versions inside the run's
+ * approved scope; an empty list is the honest "pdpd has published nothing in this selection".
+ */
+export const EVIDENCE_CANDIDATES: EvidenceCandidate[] = [
+  {
+    version_id: EXEMPLAR_VERSION_ID,
+    pdp_id: "pdp-exemplar",
+    title: "Brembo Rotor 01",
+    url: "https://store.example/products/rotor-01",
+    published_at: "2026-07-20T09:00:00Z",
+  },
+];
 
 function buckets(): Bucket[] {
   return [
@@ -342,6 +362,8 @@ export interface BulkServerOptions {
   planOverrides?: Partial<BucketPlan>;
   forecastOverrides?: Partial<RunForecast>;
   usageOverrides?: Partial<Usage>;
+  /** What the gate has to offer. `[]` is the store where nothing published is live in scope. */
+  evidenceCandidates?: EvidenceCandidate[];
   reportOverrides?: Partial<RunReport>;
   reviewOverrides?: Partial<ReviewBucket>;
   sampleOverrides?: Partial<ConfidenceSample>;
@@ -362,6 +384,7 @@ export function installBulkServer(options: BulkServerOptions = {}): BulkServerHa
     planOverrides = {},
     forecastOverrides = {},
     usageOverrides = {},
+    evidenceCandidates = EVIDENCE_CANDIDATES,
     reportOverrides = {},
     reviewOverrides = {},
     sampleOverrides = {},
@@ -452,6 +475,10 @@ export function installBulkServer(options: BulkServerOptions = {}): BulkServerHa
 
     if (method === "POST" && path.endsWith("/bulk-runs")) return json(runBody(), 201);
     if (method === "GET" && path.endsWith(`/bulk-runs/${RUN_ID}`)) return json(runBody());
+
+    if (method === "GET" && path.endsWith("/evidence-candidates")) {
+      return json(evidenceCandidates);
+    }
 
     if (method === "POST" && path.endsWith("/evidence")) {
       // The server, not the client, is what makes the attestation mean anything.

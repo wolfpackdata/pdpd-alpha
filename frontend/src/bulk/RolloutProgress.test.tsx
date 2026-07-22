@@ -60,13 +60,28 @@ describe("the staged rollout stops between ranges, and says so", () => {
   });
 
   it("never reports a page it has not reached as a page that passed", () => {
-    // **Counterfactual:** drop the "Not reached yet" column and show `size − published` as a
-    // remainder with no explanation, and this fails on both assertions — a merchant would read
-    // 280 untouched pages as 280 pages pdpd had been through.
+    // **Counterfactual:** render `size − published` in the "Not reached yet" column instead of the
+    // counted `remaining`. The row that catches it is the **settled** one, and only that one:
+    //
+    // * Air Filters is 180 / published 0 / remaining 180 — the counted number and the inferred
+    //   number are the same, so this row cannot tell the two apart on its own;
+    // * Brake Rotors is 200 / published 198 / skipped 2 / remaining **0** — every page reached.
+    //   The inference renders **2** there, telling a merchant two pages were never reached when
+    //   all 200 were, and pdpd would be stating a figure it never counted.
+    //
+    // So both rows are read by column, not by "is this number on the row somewhere".
     renderProgress();
-    const rows = screen.getAllByRole("row");
-    const airFilters = rows.find((r) => r.textContent?.includes("Air Filters")) as HTMLElement;
-    expect(within(airFilters).getByText("180")).toBeInTheDocument();
+    const cellsOf = (range: string) => {
+      const row = screen
+        .getAllByRole("row")
+        .find((r) => r.textContent?.includes(range)) as HTMLElement;
+      return within(row)
+        .getAllByRole("cell")
+        .map((c) => c.textContent);
+    };
+    // Status, Published, Left for you, Couldn't finish, Not reached yet.
+    expect(cellsOf("Air Filters")).toEqual(["Not started", "0", "0", "0", "180"]);
+    expect(cellsOf("Brake Rotors")).toEqual(["Done", "198", "2", "0", "0"]);
     expect(screen.getByText(/not checked and passed, just untouched/i)).toBeInTheDocument();
   });
 

@@ -600,6 +600,9 @@ def test_every_mutating_bulk_route_is_refused_on_the_mobile_surface(scenario):
         "GET /bulk-runs/{id}/report": client.get(
             f"/stores/{store}/bulk-runs/{run_id}/report", headers=mobile
         ),
+        "GET /bulk-runs/{id}/evidence-candidates": client.get(
+            f"/stores/{store}/bulk-runs/{run_id}/evidence-candidates", headers=mobile
+        ),
     }
     assert {route: r.status_code for route, r in reads.items()} == {
         route: 200 for route in reads
@@ -1224,3 +1227,110 @@ def test_the_evidence_must_be_a_page_the_run_will_publish_to(scenario):
     report = client.get(f"/stores/{store}/bulk-runs/{run_id}").json()
     assert report["state"] == "pending_evidence"
     assert report["can_fan_out"] is False
+
+
+# --- the gate's own list of answers ---------------------------------------------------------------
+def test_the_evidence_gate_offers_exactly_the_pages_it_would_accept(scenario):
+    """*"Which page did you check?"* is a question, so the API has to be able to answer it.
+
+    **Counterfactual:** delete ``/evidence-candidates`` and the surface asking that question has
+    nothing to put in the control — which is precisely how it shipped and was caught. The four
+    conditions asserted below are the gate's own, so the list cannot offer a page
+    ``POST …/evidence`` would refuse.
+    """
+    store, db = scenario["store_id"], scenario["db"]
+    pdp_ids = scenario["pdp_ids"]
+
+    # A draft, and a published version that has since been superseded. Neither is evidence.
+    db.add(
+        PdpVersion(
+            store_id=uuid.UUID(store),
+            pdp_id=uuid.UUID(pdp_ids[1]),
+            content_hash="d" * 64,
+            fields={},
+            kind="draft",
+            provenance="pdpd_push",
+        )
+    )
+    superseded = PdpVersion(
+        store_id=uuid.UUID(store),
+        pdp_id=uuid.UUID(pdp_ids[2]),
+        content_hash="0" * 64,
+        fields={},
+        kind="published",
+        provenance="pdpd_push",
+    )
+    db.add(superseded)
+    db.flush()
+    superseded.live_until = superseded.live_from
+    db.commit()
+
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+    listed = scenario["client"].get(f"/stores/{store}/bulk-runs/{run_id}/evidence-candidates")
+    assert listed.status_code == 200, listed.text
+    body = listed.json()
+
+    assert [c["version_id"] for c in body] == [scenario["exemplar_version_id"]], (
+        "only the published version that is still live is a page a merchant could have looked at"
+    )
+    only = body[0]
+    assert only["pdp_id"] == pdp_ids[0]
+    assert only["title"] == "Bulk product 0"
+    assert only["url"] == "https://bulk.example/products/b-0"
+    assert only["published_at"]
+
+    # And the offer is good: the gate takes the page the list handed over.
+    taken = scenario["client"].post(
+        f"/stores/{store}/bulk-runs/{run_id}/evidence",
+        json={"exemplar_version_id": only["version_id"], "approved": True},
+        headers=_headers(scenario),
+    )
+    assert taken.status_code == 200, taken.text
+    assert taken.json()["state"] == "approved"
+
+
+def test_a_page_outside_the_selection_is_not_offered_as_evidence(scenario):
+    """The list is scoped to the run, because the gate is (see the test above this section).
+
+    **Counterfactual:** drop the scope filter and this run is offered the very version the gate
+    refuses with *"not in this run's selection"* — a dead end dressed up as a choice.
+    """
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "title_pattern", "value": "Bulk product 1"}).json()
+    assert action["snapshot_size"] == 1
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+
+    listed = scenario["client"].get(f"/stores/{store}/bulk-runs/{run_id}/evidence-candidates")
+    assert listed.status_code == 200, listed.text
+    assert listed.json() == [], "pdpd has published nothing still live inside this selection"
+
+
+def test_a_saved_setup_reports_when_its_count_was_measured(scenario):
+    """``snapshot_size`` is a measurement, and the response carries the moment it was taken.
+
+    **Counterfactual:** leave ``snapshot_resolved_at`` off the response and the only honest thing
+    the surface can say about the count is nothing — which is how it came to say *"N pages match
+    right now"* about a number counted at some earlier time. A page added afterwards is the proof:
+    the re-read still answers the saved count, unchanged, with the same measured-at.
+    """
+    store, db = scenario["store_id"], scenario["db"]
+    saved = _put_autosave(scenario, {"kind": "catalog"}).json()
+    assert saved["snapshot_size"] == 4
+    measured_at = saved["snapshot_resolved_at"]
+    assert measured_at, "a count with no measured-at cannot be stated honestly"
+
+    db.add(
+        Pdp(
+            store_id=uuid.UUID(store),
+            platform_product_id="gid://shopify/Product/9999",
+            sku="B-late",
+            title="Bulk product late",
+            url="https://bulk.example/products/b-late",
+        )
+    )
+    db.commit()
+
+    again = scenario["client"].get(f"/stores/{store}/bulk/autosave").json()
+    assert again["snapshot_size"] == 4, "the read re-resolves nothing — it re-reads the row"
+    assert again["snapshot_resolved_at"] == measured_at

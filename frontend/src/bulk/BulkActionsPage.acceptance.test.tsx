@@ -16,25 +16,77 @@ import { installBulkServer, STORE_ID, EXEMPLAR_VERSION_ID } from "../test/bulkSe
 // The mock backend enforces the server's rules (see `src/test/bulkServer.ts`), so a component that
 // tries to talk its way past one fails here rather than in front of a merchant.
 
-const CANDIDATES = [
-  { version_id: EXEMPLAR_VERSION_ID, pdp_id: "pdp-exemplar", title: "Rotor 01", url: null },
-];
-
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// Rendered exactly as `AuthenticatedShell` renders it — store id and nothing else.
+//
+// This used to pass the evidence candidates in as a prop, and that is precisely how the shipped
+// tab came to be a dead end: nothing but this file ever supplied them, so in the real SPA the
+// gate's control had one blank option and a submit that could never enable. The page now reads
+// the list from the server itself, and every walk below goes through that read.
 function renderPage() {
-  return render(<BulkActionsPage storeId={STORE_ID} evidenceCandidates={CANDIDATES} />);
+  return render(<BulkActionsPage storeId={STORE_ID} />);
 }
 
 async function reachEvidence(user: ReturnType<typeof userEvent.setup>) {
-  await screen.findByText(/match right now/i);
+  await screen.findByText(/matched when pdpd last counted/i);
   await user.click(screen.getByRole("button", { name: /check one page yourself/i }));
   return screen.findByRole("heading", { name: /check one page yourself first/i });
 }
 
 describe("M6 acceptance — the merchant's walk through a bulk edit", () => {
+  it("asks the server which pages it would accept, and offers those", async () => {
+    // **Counterfactual:** take the `/evidence-candidates` read back out and have the page fall
+    // back to an empty list — the shipped shape — and this fails on the option: the merchant
+    // reaches step 2 of five and cannot leave it, because the only choice is the blank one.
+    const user = userEvent.setup();
+    const handle = installBulkServer();
+    renderPage();
+    await reachEvidence(user);
+
+    expect(handle.calls.some((c) => c.path.endsWith("/evidence-candidates"))).toBe(true);
+    const picker = screen.getByLabelText(/which page did you check/i) as HTMLSelectElement;
+    const offered = within(picker).getAllByRole("option") as HTMLOptionElement[];
+    expect(offered.map((o) => o.value)).toEqual(["", EXEMPLAR_VERSION_ID]);
+    expect(offered[1].textContent).toBe("Brembo Rotor 01");
+
+    // The screen offers only what the surface can actually do: there is no address field, so the
+    // help text must not send the merchant looking for one.
+    expect(screen.queryByText(/paste its address/i)).toBeNull();
+  });
+
+  it("says pdpd has published nothing to point at rather than showing a control that can't be used", async () => {
+    // The other half of the same defect: with no candidates the form was still rendered, so the
+    // merchant faced a dropdown holding one blank option and a permanently disabled submit. The
+    // empty state is a measured fact about the store, and it names the way out.
+    const user = userEvent.setup();
+    installBulkServer({ evidenceCandidates: [] });
+    renderPage();
+    await reachEvidence(user);
+
+    expect(screen.getByText(/hasn't published anything that's still live/i)).toBeVisible();
+    expect(screen.getByText(/publish it, look at it on your live store/i)).toBeVisible();
+    expect(screen.queryByLabelText(/which page did you check/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /this is my checked page/i })).toBeNull();
+  });
+
+  it("dates the matched-pages count instead of claiming it describes the catalog now", async () => {
+    // **Counterfactual:** render `snapshot_size` as "480 pages match right now" — the shipped
+    // sentence — and this fails. That count was taken when the setup was saved and the read
+    // re-resolves nothing, so a page added since makes the present tense false.
+    const user = userEvent.setup();
+    installBulkServer();
+    renderPage();
+
+    const said = await screen.findByText(/matched when pdpd last counted/i);
+    expect(said.textContent).toContain("480 pages");
+    expect(said.textContent).not.toMatch(/right now/i);
+    expect(said.textContent).toContain(new Date("2026-07-20T10:00:00Z").toLocaleString());
+    await reachEvidence(user);
+  });
+
   it("will not let a run start until one page has been checked by hand, and says every reason", async () => {
     // **Counterfactual:** have `BlockedReasons` render `run.blocked_reason` alone (the pre-#82
     // shape) and the second assertion fails — the merchant is told about the missing check, sorts

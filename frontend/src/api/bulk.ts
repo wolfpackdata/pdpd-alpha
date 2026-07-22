@@ -22,6 +22,7 @@ import {
   bulkRunBucketOrderPath,
   bulkRunBucketsPath,
   bulkRunContinuePath,
+  bulkRunEvidenceCandidatesPath,
   bulkRunEvidencePath,
   bulkRunForecastPath,
   bulkRunPath,
@@ -92,6 +93,12 @@ export interface SavedAction {
   rule: SelectionRule;
   /** Pages the rule resolved to when it was saved — a count pdpd took, never an estimate. */
   snapshot_size: number;
+  /**
+   * When `snapshot_size` was counted. The read re-resolves nothing, so this is the only thing
+   * that makes the count sayable: the surface names the moment pdpd counted instead of implying
+   * the number describes the catalog as it stands now.
+   */
+  snapshot_resolved_at: string | null;
   saved_at: string;
   cost_estimate_at_save: Record<string, unknown> | null;
 }
@@ -197,6 +204,33 @@ export async function openRun(
 
 export async function fetchRun(storeId: string, runId: string): Promise<BulkRun> {
   return getJson<BulkRun>(bulkRunPath(storeId, runId), "Couldn't load this bulk action.");
+}
+
+/** A page the merchant can offer as the one they checked — the gate's own list of answers. */
+export interface EvidenceCandidate {
+  version_id: string;
+  pdp_id: string;
+  title: string | null;
+  url: string | null;
+  published_at: string;
+}
+
+/**
+ * The pages this run's gate would accept, read from the server.
+ *
+ * The gate asks *"which page did you check?"*, and until this existed the screen had nothing to
+ * offer in reply — the control was empty, so the step could not be completed at all. The server
+ * builds the list from the gate's own conditions, which is why the client does no filtering of
+ * its own: a list assembled here would be a second opinion about what the gate allows.
+ */
+export async function fetchEvidenceCandidates(
+  storeId: string,
+  runId: string,
+): Promise<EvidenceCandidate[]> {
+  return getJson<EvidenceCandidate[]>(
+    bulkRunEvidenceCandidatesPath(storeId, runId),
+    "Couldn't load the pages you could offer as the one you checked.",
+  );
 }
 
 /**

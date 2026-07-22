@@ -71,7 +71,20 @@ export const SELECTION_VALUE_LABEL: Record<string, string> = {
   title_pattern: "Title contains",
 };
 export const AUTOSAVED_NOTE = "Saved as you go — you can close this and come back.";
-export const MATCHED_PAGES = (n: number): string => `${pages(n)} match right now`;
+/**
+ * The matched-pages count, **with the moment pdpd counted it**.
+ *
+ * This used to read *"N pages match right now"*. It was the one present-tense claim on the
+ * surface that pdpd had not measured in the present: `snapshot_size` is the count taken when the
+ * setup was saved, and reading the setup back re-resolves nothing — so a page added to the
+ * catalog afterwards made the sentence quietly wrong. The count is still worth showing; what it
+ * is not is current, so the sentence says when it was taken and stays in the past tense. The
+ * catalog is re-checked when the run starts, which is what `SELECT_HELP` promises.
+ */
+export const MATCHED_PAGES = (n: number, measuredAtIso: string | null): string =>
+  measuredAtIso
+    ? `${pages(n)} matched when pdpd last counted, on ${new Date(measuredAtIso).toLocaleString()}`
+    : `${pages(n)} matched when pdpd last counted`;
 export const NAME_THIS_SETUP = "Save this setup under a name";
 export const SAVED_SETUPS = "Your saved setups";
 
@@ -84,13 +97,26 @@ export const EVIDENCE_BODY =
   "copies what you approved on that one page across the pages you chose — so it will not start " +
   "until you have seen one of them for real.";
 export const EVIDENCE_PICK = "Which page did you check?";
+// Only what the screen can actually do. It used to also offer "or paste its address on your live
+// store" — a control that was never built, which left the merchant hunting for a field that does
+// not exist. A promise the surface cannot keep is the same kind of untruth as a number pdpd did
+// not measure.
 export const EVIDENCE_PASTE_HELP =
-  "Pick a page you've published through pdpd, or paste its address on your live store.";
+  "Pick a page you've published through pdpd and opened on your live store.";
 export const EVIDENCE_CONFIRM =
   "I opened this page on my live store and it looks the way I want the rest to look.";
 export const EVIDENCE_CONFIRM_HELP =
   "pdpd can't see your store the way you can. This is you saying you looked.";
 export const EVIDENCE_SUBMIT = "This is my checked page";
+/**
+ * What the gate says when pdpd has nothing to offer: no page in this selection has anything pdpd
+ * published still live on it. That is a measured state of the store, and the merchant needs the
+ * way out of it — not an empty dropdown they cannot get past.
+ */
+export const EVIDENCE_NO_CANDIDATES =
+  "pdpd hasn't published anything that's still live on the pages you chose, so there's nothing " +
+  "here yet for you to point at. Edit one of these pages, publish it, look at it on your live " +
+  "store — then come back and it will be in this list.";
 export const EVIDENCE_DONE = (whenIso: string | null): string =>
   whenIso
     ? `Checked by you on ${new Date(whenIso).toLocaleString()}.`

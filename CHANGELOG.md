@@ -50,6 +50,37 @@ the scannable one.
 
 ### Fixed
 
+- **The Bulk edits tab is no longer a dead end at the evidence gate (M6 unit 4).** The shipped tab
+  asked *"which page did you check?"* and had nothing to offer in reply: the candidate list was a
+  prop nothing but a test ever supplied, so in the real SPA the control held one blank option and
+  a submit that could never enable — ordering, the forecast, the doors, the rollout, the review
+  bucket and the sample were all unreachable. The list is now the server's:
+  `GET /stores/{id}/bulk-runs/{run_id}/evidence-candidates` returns the versions the gate itself
+  would accept — published, still live, this store, **inside the run's approved scope** — so a
+  page offered is a page `POST …/evidence` takes, and the page reads it for itself. A store with
+  nothing published still live inside the selection gets that stated as the measured fact it is,
+  with the way out of it, instead of a control it cannot use. The help text also stops offering a
+  *"paste its address"* field that was never built. Refs #78.
+
+- **The setup screen dates the count it is showing instead of claiming it holds now (M6 unit 4).**
+  *"N pages match right now"* rendered `snapshot_size` — the count taken when the setup was saved.
+  Reading the setup back re-resolves nothing, so a page that matched the rule after the save made
+  the sentence quietly false: driven live, an eighth matching page left the surface still saying
+  seven. `SavedActionOut` now carries `snapshot_resolved_at` (the snapshot's own `resolved_at`,
+  measured, never invented) and the sentence reads *"N pages matched when pdpd last counted, on
+  …"*. The number is unchanged and still worth showing; what changed is that pdpd no longer states
+  a present-tense fact it measured in the past. The rule is still re-resolved when the run starts.
+  Refs #78.
+
+- **The rollout's central honesty claim is now pinned by a test that fails without it (M6 unit
+  4).** *"Not reached yet"* renders the run's counted `remaining`, and the whole point of the
+  column is that `size − published` is a different, dishonest number. Every shipped test passed
+  with that fix reverted: the one asserting it read a fixture row where the counted and inferred
+  numbers happen to be equal. The assertion now reads the **settled** range by column — 200 pages,
+  198 published, 2 left for the merchant, **0** not reached — which is exactly the row where the
+  two diverge, so the inference reports two pages as never reached when all 200 were, and the
+  suite goes red. Refs #78.
+
 - **A merchant whose spend is above their own limit is told what paid for it (D-022 / ADR 0010).**
   After a pre-buy, "spent $4.00 of your $2.00 limit" is correct — a spending limit brakes spend
   the merchant has **not already paid for**, so credit bought inside the window raises that

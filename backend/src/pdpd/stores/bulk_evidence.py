@@ -70,6 +70,7 @@ from pdpd.db.models.bulk import (
     STOPPED_AT_CAP,
     BulkRun,
 )
+from pdpd.db.models.catalog import Pdp
 from pdpd.db.models.versions import PdpVersion
 from pdpd.stores.bulk_setup import (
     approved_scope,
@@ -92,6 +93,8 @@ __all__ = [
     "EvidenceStatus",
     "approve_evidence",
     "evidence_status",
+    "exemplar_candidates",
+    "ExemplarCandidate",
     "assert_fan_out_allowed",
     "begin_fan_out",
 ]
@@ -210,6 +213,65 @@ def approve_evidence(
         run.state = APPROVED
     db.flush()
     return run
+
+
+@dataclass(frozen=True)
+class ExemplarCandidate:
+    """A page this run's gate would accept as the checked page, and how to recognise it."""
+
+    version_id: uuid.UUID
+    pdp_id: uuid.UUID
+    title: str | None
+    url: str | None
+    #: When this version went live — the merchant's cue for *which* of their pages this is.
+    published_at: dt.datetime
+
+
+def exemplar_candidates(
+    db: DbSession, *, run: BulkRun, limit: int = 50
+) -> tuple[ExemplarCandidate, ...]:
+    """The versions :func:`approve_evidence` would accept for this run, newest first.
+
+    The gate takes a version that is of this store, ``kind='published'``, currently live, and on a
+    page **inside the run's approved scope**. Those are exactly the four conditions below, read
+    from the same rows the gate reads — so this list cannot offer a page the gate would then
+    refuse, and it cannot hide one the gate would take.
+
+    An **empty result is a fact about the store**, not an error: it means pdpd has published
+    nothing that is still live on any page in this selection, so the merchant has to go publish one
+    before the gate can be satisfied. A run that is re-verifying is narrower still — the gate only
+    takes another version of the page already verified — so that case is filtered to that page.
+    """
+    scope = approved_scope(run)
+    if not scope:
+        return ()
+    pdp_ids: tuple[uuid.UUID, ...] = scope
+    if run.state != PENDING_EVIDENCE and run.exemplar_pdp_id is not None:
+        pdp_ids = (run.exemplar_pdp_id,) if run.exemplar_pdp_id in set(scope) else ()
+        if not pdp_ids:
+            return ()
+    rows = db.execute(
+        select(PdpVersion, Pdp.title, Pdp.url)
+        .join(Pdp, Pdp.id == PdpVersion.pdp_id)
+        .where(
+            PdpVersion.store_id == run.store_id,
+            PdpVersion.kind == "published",
+            PdpVersion.live_until.is_(None),
+            PdpVersion.pdp_id.in_(pdp_ids),
+        )
+        .order_by(PdpVersion.live_from.desc(), PdpVersion.id)
+        .limit(limit)
+    ).all()
+    return tuple(
+        ExemplarCandidate(
+            version_id=version.id,
+            pdp_id=version.pdp_id,
+            title=title,
+            url=url,
+            published_at=version.live_from,
+        )
+        for version, title, url in rows
+    )
 
 
 def evidence_status(db: DbSession, *, run: BulkRun) -> EvidenceStatus:

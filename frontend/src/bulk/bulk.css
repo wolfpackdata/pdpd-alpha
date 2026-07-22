@@ -116,6 +116,12 @@
   font-weight: 600;
 }
 
+/* The gate with nothing to offer: a stated way forward, not an empty control. */
+.bulk-empty {
+  margin: 0.5rem 0 0;
+  max-width: 72ch;
+}
+
 /* --- buckets ---------------------------------------------------------------------------------- */
 .bucket-announcement {
   margin: 0;

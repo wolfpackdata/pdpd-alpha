@@ -6,6 +6,7 @@ import {
   continueRun,
   deriveBuckets,
   fetchAutosave,
+  fetchEvidenceCandidates,
   fetchForecast,
   fetchReport,
   fetchReviewBucket,
@@ -22,6 +23,7 @@ import {
   type BucketPlan,
   type BulkRun,
   type ConfidenceSample,
+  type EvidenceCandidate,
   type ReviewBucket,
   type RunForecast,
   type RunReport,
@@ -38,13 +40,6 @@ import "./bulk.css";
 
 interface Props {
   storeId: string;
-  /** Versions published through pdpd — the pages a merchant can offer as the one they checked. */
-  evidenceCandidates?: {
-    version_id: string;
-    pdp_id: string;
-    title: string | null;
-    url: string | null;
-  }[];
   /** Told when money moved, so the always-visible spend indicator re-reads. */
   onSpendChanged?: () => void;
 }
@@ -65,12 +60,13 @@ type Step = "select" | "evidence" | "buckets" | "forecast" | "run";
  * number it shows is the server's count from the per-page record — nothing here accumulates a
  * tally between polls, which is what keeps the screen from drifting away from what happened.
  */
-export function BulkActionsPage({ storeId, evidenceCandidates = [], onSpendChanged }: Props) {
+export function BulkActionsPage({ storeId, onSpendChanged }: Props) {
   const [csrf, setCsrf] = useState<string>("");
   const [step, setStep] = useState<Step>("select");
   const [rule, setRule] = useState<SelectionRule>({ kind: "catalog", value: null });
   const [autosave, setAutosave] = useState<SavedAction | null>(null);
   const [run, setRun] = useState<BulkRun | null>(null);
+  const [candidates, setCandidates] = useState<EvidenceCandidate[]>([]);
   const [plan, setPlan] = useState<BucketPlan | null>(null);
   const [forecast, setForecast] = useState<RunForecast | null>(null);
   const [report, setReport] = useState<RunReport | null>(null);
@@ -103,6 +99,24 @@ export function BulkActionsPage({ storeId, evidenceCandidates = [], onSpendChang
       .catch(fail);
   }, [fail, storeId]);
 
+
+  // The gate's question needs answers, and the server is the only thing that knows which pages
+  // would be accepted. Read once per run — the list is a fact about what has been published, and
+  // nothing on this screen publishes. A failed read leaves the list empty, which the gate states
+  // as "nothing to point at yet" rather than pretending to a choice it does not have.
+  const runId = run?.id ?? null;
+  useEffect(() => {
+    if (!runId) return;
+    let live = true;
+    void fetchEvidenceCandidates(storeId, runId)
+      .then((rows) => {
+        if (live) setCandidates(rows);
+      })
+      .catch(fail);
+    return () => {
+      live = false;
+    };
+  }, [fail, runId, storeId]);
 
   async function guard<T>(work: () => Promise<T>): Promise<T | null> {
     setBusy(true);
@@ -305,7 +319,13 @@ export function BulkActionsPage({ storeId, evidenceCandidates = [], onSpendChang
             </>
           )}
           <p className="bulk-help">{copy.AUTOSAVED_NOTE}</p>
-          {autosave && <p className="bulk-matched">{copy.MATCHED_PAGES(autosave.snapshot_size)}</p>}
+          {/* The count and the moment pdpd took it. This read re-resolves nothing, so the number
+              describes the catalog as it was when the setup was saved — the sentence says so. */}
+          {autosave && (
+            <p className="bulk-matched">
+              {copy.MATCHED_PAGES(autosave.snapshot_size, autosave.snapshot_resolved_at)}
+            </p>
+          )}
           <div className="bulk-actions">
             <button
               type="button"
@@ -329,7 +349,7 @@ export function BulkActionsPage({ storeId, evidenceCandidates = [], onSpendChang
 
       {step === "evidence" && run && (
         <>
-          <EvidenceGate run={run} candidates={evidenceCandidates} onApprove={approve} busy={busy} />
+          <EvidenceGate run={run} candidates={candidates} onApprove={approve} busy={busy} />
           {/* A run whose check is already good — the merchant came back to it — still needs a way
               forward. Approving again is not it: the approval is a statement about a page they
               looked at, and asking for it twice would teach them to click through it. */}

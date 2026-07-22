@@ -35,6 +35,7 @@ from .routers.omnibox import router as omnibox_router
 from .routers.publish import router as publish_router
 from .routers.revert import router as revert_router
 from .routers.stores import router as stores_router
+from .routers.tiers import router as tiers_router
 from .routers.versions import router as versions_router
 from .routers.webhooks import router as webhooks_router
 from .spa import mount_spa
@@ -74,6 +75,7 @@ def create_app(
     app.include_router(account_router)
     app.include_router(connect_router)
     app.include_router(stores_router)
+    app.include_router(tiers_router)
     app.include_router(mappings_router)
     app.include_router(catalog_router)
     app.include_router(omnibox_router)

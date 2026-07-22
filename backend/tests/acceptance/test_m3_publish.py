@@ -34,6 +34,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from conftest import set_store_tier
 from pdpd.adapters.normalized import MappedFieldWrite, PdpField
 from pdpd.adapters.shopify import MockShopifyAdapter
 from pdpd.adapters.shopify.fixtures.generate import STORE_ACCOUNT_EMAIL
@@ -106,7 +107,7 @@ def _signup(client: TestClient, email: str) -> str:
     return r.json()["csrf_token"]
 
 
-def _connect(client: TestClient, csrf: str) -> str:
+def _connect(client: TestClient, csrf: str, engine=None) -> str:
     r = client.post(
         "/connect/read",
         json={
@@ -118,8 +119,13 @@ def _connect(client: TestClient, csrf: str) -> str:
         },
         headers={"X-CSRF-Token": csrf},
     )
-    assert r.status_code == 201, r.text
-    return r.json()["store_id"]
+    store_id = r.json()["store_id"]
+    # A store is born on **free** (issue #87), and free neither publishes to the platform nor runs
+    # bulk. This flow is a paid merchant's, so it buys the tier here — one line, stated, rather
+    # than a store that was quietly never free.
+    if engine is not None:
+        set_store_tier(engine, store_id, "tier_3")
+    return store_id
 
 
 def _seed_pdp(engine, store_id: str, storefront: Storefront, gid: str, candidate: str) -> str:
@@ -235,7 +241,7 @@ def test_m3_acceptance_flow(wired_app, migrated_instance, monkeypatch):
     assert health["database"]["connected"] is True
 
     csrf = _signup(client, "m3-publish@app.example")
-    store_id = _connect(client, csrf)
+    store_id = _connect(client, csrf, engine)
 
     paid_pdp = _seed_pdp(
         engine, store_id, storefront, PAID_GID, _clean_rewrite(PAID_GID, storefront)

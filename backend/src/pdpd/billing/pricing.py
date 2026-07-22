@@ -14,12 +14,17 @@ it (``test_billing_arithmetic``) reverts to a second formula to show it can fail
 read, not a flagged-or-skipped page, not the confidence sample. The unit price is the store's
 tier's:
 
-======  ==========================  ================
-tier    price per published PDP     daily cap default
-======  ==========================  ================
-1 / 2   $0.010                      $50
-3       $0.005                      $100
-======  ==========================  ================
+=========  ==========================  ================
+tier       price per published PDP     daily cap default
+=========  ==========================  ================
+1 / 2      $0.010                      $50
+3          $0.005                      $100
+trial      $0.005                      $100
+free       $0.010                      $50
+=========  ==========================  ================
+
+``trial`` is tier 3 by rule (spec 01 §19). ``free`` never meters at all — nothing on the free path
+publishes through pdpd — so its row exists only to seed a cap and is deliberately the dearest.
 
 These are **ruled launch values** (Ry, 2026-07-17, planning 05 §3/§6) — a policy table, not a
 measurement, which is why they are constants with a citation rather than numbers computed from
@@ -35,6 +40,8 @@ from dataclasses import dataclass
 from pdpd.billing.money import MICROS_PER_USD, usd_to_micros
 
 __all__ = [
+    "FREE",
+    "TRIAL",
     "TIER_1",
     "TIER_2",
     "TIER_3",
@@ -49,6 +56,11 @@ __all__ = [
     "credits_for_payment_micros",
 ]
 
+#: The two non-numbered tiers of spec 01 §19. They are named here, beside the numbered ones, so
+#: **every tier string pdpd knows is defined in one module**; what each one *entitles* is
+#: :mod:`pdpd.entitlements.catalog`'s business, and what each one *costs* is this module's.
+FREE = "free"
+TRIAL = "trial"
 TIER_1 = "tier_1"
 TIER_2 = "tier_2"
 TIER_3 = "tier_3"
@@ -81,6 +93,15 @@ _PRICING: dict[str, TierPricing] = {
     TIER_1: TierPricing(TIER_1, *_TIER_1_2),
     TIER_2: TierPricing(TIER_2, *_TIER_1_2),
     TIER_3: TierPricing(TIER_3, *_TIER_3),
+    # The trial **is** tier 3 for 30 days (spec 01 §19), so it is priced and capped as tier 3 —
+    # here, once, rather than by every caller remembering to translate it.
+    TRIAL: TierPricing(TRIAL, *_TIER_3),
+    # Free never meters: pdpd does not publish on the free tier, the merchant does
+    # (:mod:`pdpd.clipboard`), so no free page ever reaches :func:`charge_micros`. The row exists
+    # so that a free store still has non-null cap defaults to seed ``spend_cap`` from, and it
+    # carries the **dearest** unit price for the same reason the fallback does: a number pdpd
+    # would only ever use by mistake must not be the cheap one.
+    FREE: TierPricing(FREE, *_TIER_1_2),
 }
 
 #: The tier an unknown/absent tier string is priced at. **Deliberately the dearest**: a store whose

@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from conftest import set_store_tier
 from pdpd.adapters.shopify import MockShopifyAdapter
 from pdpd.adapters.shopify.fixtures.generate import STORE_ACCOUNT_EMAIL
 from pdpd.db.models.catalog import FieldMapping, Pdp
@@ -33,7 +34,7 @@ def _signup(client: TestClient, email: str) -> str:
     return r.json()["csrf_token"]
 
 
-def _connect(client: TestClient, csrf: str) -> str:
+def _connect(client: TestClient, csrf: str, app=None) -> str:
     r = client.post(
         "/connect/read",
         json={
@@ -45,7 +46,13 @@ def _connect(client: TestClient, csrf: str) -> str:
         headers={"X-CSRF-Token": csrf},
     )
     assert r.status_code == 201, r.text
-    return r.json()["store_id"]
+    store_id = r.json()["store_id"]
+    if app is not None:
+        # Publishing to the live store is a PAID capability (spec 01 §19, issue #87): a store is
+        # born free, and free publishes by clipboard. These tests are about the publish sequence,
+        # so they buy the tier first — explicitly, rather than by a store that was never free.
+        set_store_tier(app.state.engine, store_id, "tier_3")
+    return store_id
 
 
 def _seed_pdp(engine, store_id: str, *, baseline: str, candidate: str) -> tuple[str, str]:
@@ -85,7 +92,7 @@ def _seed_pdp(engine, store_id: str, *, baseline: str, candidate: str) -> tuple[
 def test_consent_gate_then_publish_over_http(wired_app, migrated_instance):
     c = TestClient(wired_app)
     csrf = _signup(c, "publish-endpoint@app.example")
-    store_id = _connect(c, csrf)
+    store_id = _connect(c, csrf, wired_app)
     live = MockShopifyAdapter().read_product(_GID).description_html or ""
     pdp_id, _url = _seed_pdp(
         migrated_instance.engine, store_id, baseline=live, candidate=live + "<p>edit</p>"
@@ -132,7 +139,7 @@ def test_a_malformed_override_is_rejected_over_http(wired_app, migrated_instance
     """
     c = TestClient(wired_app)
     csrf = _signup(c, f"bad-override-{uuid.uuid4().hex[:8]}@app.example")
-    store_id = _connect(c, csrf)
+    store_id = _connect(c, csrf, wired_app)
     live = MockShopifyAdapter().read_product(_GID).description_html or ""
     pdp_id, _url = _seed_pdp(
         migrated_instance.engine, store_id, baseline=live, candidate=live + "<p>edit</p>"
@@ -162,7 +169,7 @@ def test_a_malformed_override_is_rejected_over_http(wired_app, migrated_instance
 def test_theme_write_consent_is_refused_over_http(wired_app):
     c = TestClient(wired_app)
     csrf = _signup(c, "theme-refuse@app.example")
-    store_id = _connect(c, csrf)
+    store_id = _connect(c, csrf, wired_app)
     r = c.post(
         f"/stores/{store_id}/publish/consent",
         json={"consenting_email": STORE_ACCOUNT_EMAIL, "granted_scopes": ["write_themes"]},

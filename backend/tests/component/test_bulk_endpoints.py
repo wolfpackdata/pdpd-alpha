@@ -27,6 +27,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from pdpd.billing.pricing import TIER_3
 from pdpd.db.models.bulk import BulkBucketMember, BulkRun
 from pdpd.db.models.catalog import Pdp
 from pdpd.db.models.identity import Store, StoreUser, User
@@ -56,7 +57,9 @@ def scenario(wired_app, db_session):
     outsider, _outsider_id, _ = _signup(wired_app, "bulk-outsider@example.com")
 
     admin = db_session.scalar(select(User).where(User.email == "bulk-admin@example.com"))
-    store = Store(account_id=admin.account_id, platform="shopify", name="Bulk Store")
+    # Bulk is a paid capability (issue #87). A store is born free; this one has bought a tier, so
+    # these tests exercise the run surface rather than the entitlement gate in front of it.
+    store = Store(account_id=admin.account_id, platform="shopify", name="Bulk Store", tier=TIER_3)
     db_session.add(store)
     db_session.flush()
     db_session.add(StoreUser(store_id=store.id, user_id=admin.id, role="admin"))

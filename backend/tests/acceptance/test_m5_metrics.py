@@ -175,7 +175,10 @@ def _connect(client: TestClient, csrf: str) -> str:
     return r.json()["store_id"]
 
 
-def _set_tier(engine, store_id: str, tier: str | None) -> None:
+def _set_tier(engine, store_id: str, tier: str) -> None:
+    """Put the store on ``tier``. Since issue #87 the value must be one the catalog knows — the
+    database's ``ck_store_tier_known`` refuses anything else, so a test can no longer stand a flow
+    up on a tier the product does not have."""
     with build_sessionmaker(engine)() as db:
         db.get(Store, uuid.UUID(store_id)).tier = tier
         db.commit()
@@ -297,7 +300,9 @@ def test_m5_acceptance_flow(wired_app, migrated_instance, monkeypatch):
 
     _admin_id, csrf = _signup(client, "m5-metrics@app.example")
     store_id = _connect(client, csrf)
-    _set_tier(engine, store_id, "pro")  # the paid population lookback (R8)
+    # The paid population lookback (R8) — and, since issue #87, the tier that entitles publishing
+    # to the live store at all.
+    _set_tier(engine, store_id, "tier_3")
     _map_description(engine, store_id)
     granted = client.post(
         f"/stores/{store_id}/publish/consent",
@@ -614,7 +619,9 @@ def _seed_free_store(
 
     with build_sessionmaker(engine)() as db:
         user = db.scalars(select(User).order_by(User.created_at.asc())).first()
-        store = Store(account_id=user.account_id, platform="shopify", name="Free Store", tier=None)
+        store = Store(
+            account_id=user.account_id, platform="shopify", name="Free Store", tier="free"
+        )
         db.add(store)
         db.flush()
         db.add(StoreUser(store_id=store.id, user_id=user.id, role="admin"))

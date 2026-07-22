@@ -47,6 +47,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from pdpd.db.models.metrics import MetricsObservation, TrackedSku
 from pdpd.db.models.versions import PdpVersion
+from pdpd.entitlements import catalog as entitlements
 
 __all__ = [
     "SOLD_WINDOW",
@@ -93,12 +94,13 @@ def _as_utc(value: dt.datetime) -> dt.datetime:
 def is_paid_tier(tier: str | None) -> bool:
     """Whether a store's ``tier`` string is a paid tier (R8's paid population lookback).
 
-    The tier catalog is later work (spec 03 §1; M7 owns the free/paid boundary), so the mapping is
-    deliberately minimal and conservative: an unset tier or the literal ``"free"`` is free; any
-    other non-blank value is paid. Free is the narrower population, so an unknown tier defaulting to
-    free never *over*-tracks.
+    M5 answered this here with a conservative local rule and a note that M7 owned the boundary.
+    M7 owns it now, so this is a **delegation, not a second opinion**:
+    :func:`pdpd.entitlements.catalog.is_paid_tier` is the definition, and the name survives only so
+    the metrics code reads in its own vocabulary. An unrecognised tier still resolves to free —
+    the narrower population — so this direction has not changed.
     """
-    return tier is not None and tier.strip().lower() not in ("", "free")
+    return entitlements.is_paid_tier(tier)
 
 
 def tier_sale_window(tier: str | None) -> dt.timedelta:

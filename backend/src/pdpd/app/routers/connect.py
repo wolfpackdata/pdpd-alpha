@@ -26,10 +26,13 @@ from pdpd.auth.dependencies import (
     AuthContext,
     current_session,
     desktop_only,
+    entitlement_error,
     get_db,
     require_csrf,
 )
 from pdpd.db.models.identity import Store
+from pdpd.entitlements import authority as entitlement_authority
+from pdpd.entitlements.authority import EntitlementDenied
 from pdpd.seams import Seams
 from pdpd.stores import connect as connect_service
 from pdpd.stores.proof import ConnectionProof, connection_proof
@@ -214,6 +217,12 @@ def connect_read(
     while no ``store_connection`` row or token is ever written on this path.
     """
     adapter = _adapter_for(payload.platform)
+    try:
+        # The account's store allowance (spec 01 §19: free is 1 store). The refusal is the
+        # authority's, carried as codes — the client authors what the merchant reads (D-023).
+        entitlement_authority.assert_store_allowed(db, account_id=ctx.user.account_id)
+    except EntitlementDenied as exc:
+        raise entitlement_error(exc) from exc
     oauth = OAuthGrant(
         scope=ConnectionScope.READ,
         consenting_email=str(payload.consenting_email),

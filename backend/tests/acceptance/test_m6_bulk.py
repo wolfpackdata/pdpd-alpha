@@ -49,6 +49,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
+from conftest import set_store_tier
 from pdpd.adapters.normalized import MappedFieldWrite, PdpField
 from pdpd.adapters.shopify import MockShopifyAdapter
 from pdpd.adapters.shopify.fixtures.generate import STORE_ACCOUNT_EMAIL
@@ -160,7 +161,7 @@ def _signup(client: TestClient, email: str) -> str:
     return r.json()["csrf_token"]
 
 
-def _connect(client: TestClient, csrf: str) -> str:
+def _connect(client: TestClient, csrf: str, engine=None) -> str:
     r = client.post(
         "/connect/read",
         json={
@@ -173,7 +174,12 @@ def _connect(client: TestClient, csrf: str) -> str:
         headers={"X-CSRF-Token": csrf},
     )
     assert r.status_code == 201, r.text
-    return r.json()["store_id"]
+    store_id = r.json()["store_id"]
+    # Bulk is a paid capability (issue #87): a store is born free and free runs no bulk. This is a
+    # paid merchant's flow, so the tier is bought here rather than assumed.
+    if engine is not None:
+        set_store_tier(engine, store_id, "tier_3")
+    return store_id
 
 
 def _drop_queued_ingest(engine, store_id: str) -> None:
@@ -368,7 +374,7 @@ def test_m6_acceptance_flow(wired_app, migrated_instance, monkeypatch):
 
     csrf = _signup(client, "m6-bulk@app.example")
     headers = {"X-CSRF-Token": csrf}
-    store_id = _connect(client, csrf)
+    store_id = _connect(client, csrf, engine)
     _drop_queued_ingest(engine, store_id)
     _seed_store_shape(engine, migrated_instance.seams.blobs, store_id)
     granted = client.post(

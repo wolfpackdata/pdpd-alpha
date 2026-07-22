@@ -12,6 +12,27 @@ the scannable one.
 
 ### Added
 
+- **Tiers, store-scoped seats, and the entitlement boundary (M7 unit 1):** what a tier *is*, what
+  it *entitles*, and one place that decides. The tier lives on the **store**, never the account
+  (spec 01 §19), so two stores under one account sit on different tiers at once and neither leaks
+  the other's abilities — proved over the API, not asserted. `pdpd.entitlements` is the single
+  authority: a pure catalog (free / trial / tier 1–3, the free band of **5 seats / 1 store /
+  unlimited edits**, and the capability sets) plus a store-facing authority that resolves the tier,
+  expires a trial **at read time** rather than by a sweep, and answers every gate. Endpoints hold a
+  `require_capability` dependency and invent no rules of their own; the free tier's refusal is a
+  server-side **403 on the request itself**, so a client that lies gains nothing — the acceptance
+  test drives it with hand-rolled calls rather than through the SPA. Money is not duplicated: the
+  tier's unit price and cap defaults are read from M6's table (`billing.pricing`), with `trial`
+  priced and capped as tier 3 by rule and `free` carrying the dearest price it should never reach.
+  Seats are store-scoped and the band refuses **before writing** with the limit, the current count
+  and the remedies that would satisfy it (codes only — the client authors the words). A downgrade
+  is the *same two writes* as an upgrade — one column and one audit row, with no direction branch
+  for a cleanup to be added to — and the test reads every version, metric and ledger row out of
+  Postgres before and after and compares them value for value; the append-only triggers of ADR 0002
+  refuse the deletion independently, so "downgrade keeps everything" is structural rather than
+  untested. Migration `0019` makes `store.tier` NOT NULL, defaulted to `free`, CHECK-constrained to
+  the catalog, and a trial without an end date unrepresentable. Refs #87.
+
 - **The bulk surfaces and the M6 acceptance flow (M6 unit 4):** the milestone made legible to a
   merchant. The setup wizard (target selection, the always-present autosave, named saved setups)
   with the **evidence gate** step — a page picked, an attestation the merchant *looked at it on

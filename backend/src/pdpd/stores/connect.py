@@ -34,6 +34,8 @@ from pdpd.db.models.audit import AuditLog
 from pdpd.db.models.connect import ConnectSession
 from pdpd.db.models.identity import Store, StoreConnection, StoreUser, User
 from pdpd.db.models.jobs import Job
+from pdpd.entitlements import authority as entitlement_authority
+from pdpd.entitlements import catalog as entitlements
 from pdpd.seams.secrets import SecretStore
 from pdpd.stores.proof import ConnectionProof, connection_proof
 
@@ -139,6 +141,12 @@ def complete_read_connection(
     success the tenant, the admin seat, the token reference, the connection row, the enqueued
     ingest job, and the audit entry are all written, and the wizard flips to ``connected``.
     """
+    # 0. The account's store allowance (spec 01 §19: free is **1 store**). Checked before the
+    # adapter runs and before anything is written, so a refused store leaves no half-made tenant —
+    # the refusal is :class:`pdpd.entitlements.EntitlementDenied`, carrying the limit and the
+    # remedy, and the router turns it into the coded 403.
+    entitlement_authority.assert_store_allowed(db, account_id=user.account_id)
+
     session_row = _upsert_session(db, user.id, platform, shop_domain)
 
     # 1-2. Drive the adapter and enforce the identity gate. A failure here must leave no trace
@@ -155,11 +163,15 @@ def complete_read_connection(
         raise ConnectionRefused(reason) from exc
 
     # 3. Success. Create the tenant and the connecting user's admin seat.
+    # A new store lands on **free**, stated rather than defaulted (spec 01 §19). The column has a
+    # server default, but a store whose tier is only decided by the database is a store whose tier
+    # is invisible in this function — and this is the one place a store is born.
     store = Store(
         account_id=user.account_id,
         platform=platform,
         name=store_name or shop_domain or f"{platform} store",
         public_base_url=public_base_url or shop_domain,
+        tier=entitlements.FREE,
     )
     db.add(store)
     db.flush()

@@ -424,8 +424,10 @@ def _stopped_mid_bucket(
     """
     db.refresh(run)
     _reconcile_stopped_totals(db, run=run)
-    # The run is over (a user stop lands it in ``done``), so its confidence sample is settled and
-    # its rebate written here — a stopped run's sample is drawn from the pages it did publish.
+    # Nothing about the sample is settled here, and no money is written here. Sample membership
+    # was decided page by page, inside each page's own publish transaction
+    # (:mod:`pdpd.stores.bulk_sample`), so a stopped run's sample is simply the sampled rows the
+    # pages it reached already left behind — there is nothing to draw, and nothing to give back.
     queue.finish_job(db, job, progress=_progress(db, run=run, bucket_id=bucket.id))
     db.commit()
     return BulkPublishOutcome(

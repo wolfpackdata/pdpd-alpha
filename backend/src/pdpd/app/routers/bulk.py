@@ -334,9 +334,12 @@ class SampleOut(BaseModel):
     published_pages: int
     #: Zero, always — no debit is ever written for a sampled page.
     billed_micros: int
-    strata_measured: list[str]
-    #: Strata pdpd had no data for — stated rather than silently empty.
-    strata_unmeasured: list[str]
+    #: The strata that actually put a page in this sample.
+    strata_represented: list[str]
+    #: The strata that contributed no page — stated rather than silently empty. **Not** a claim
+    #: that pdpd had no data for them: a stratum is absent when nothing qualified, when its quota
+    #: was spent, or when the sample's ``target`` filled first, and pdpd does not record which.
+    strata_absent: list[str]
     pages: list[SampledPageOut]
 
 
@@ -970,10 +973,11 @@ def read_run_sample(
     """The run's confidence sample — the pages it published for your look, free (spec 01 §12.8).
 
     Presented as a confidence sample and labelled as one: every page carries the **stratum that
-    selected it**, and ``strata_unmeasured`` names the strata that had no data to contribute, so a
-    merchant is never left to assume a page was chosen for a reason pdpd could not measure. Read
-    only — membership was decided page by page as the run published, inside each page's own
-    transaction, which is what makes ``billed_micros`` zero rather than refunded.
+    selected it**, and ``strata_absent`` names the strata that contributed no page — stated
+    plainly, and *only* as absence: pdpd does not record whether a stratum found nothing, spent
+    its quota, or was never reached because the sample filled first, so this response does not
+    say. Read only — membership was decided page by page as the run published, inside each
+    page's own transaction, which is what makes ``billed_micros`` zero rather than refunded.
     """
     run = _load_run(db, store_id, run_id)
     sample = sample_service.read_sample(db, run=run)
@@ -985,8 +989,8 @@ def read_run_sample(
         plan_pages=sample.plan_pages,
         published_pages=sample.published_pages,
         billed_micros=sample.billed_micros,
-        strata_measured=list(sample.strata_measured),
-        strata_unmeasured=list(sample.strata_unmeasured),
+        strata_represented=list(sample.strata_represented),
+        strata_absent=list(sample.strata_absent),
         pages=[
             SampledPageOut(
                 pdp_id=str(p.pdp_id),

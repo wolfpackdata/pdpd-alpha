@@ -168,9 +168,17 @@ class RunSampler:
     def offer(self, signals: PageSignals) -> str | None:
         """The stratum that takes this page, or ``None`` — the page is then billed normally.
 
-        Coverage first (*one per template/bucket*), then the signal strata in §12.8's order. Each
-        stratum has its own quota so no single one can eat the sample, and the whole thing stops
-        at :attr:`target`.
+        Coverage first (*one per template/bucket*), then the signal strata in §12.8's order.
+
+        **The two coverage strata are deliberately unquota'd**, and that is a real consequence,
+        not a formality: they are bounded only by how many distinct buckets and templates the
+        plan holds, so a plan with more of those than :attr:`target` fills the whole sample with
+        coverage and no signal stratum ever runs. That is the intended precedence — §12.8 asks
+        for *one per template/bucket* and being shown a page from every bucket beats being shown
+        the near-misses of some of them — but it means "each stratum has its own share" is true
+        only of the **signal** strata below, which do carry per-stratum quotas
+        (:func:`_quotas`) so no one of them can eat what coverage leaves. Measured in
+        ``test_coverage_is_unquotad_and_can_fill_the_whole_sample``.
         """
         if self.room <= 0:
             return None
@@ -211,7 +219,12 @@ class RunSampler:
 
 
 def _quotas(target: int) -> dict[str, int]:
-    """Per-stratum shares of the target, so no one stratum can take the whole sample."""
+    """Per-stratum shares of the target for the **signal** strata.
+
+    Coverage (``per_bucket`` / ``per_template``) has no entry here on purpose — see
+    :meth:`RunSampler.offer`. These four shares stop any one *signal* from taking everything
+    coverage left.
+    """
     return {
         JUDGE_NEAR_MISS: max(1, target * 3 // 10),
         LARGEST_DIFF: max(1, target * 3 // 10),
@@ -325,11 +338,17 @@ class SampledPage:
 class ConfidenceSample:
     """The run's confidence sample as the report presents it.
 
-    ``strata_unmeasured`` is the honesty record: it distinguishes *"no page crossed the
-    large-diff line"* from *"pdpd has never read this store's revenue"*, so a merchant is never
-    left to assume a stratum ran when it had nothing to run on. ``billed_micros`` is zero
-    **because no debit was ever written** for these pages — not because one was written and
-    refunded.
+    ``strata_represented`` and ``strata_absent`` are read off the sampled rows and say exactly
+    that much: which strata **contributed a page** and which did not. A stratum is absent for any
+    of three reasons pdpd does not record — no page qualified, its quota was spent, or the
+    sample's :attr:`target` was filled by earlier strata before it was ever offered a page — and
+    the names say "absent", not "unmeasured", because pdpd cannot tell those apart from the rows
+    it keeps. (An earlier draft called this ``strata_unmeasured`` and documented it as *"strata
+    pdpd had no data for"*; on this unit's own twelve-page run, five strata were reported that
+    way while every one of the twelve pages carried a measured diff and a judge tier — the sample
+    budget was simply one page. Distinguishing the three causes needs a per-stratum
+    offered/declined count that is not recorded today.) ``billed_micros`` is zero **because no
+    debit was ever written** for these pages — not because one was written and refunded.
     """
 
     run_id: uuid.UUID
@@ -338,8 +357,10 @@ class ConfidenceSample:
     published_pages: int
     target: int
     cap: int
-    strata_measured: tuple[str, ...]
-    strata_unmeasured: tuple[str, ...]
+    #: The strata that put a page in front of the merchant, read off ``sample_stratum``.
+    strata_represented: tuple[str, ...]
+    #: The rest of :data:`STRATA` — contributed no page, for a reason pdpd does not record.
+    strata_absent: tuple[str, ...]
     billed_micros: int = 0
 
     @property
@@ -388,7 +409,7 @@ def read_sample(db: DbSession, *, run: BulkRun) -> ConfidenceSample:
         )
         or 0
     )
-    measured = tuple(s for s in STRATA if any(p.stratum == s for p in pages))
+    represented = tuple(s for s in STRATA if any(p.stratum == s for p in pages))
     return ConfidenceSample(
         run_id=run.id,
         pages=pages,
@@ -396,6 +417,6 @@ def read_sample(db: DbSession, *, run: BulkRun) -> ConfidenceSample:
         published_pages=published,
         target=sample_target(plan_pages),
         cap=SAMPLE_CAP,
-        strata_measured=measured,
-        strata_unmeasured=tuple(s for s in STRATA if s not in measured),
+        strata_represented=represented,
+        strata_absent=tuple(s for s in STRATA if s not in represented),
     )

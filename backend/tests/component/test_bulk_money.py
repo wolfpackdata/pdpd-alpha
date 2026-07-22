@@ -10,7 +10,10 @@ The load-bearing tests, in order of how expensive being wrong would be:
   across worker death and resume.
 * :func:`test_the_forecast_is_the_number_the_meter_bills` — spec 01 §15, on one run.
 * :func:`test_the_run_halts_at_the_cap_with_no_partial_page_and_a_resumable_remainder` — the cap
-  is predicted, not hit.
+  is predicted, not hit; and
+  :func:`test_a_cap_that_is_not_a_whole_multiple_of_the_page_price_still_stops_one_page_short`,
+  which is the case where *"the next charge does not fit"* and *"the headroom is gone"* are
+  different pages.
 * :func:`test_the_confidence_sample_bills_nothing_at_all` — zero credit events for a sampled
   page, and a reconciliation that must agree for a **stopped** run too.
 * :func:`test_the_pre_buy_door_delivers_the_run_it_promises` — the door at the payment wall is
@@ -456,6 +459,52 @@ def test_the_run_halts_at_the_cap_with_no_partial_page_and_a_resumable_remainder
         run = db.get(BulkRun, fx.run_id)
         assert run.remainder_saved_action_id is not None
         assert run.totals["stopped_at_cap"] is True
+
+
+def test_a_cap_that_is_not_a_whole_multiple_of_the_page_price_still_stops_one_page_short(
+    migrated_instance,
+):
+    """The halt asks *"does the next charge fit"*, not *"is the headroom gone"* (#77, §12.7).
+
+    The sibling test above sets the cap to exactly two pages' worth, and at a whole multiple of
+    the unit price those two questions fire on the *same* page — so that test cannot tell the
+    property it is named for from its negation. This one sets a cap of **two and a half** pages
+    (``2 * unit + unit // 2``), where the two questions diverge: after two pages there is half a
+    page of headroom left, which is *not* gone but does *not* fit the next charge.
+
+    ``CapsIn.daily_micros`` is ``int, ge=1`` with no granularity constraint, and a cap that is a
+    whole multiple at one tier's page price is not one at another's, so this is the ordinary case,
+    not the corner one.
+
+    **Counterfactual (run):** weaken the halt predicate in
+    :func:`pdpd.workers.bulk_publish` from ``headroom < spend.unit_price_micros`` to
+    ``headroom <= 0`` and a third page publishes while the run still reports ``stopped_at_cap`` —
+    the merchant billed past their own brake with nothing pre-bought. Measured: under that
+    mutation this test fails (``3 == 2``, on the outcome count below) and it is the **only**
+    failure in this file — the sibling whole-multiple test stays green.
+    """
+    engine = migrated_instance.engine
+    adapter = MockShopifyAdapter()
+    fx = _seed_rollout(migrated_instance, adapter, buckets=(_DEFAULT_TEMPLATE_GIDS[:4],))
+    unit = pricing.unit_price_micros(None)
+    assert unit > 1, "the half-page cap below needs a unit price with room to halve"
+    _set_caps(engine, fx.store_id, daily_micros=2 * unit + unit // 2, monthly_micros=100 * unit)
+
+    _start(engine, fx)
+    assert _worker(migrated_instance, adapter).run_once() is True
+    assert _run_state(engine, fx) == "stopped_at_cap"
+
+    outcomes = _outcomes(engine, fx)
+    assert len(outcomes) == 2, "the third page's charge did not fit the half-page of headroom"
+    assert all(o.outcome == "published" for o in outcomes.values())
+
+    with build_sessionmaker(engine)() as db:
+        spend = credit_service.store_spend(db, store_id=fx.store_id)
+    assert spend.daily.spent_micros <= spend.daily.ceiling_micros, (
+        f"THE LEDGER CROSSED THE DAILY CEILING: spent {spend.daily.spent_micros} "
+        f"> ceiling {spend.daily.ceiling_micros}"
+    )
+    assert spend.daily.spent_micros == 2 * unit
 
 
 def test_the_confidence_sample_bills_nothing_at_all(migrated_instance):

@@ -283,6 +283,19 @@ the scannable one.
     structurally. The same slip in `credits.py` — netting justified *"because a future correction
     is an `adjustment` row"*, when `adjustment` is excluded from `_SPEND_KINDS` and moves no cap —
     is corrected with it. Refs #77.
+  - **From the unit's independent verification, round 4** — the halt predicate that *is* the unit's
+    headline claim was held by no test. `_halt_at_cap`'s docstring says the check asks whether the
+    **next page's charge fits** the remaining headroom rather than whether the ceiling has already
+    been crossed, but the only test of it set the daily cap to exactly two pages' worth — at a whole
+    multiple of the page price, *"the next charge does not fit"* and *"the headroom is gone"* fire on
+    the same page, so the test could not tell the property from its negation. Measured: weakening the
+    predicate to `headroom <= 0` left the whole money file green (10 passed). Caps are not multiples
+    by construction — `daily_micros` is any integer ≥ 1, and a cap that is a whole multiple at one
+    tier's page price is not one at another's, while caps persist across tier changes. Now pinned by
+    `test_a_cap_that_is_not_a_whole_multiple_of_the_page_price_still_stops_one_page_short`, which
+    sets a two-and-a-half-page cap and asserts the ledger stops at two pages and never crosses the
+    daily ceiling; under the `headroom <= 0` weakening it is the only failing test in the file. No
+    code changed — the shipped predicate was already correct. Refs #77.
 
 - **The staged rollout engine (M6 unit 2):** the fan-out half of bulk (spec 01 §12.6–12.9). A
   started run is a **queued job that publishes one bucket and stops**: the between-buckets pause is

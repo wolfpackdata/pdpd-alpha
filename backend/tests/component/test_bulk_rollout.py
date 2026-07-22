@@ -1038,3 +1038,113 @@ def test_a_second_continue_does_not_queue_a_second_job(migrated_instance):
             )
         )
     assert queued == 1
+
+
+# --- what the progress surface reads off a run that ended underneath the worker ------------------
+def test_a_bucket_a_human_stopped_inside_stops_claiming_a_worker_is_on_it(migrated_instance):
+    """Carried from unit 2: a mid-bucket stop left ``bulk_bucket.state`` at ``running`` forever.
+
+    ``running`` on a bucket is a claim about *now* — a worker holds it. The mid-bucket stop path
+    returned without touching it, so the row went on saying "in flight" for a run that had been
+    ``done`` since the moment the merchant clicked, and every later read of the progress surface
+    repeated it. That is exactly the class of statement this project refuses: a fact pdpd is not
+    measuring, rendered as if it were.
+
+    The row is **fixed**, not merely re-labelled at the surface: it becomes ``paused`` — started,
+    not finished, nobody on it. Not ``done`` (its unreached pages have no outcome, and a merchant
+    reading "done" would take the bucket for complete) and not ``pending`` (that would erase the
+    pages it did publish). The bucket the run never reached stays ``pending``, which is true.
+
+    **Counterfactual:** delete the ``_park_bucket`` call from ``_stopped_mid_bucket`` and this
+    fails on the first assertion — the stopped bucket comes back ``running`` on a ``done`` run.
+    """
+    engine = migrated_instance.engine
+
+    class _StopMidPageAdapter(MockShopifyAdapter):
+        armed = False
+        stop_url = ""
+
+        def read_public_page(self, url):  # type: ignore[override]
+            result = super().read_public_page(url)
+            if type(self).armed and url == type(self).stop_url:
+                type(self).armed = False
+                with build_sessionmaker(engine)() as db:
+                    progress_service.stop_run(db, run=db.get(BulkRun, fx.run_id))
+                    db.commit()
+            return result
+
+    adapter = _StopMidPageAdapter()
+    fx = _seed_rollout(
+        migrated_instance,
+        adapter,
+        buckets=(_DEFAULT_TEMPLATE_GIDS[:3], _DEFAULT_TEMPLATE_GIDS[3:4]),
+    )
+    _start(engine, fx)
+
+    with build_sessionmaker(engine)() as db:
+        walk_order = list(
+            db.execute(
+                select(Pdp.id, Pdp.url)
+                .where(Pdp.id.in_([fx.pages[gid][0] for gid in _DEFAULT_TEMPLATE_GIDS[:3]]))
+                .order_by(Pdp.id)
+            )
+        )
+    _StopMidPageAdapter.stop_url = walk_order[1][1]
+    _StopMidPageAdapter.armed = True
+
+    _worker(migrated_instance, adapter).run_once()
+
+    assert _run_state(engine, fx) == "done"
+    with build_sessionmaker(engine)() as db:
+        run = db.get(BulkRun, fx.run_id)
+        states = {b.value: b.state for b in progress_service.run_progress(db, run=run).buckets}
+    assert states["bucket-1"] == "paused", (
+        "the bucket the stop landed in still claims a worker is publishing it"
+    )
+    assert states["bucket-2"] == "pending", "a bucket the run never reached was never started"
+
+
+def test_the_review_bucket_lists_the_pages_pdpd_left_alone_and_why(migrated_instance):
+    """Spec 01 §12.9's review bucket, as a list rather than a number.
+
+    The report has always counted these pages; this is the route the merchant is sent to, and it
+    carries the reason per page — "may surface issues they didn't know existed" is worth nothing if
+    the surface can only say *how many*. Both review outcomes are exercised in one run: a page too
+    far from the evidence to touch (``flagged_skipped``) and a page on another template
+    (``css_mismatch``). The page pdpd **did** publish is deliberately absent.
+
+    **Counterfactual:** widen ``REVIEW_OUTCOMES`` to include ``published`` and this fails on the
+    membership assertion — the review bucket would be sending a merchant to look at pages pdpd
+    published exactly as they approved.
+    """
+    engine = migrated_instance.engine
+    adapter = MockShopifyAdapter()
+    odd_gid = _DEFAULT_TEMPLATE_GIDS[1]
+    odd_body = "<table><tr><td>SKU</td><td>X</td></tr></table>"
+    fx = _seed_rollout(
+        migrated_instance,
+        adapter,
+        buckets=((_DEFAULT_TEMPLATE_GIDS[0], odd_gid, _OTHER_TEMPLATE_GID),),
+        bodies={odd_gid: odd_body},
+    )
+    _start(engine, fx)
+    _worker(migrated_instance, adapter).run_once()
+
+    with build_sessionmaker(engine)() as db:
+        run = db.get(BulkRun, fx.run_id)
+        pages = progress_service.review_bucket(db, run=run)
+        progress = progress_service.run_progress(db, run=run)
+
+    by_pdp = {p.pdp_id: p for p in pages}
+    assert set(by_pdp) == {fx.pages[odd_gid][0], fx.pages[_OTHER_TEMPLATE_GID][0]}
+    assert fx.pages[_DEFAULT_TEMPLATE_GIDS[0]][0] not in by_pdp, (
+        "a page pdpd published is not review work"
+    )
+    # The list and the number on the report are the same rows, so they cannot disagree.
+    assert len(pages) == progress.review_bucket_pages
+    assert by_pdp[fx.pages[odd_gid][0]].outcome == "flagged_skipped"
+    assert by_pdp[fx.pages[_OTHER_TEMPLATE_GID][0]].outcome == "css_mismatch"
+    # Every page carries a reason and enough identity for a merchant to find it.
+    for page in pages:
+        assert page.detail, "a review page with no reason surfaces nothing"
+        assert page.title and page.url

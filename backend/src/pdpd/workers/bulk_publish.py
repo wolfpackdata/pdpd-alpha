@@ -205,6 +205,21 @@ def _next_bucket(
     return None, []
 
 
+def _park_bucket(db: DbSession, *, bucket: BulkBucket) -> None:
+    """Put a partly-published bucket down: ``running`` → ``paused``, nothing else touched.
+
+    ``running`` is a claim about *now* — a worker is on this bucket. When a run ends underneath a
+    worker (a human's Stop, or the spend cap) the worker returns and no one is on the bucket, so
+    the row has to stop saying otherwise; a progress surface reading it later would report work in
+    flight that ended hours ago. Only the ``running`` → ``paused`` transition is made: a bucket that
+    already reached ``done`` finished, and a ``pending`` bucket was never started, and neither
+    becomes truer for a stop.
+    """
+    if bucket.state == "running":
+        bucket.state = "paused"
+        db.flush()
+
+
 def _progress(db: DbSession, *, run: BulkRun, bucket_id: uuid.UUID | None) -> dict:
     """The job's progress payload — counted from the outcome rows, never from a running tally."""
     reports = pipeline.bucket_reports(db, bulk_run_id=run.id)
@@ -339,9 +354,13 @@ def _halt_at_cap(
       and exemplar, with the remainder's own forecast as its cost estimate;
     * the run goes ``stopped_at_cap`` through the same guarded compare-and-set every other
       terminal write uses, so a human's Stop still wins the race;
-    * no page is half-published: the page this halt stopped before was never started.
+    * no page is half-published: the page this halt stopped before was never started;
+    * the bucket this halt landed in stops claiming a worker is on it
+      (:func:`_park_bucket`) — the run has ended, so ``running`` would be a stale fact on every
+      later read of the progress surface.
     """
     db.refresh(run)
+    _park_bucket(db, bucket=bucket)
     settled = pipeline.settled_pages(db, bulk_run_id=run.id)
     remainder = [
         pdp_id
@@ -427,8 +446,18 @@ def _stopped_mid_bucket(
     (:func:`_reconcile_stopped_totals`). The bucket keeps the pages it did (their outcome rows) and
     the pages it never reached keep having no outcome row, which is the same honest record a stop
     between buckets leaves.
+
+    **And the bucket stops saying it is running.** ``running`` on a bucket means *a worker holds
+    this bucket right now*; this function is that worker putting it down on a run that has ended,
+    so leaving the row at ``running`` would make every later read — the progress surface most of
+    all — state a fact that stopped being true at this line. It becomes ``paused``: started, not
+    finished, nobody on it. Not ``done`` (the pages it never reached have no outcome and a merchant
+    reading "done" would take the bucket for completed) and not ``pending`` (that would erase the
+    pages it did publish). ``pending``/``running``/``done`` are the states of a live run; ``paused``
+    is the one that describes a bucket a human ended midway.
     """
     db.refresh(run)
+    _park_bucket(db, bucket=bucket)
     _reconcile_stopped_totals(db, run=run)
     # Nothing about the sample is settled here, and no money is written here. Sample membership
     # was decided page by page, inside each page's own publish transaction

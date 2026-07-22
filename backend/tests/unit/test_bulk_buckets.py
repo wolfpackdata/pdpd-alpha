@@ -141,14 +141,14 @@ def test_no_usable_structure_falls_back_to_size_tranches_and_announces_it():
 
 def _assert_no_unmeasured_finding(plan) -> None:
     """The announcement may name an unmeasured dimension only to say pdpd had no data for it."""
-    assert set(plan.examined_dimensions) & set(plan.unavailable_dimensions) == set()
-    assert set(plan.examined_dimensions) | set(plan.unavailable_dimensions) == set(
+    assert set(plan.dimensions_with_data) & set(plan.dimensions_without_data) == set()
+    assert set(plan.dimensions_with_data) | set(plan.dimensions_without_data) == set(
         CANDIDATE_DIMENSIONS
     )
     # A sentence may name an unmeasured dimension only to report the *absence* of the measurement.
     absence = ("no data for", "is unknown", "cannot measure", "no measured values")
     sentences = [s for s in plan.announcement.split(". ") if s.strip()]
-    for dimension in plan.unavailable_dimensions:
+    for dimension in plan.dimensions_without_data:
         label = DIMENSION_LABELS[dimension]
         for sentence in sentences:
             if label in sentence:
@@ -168,8 +168,8 @@ def test_the_fallback_announcement_names_only_dimensions_pdpd_measured():
     plan = derive_buckets(pages)
 
     assert plan.derivation == "size_fallback"
-    assert plan.examined_dimensions == ("url", "template")
-    assert plan.unavailable_dimensions == ("collection", "tag", "product_type", "vendor")
+    assert plan.dimensions_with_data == ("url", "template")
+    assert plan.dimensions_without_data == ("collection", "tag", "product_type", "vendor")
     assert "URL shape" in plan.announcement and "template" in plan.announcement
     assert "no data for collection membership" in plan.announcement
     assert "no collection, tag, URL shape, product type, vendor or template" not in (
@@ -183,8 +183,8 @@ def test_a_selection_pdpd_measured_nothing_about_says_exactly_that():
     plan = derive_buckets(pages)
 
     assert plan.derivation == "size_fallback"
-    assert plan.examined_dimensions == ()
-    assert plan.unavailable_dimensions == CANDIDATE_DIMENSIONS
+    assert plan.dimensions_with_data == ()
+    assert plan.dimensions_without_data == CANDIDATE_DIMENSIONS
     assert "no measured values for any of the dimensions" in plan.announcement
     _assert_no_unmeasured_finding(plan)
 
@@ -194,7 +194,7 @@ def test_a_chosen_dimension_still_reports_what_was_unavailable():
     plan = derive_buckets(pages)
 
     assert plan.derivation == "vendor"
-    assert "collection" in plan.unavailable_dimensions
+    assert "collection" in plan.dimensions_without_data
     _assert_no_unmeasured_finding(plan)
 
 
@@ -220,8 +220,8 @@ def test_the_chosen_dimension_is_announced_as_a_procedure_not_a_ranking():
 
     # URL shape is the first candidate that both covers every page and yields >1 bucket.
     assert plan.derivation == "url"
-    assert plan.examined_dimensions == ("tag", "url", "vendor", "template")
-    assert plan.unavailable_dimensions == ("collection", "product_type")
+    assert plan.dimensions_with_data == ("tag", "url", "vendor", "template")
+    assert plan.dimensions_without_data == ("collection", "product_type")
 
     # No ranking claim survives, in any of its usual clothes.
     for superlative in ("clearest", "cleanest", "best", "strongest", "sharpest", "obvious"):
@@ -268,6 +268,66 @@ def test_an_empty_selection_produces_no_buckets_and_says_so():
 
     assert plan.buckets == ()
     assert "nothing to bucket" in plan.announcement
+
+
+def test_the_plan_separates_dimensions_it_has_data_for_from_dimensions_it_weighed():
+    """Issue #82, NB-4: one response must not read as if it disagrees with itself.
+
+    ``dimensions_with_data`` answers *"did pdpd see any values here?"* — it is read for every
+    candidate. The split search answers a different question and **stops at the first usable
+    dimension**, so a dimension can truthfully be one pdpd holds data for and one it never weighed.
+    Rendered side by side without that distinction, the announcement's *"pdpd stopped before
+    vendor and template"* looked like a denial of ``dimensions_with_data``'s own list.
+
+    The fix is a partition the surface can render: ``dimensions_considered`` (weighed) and
+    ``dimensions_not_considered`` (has data, never reached) split ``dimensions_with_data`` exactly,
+    and the second is precisely the set the announcement says pdpd stopped before.
+
+    **Counterfactual:** populate the two new fields the pre-fix way — ``dimensions_with_data`` and
+    ``()``, the single-field shape where the two ideas were conflated — and this fails on both the
+    partition and the "stopped before" agreement.
+    """
+    pages = [
+        _page(url="https://s.example/products/a", tags=("x",), vendor="Bosch", template_ref="pf"),
+        _page(url="https://s.example/pages/b", tags=("x",), vendor="Denso", template_ref="shogun"),
+    ]
+    plan = derive_buckets(pages)
+
+    assert plan.derivation == "url"
+    # The partition: every dimension pdpd has data for is in exactly one of the two lists.
+    assert set(plan.dimensions_considered) | set(plan.dimensions_not_considered) == set(
+        plan.dimensions_with_data
+    )
+    assert set(plan.dimensions_considered) & set(plan.dimensions_not_considered) == set()
+    # It weighed tag (covered but did not split) and url (the one it stopped on) — nothing past.
+    assert plan.dimensions_considered == ("tag", "url")
+    assert plan.dimensions_not_considered == ("vendor", "template")
+    # And that second list is exactly what the prose means by "stopped before" — the two fields
+    # now say the same thing instead of appearing to contradict each other.
+    stopped_before = plan.announcement.split("pdpd stopped before ", 1)[1]
+    for dimension in plan.dimensions_not_considered:
+        assert DIMENSION_LABELS[dimension] in stopped_before, dimension
+    for dimension in plan.dimensions_considered:
+        assert DIMENSION_LABELS[dimension] not in stopped_before, dimension
+
+
+def test_the_size_fallback_weighed_every_dimension_it_had_data_for():
+    """The fallback is only reached by walking all six candidates, so nothing went unweighed.
+
+    **Counterfactual:** set ``dimensions_not_considered=examined`` on the fallback branch and this
+    fails — the fallback announcement states a finding about those dimensions, so claiming pdpd
+    never weighed them would be NB-4's contradiction pointing the other way.
+    """
+    pages = [
+        _page(url="https://s.example/products/a", template_ref="pagefly"),
+        _page(url="https://s.example/products/b", template_ref="pagefly"),
+    ]
+    plan = derive_buckets(pages)
+
+    assert plan.derivation == "size_fallback"
+    assert plan.dimensions_considered == plan.dimensions_with_data == ("url", "template")
+    assert plan.dimensions_not_considered == ()
+    assert "pdpd stopped before" not in plan.announcement
 
 
 # --- default order: the exemplar first, then rising uncertainty ----------------------------------

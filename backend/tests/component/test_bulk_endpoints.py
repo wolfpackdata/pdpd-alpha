@@ -240,6 +240,45 @@ def test_no_route_moves_a_run_out_of_pending_evidence(scenario):
     assert client.get(f"/stores/{store}/bulk-runs/{run_id}").json()["can_fan_out"] is False
 
 
+def test_a_run_refused_by_two_gates_reports_both(scenario):
+    """Issue #82, NB-2: the report said *"the user is owed every reason"* and gave the first one.
+
+    A run opened with no evidence and no bucket plan is refused by **two** independent gates. They
+    are satisfied by two different actions — approve an exemplar, derive the buckets — so a user
+    shown only the first fixes it, presses Start, and is refused again by a gate that was already
+    true when they were last told anything. ``blocked_reasons`` carries all of them and
+    ``blocked_reason`` is its first entry, so the compact line is derived from the full account
+    rather than standing in for it.
+
+    **Counterfactual:** restore the pre-fix accumulator — ``blocked = blocked or str(exc)`` with
+    ``blocked_reasons`` dropped (or set to ``[blocked]``) — and the plan-gate assertion below
+    fails: only the evidence sentence survives.
+    """
+    store = scenario["store_id"]
+    action = _put_autosave(scenario, {"kind": "catalog"}).json()
+    run_id = _open_run(scenario, action["id"]).json()["id"]
+
+    report = scenario["client"].get(f"/stores/{store}/bulk-runs/{run_id}").json()
+
+    assert report["can_fan_out"] is False
+    reasons = report["blocked_reasons"]
+    assert len(reasons) >= 2, reasons
+    assert report["blocked_reason"] == reasons[0], "the summary is the first of the full account"
+    assert any("verified by hand" in r for r in reasons), reasons
+    assert any("derive its buckets" in r for r in reasons), reasons
+    assert report["bucket_derivation_required"] is True
+
+    # And a run with nothing refusing it carries an empty list, not a list with a null in it.
+    _approve_evidence(scenario, run_id)
+    scenario["client"].post(
+        f"/stores/{store}/bulk-runs/{run_id}/buckets", headers=_headers(scenario)
+    )
+    settled = scenario["client"].get(f"/stores/{store}/bulk-runs/{run_id}").json()
+    assert settled["can_fan_out"] is True
+    assert settled["blocked_reasons"] == []
+    assert settled["blocked_reason"] is None
+
+
 def test_approving_the_exemplar_opens_the_gate_and_start_moves_the_run(scenario):
     store = scenario["store_id"]
     action = _put_autosave(scenario, {"kind": "catalog"}).json()
@@ -853,19 +892,19 @@ def test_the_bucket_announcement_names_only_dimensions_pdpd_measured(scenario):
     )
 
     assert plan["size_fallback"] is True
-    assert "collection" in plan["unavailable_dimensions"], "pdpd measured no collection membership"
-    assert "collection" not in plan["examined_dimensions"]
-    assert plan["examined_dimensions"], "and it did measure something — this is not vacuous"
+    assert "collection" in plan["dimensions_without_data"], "pdpd measured no collection membership"
+    assert "collection" not in plan["dimensions_with_data"]
+    assert plan["dimensions_with_data"], "and it did measure something — this is not vacuous"
 
     announcement = plan["announcement"]
     assert "no collection, tag, URL shape, product type, vendor or template" not in announcement
     # Every dimension pdpd had no data for is named ONLY in the sentence that says so.
-    for dimension in plan["unavailable_dimensions"]:
+    for dimension in plan["dimensions_without_data"]:
         label = DIMENSION_LABELS[dimension]
         for sentence in [s for s in announcement.split(". ") if s.strip()]:
             if label in sentence:
                 assert "no data for" in sentence, (dimension, sentence)
-    for dimension in plan["examined_dimensions"]:
+    for dimension in plan["dimensions_with_data"]:
         assert DIMENSION_LABELS[dimension] in announcement
 
 

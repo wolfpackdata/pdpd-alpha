@@ -26,14 +26,18 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
+import sqlalchemy as sa
 from sqlalchemy.orm import Session as DbSession
 
 from pdpd.db.models.bulk import (
     DONE,
     PAUSED_BETWEEN_BUCKETS,
     RUNNING,
+    BulkBucket,
+    BulkPageOutcome,
     BulkRun,
 )
+from pdpd.db.models.catalog import Pdp
 from pdpd.db.models.jobs import Job
 from pdpd.stores import bulk_pipeline as pipeline
 from pdpd.stores.bulk_evidence import begin_fan_out
@@ -42,13 +46,22 @@ from pdpd.workers.bulk_publish import enqueue_bulk_publish
 __all__ = [
     "RunProgress",
     "RunControlError",
+    "ReviewPage",
+    "REVIEW_OUTCOMES",
     "CONTINUABLE_STATES",
     "STOPPABLE_STATES",
     "run_progress",
+    "review_bucket",
     "start_fan_out",
     "continue_run",
     "stop_run",
 ]
+
+#: The review bucket, by outcome: the pages pdpd **deliberately did not publish to** and wants a
+#: human on. ``error`` is not here — a page pdpd tried and could not finish is a failure the report
+#: counts, not a judgement waiting for the merchant, and folding the two would tell them a
+#: platform timeout is something they have to decide about.
+REVIEW_OUTCOMES = (pipeline.FLAGGED_SKIPPED, pipeline.CSS_MISMATCH, pipeline.JUDGE_FAILED)
 
 #: A run may be continued from the between-buckets pause, and (idempotently) while already running
 #: — a second click on *continue* must not be an error, it must be a no-op with a job.
@@ -100,6 +113,53 @@ def run_progress(db: DbSession, *, run: BulkRun) -> RunProgress:
         buckets=tuple(reports),
         totals=pipeline.run_totals(reports),
         escalation=pipeline.escalation_accounting(db, bulk_run_id=run.id),
+    )
+
+
+@dataclass(frozen=True)
+class ReviewPage:
+    """One page in the review bucket — with the reason pdpd left it alone, never a bare id."""
+
+    pdp_id: uuid.UUID
+    bucket_id: uuid.UUID | None
+    bucket_value: str | None
+    title: str | None
+    url: str | None
+    outcome: str
+    #: What the pipeline actually recorded, in its own words. ``None`` when it recorded nothing —
+    #: which is stated as an absence rather than filled with a guess at why.
+    detail: str | None
+
+
+def review_bucket(db: DbSession, *, run: BulkRun) -> tuple[ReviewPage, ...]:
+    """The pages this run routed to the review bucket, in the user's own bucket order.
+
+    Read from ``bulk_page_outcome`` — the same rows the counts come from — so the list and the
+    number on the report cannot disagree. Every page carries the reason it is here: the review
+    bucket "may surface issues they didn't know existed" (spec 01 §12.9), and a list of ids with
+    no reasons surfaces nothing.
+    """
+    rows = db.execute(
+        sa.select(BulkPageOutcome, Pdp, BulkBucket)
+        .join(Pdp, Pdp.id == BulkPageOutcome.pdp_id)
+        .outerjoin(BulkBucket, BulkBucket.id == BulkPageOutcome.bucket_id)
+        .where(
+            BulkPageOutcome.bulk_run_id == run.id,
+            BulkPageOutcome.outcome.in_(REVIEW_OUTCOMES),
+        )
+        .order_by(BulkBucket.user_order, Pdp.title, Pdp.id)
+    ).all()
+    return tuple(
+        ReviewPage(
+            pdp_id=outcome.pdp_id,
+            bucket_id=outcome.bucket_id,
+            bucket_value=bucket.derivation_value if bucket is not None else None,
+            title=pdp.title,
+            url=pdp.url,
+            outcome=outcome.outcome,
+            detail=outcome.detail,
+        )
+        for outcome, pdp, bucket in rows
     )
 
 

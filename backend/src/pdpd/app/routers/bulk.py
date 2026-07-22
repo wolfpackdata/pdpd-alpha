@@ -17,6 +17,7 @@ and the database's ``ck_bulk_run_evidence_gate`` backs it up if a future route f
 * ``POST     /stores/{id}/bulk-runs/{run_id}/evidence`` — the exemplar + approval + verified-at, and
   the **re-verification** path for a run whose evidence has since gone stale.
 * ``POST/GET /stores/{id}/bulk-runs/{run_id}/buckets`` — derive / read the buckets.
+* ``GET      /stores/{id}/bulk-runs/{run_id}/review`` — the review bucket, listed with reasons.
 * ``POST     /stores/{id}/bulk-runs/{run_id}/buckets/order`` — the user's reorder, before the run
   starts; once it is in flight the order is the work queue and the route refuses with 409.
 * ``POST     /stores/{id}/bulk-runs/{run_id}/start`` — the gate chokepoint into ``running``, and
@@ -143,7 +144,14 @@ class RunOut(BaseModel):
     evidence: EvidenceOut
     resolution: ResolutionOut | None = None
     can_fan_out: bool = False
+    #: The **first** refusal, kept as the one-line summary a compact surface shows.
     blocked_reason: str | None = None
+    #: **Every** gate currently refusing this run, in the order they are checked (issue #82,
+    #: NB-2). The gates are independent — evidence, scope, plan-in-scope, plan-exists,
+    #: exemplar-in-scope — so satisfying one need not unblock the run, and a user who is shown
+    #: only the first fixes it and immediately hits the next. ``blocked_reason`` is
+    #: ``blocked_reasons[0]``; that is a rule this response keeps, not a coincidence.
+    blocked_reasons: list[str] = []
     #: True when the re-resolved set contains pages this run's approval never covered — fan-out is
     #: refused until the user confirms the new scope.
     scope_confirmation_required: bool = False
@@ -184,11 +192,18 @@ class BucketPlanOut(BaseModel):
     announcement: str
     notes: list[str] = []
     #: The dimensions pdpd had measured values for here — the only ones the announcement may state
-    #: a finding about.
-    examined_dimensions: list[str] = []
+    #: a finding about. **Holding data for a dimension is not the same as weighing it**, which is
+    #: why the two lists below exist (issue #82, NB-4).
+    dimensions_with_data: list[str] = []
     #: The dimensions pdpd holds no data for on these pages. Collection membership is always here
     #: today: pdpd ingests none (issue #80).
-    unavailable_dimensions: list[str] = []
+    dimensions_without_data: list[str] = []
+    #: The dimensions pdpd actually weighed as a split for this plan.
+    dimensions_considered: list[str] = []
+    #: Dimensions pdpd holds data for and never weighed — the search stopped first. These are the
+    #: ones ``announcement`` means by *"pdpd stopped before …"*, named here so a surface can render
+    #: both without appearing to contradict itself.
+    dimensions_not_considered: list[str] = []
     #: dimension → how many pages of this selection carried a value for it, over
     #: ``coverage_of`` pages. How strong every statement in ``announcement`` actually is: a
     #: dimension "examined" on one page in ten thousand says so here in numbers.
@@ -245,6 +260,24 @@ class RunReportOut(BaseModel):
     totals: dict
     buckets: list[BucketProgressOut]
     judge: JudgeAccountingOut
+
+
+class ReviewPageOut(BaseModel):
+    """One page in the review bucket, with the reason pdpd did not write to it."""
+
+    pdp_id: str
+    bucket_id: str | None
+    bucket_value: str | None
+    title: str | None
+    url: str | None
+    outcome: str
+    detail: str | None
+
+
+class ReviewBucketOut(BaseModel):
+    run_id: str
+    size: int
+    pages: list[ReviewPageOut]
 
 
 class DoorOut(BaseModel):
@@ -476,40 +509,40 @@ def _resolution_out(res: setup_service.ResolutionSummary) -> ResolutionOut:
 
 
 def _run_out(db: DbSession, run: BulkRun) -> RunOut:
-    """The run report — resolved against **the run's own** approved scope, never the saved row."""
+    """The run report — resolved against **the run's own** approved scope, never the saved row.
+
+    **Every** gate that is currently refusing is reported, not the first one found (issue #82,
+    NB-2). The gates are independent of each other: an evidence page that has gone stale and a
+    selection that has grown are two separate things to fix, and a user shown only the first
+    satisfies it, presses Start, and is refused again by the second. So the refusals accumulate
+    into ``blocked_reasons``, and ``blocked_reason`` is that list's first entry — the compact
+    summary, derived from the full account rather than standing in for it.
+    """
     try:
         resolution = _resolution_out(setup_service.summarize_run_scope(db, run=run))
     except setup_service.SelectionRuleUnresolvable:
         resolution = None
+    reasons: list[str] = []
     try:
         evidence_service.assert_fan_out_allowed(db, run=run)
-        can_fan_out, blocked = True, None
     except evidence_service.EvidenceGateError as exc:
-        can_fan_out, blocked = False, str(exc)
-    # The scope gate is reported whether or not the evidence gate is already refusing: the user is
-    # owed both reasons, not whichever one happens to be checked first.
+        reasons.append(str(exc))
+    # The scope gate is reported whether or not the evidence gate is already refusing.
     scope_required = False
     resolved: setup_service.Resolution | None = None
     try:
         resolved = setup_service.assert_scope_confirmed(db, run=run)
     except setup_service.ScopeChanged as exc:
-        can_fan_out, scope_required = False, True
-        blocked = blocked or str(exc)
+        scope_required = True
+        reasons.append(str(exc))
     except setup_service.SelectionRuleUnresolvable as exc:
-        can_fan_out = False
-        blocked = blocked or str(exc)
+        reasons.append(str(exc))
     # The plan gate is its own reason: it is satisfied by re-deriving the buckets, not by
-    # confirming a scope, so it never sets `scope_confirmation_required`. It is reported even when
-    # the scope gate is already refusing, for the same reason the scope gate is reported when the
-    # evidence gate is: the user is owed every reason, not the first one found.
+    # confirming a scope, so it never sets `scope_confirmation_required`.
     try:
         setup_service.assert_plan_within_scope(db, run=run, resolution=resolved)
-    except setup_service.PlanOutOfScope as exc:
-        can_fan_out = False
-        blocked = blocked or str(exc)
-    except setup_service.SelectionRuleUnresolvable as exc:
-        can_fan_out = False
-        blocked = blocked or str(exc)
+    except (setup_service.PlanOutOfScope, setup_service.SelectionRuleUnresolvable) as exc:
+        reasons.append(str(exc))
     # "This run has no buckets yet" is its own reason, and it is the one the user most needs
     # (issue #81): before it existed, the report answered `can_fan_out: true` for a run that would
     # start and then be unable to publish anything. Only asked of a run that has not started —
@@ -519,21 +552,21 @@ def _run_out(db: DbSession, run: BulkRun) -> RunOut:
         try:
             setup_service.assert_plan_exists(db, run=run)
         except setup_service.PlanMissing as exc:
-            can_fan_out, plan_required = False, True
-            blocked = blocked or str(exc)
+            plan_required = True
+            reasons.append(str(exc))
     try:
         setup_service.assert_exemplar_in_scope(db, run=run)
     except setup_service.ExemplarOutOfScope as exc:
-        can_fan_out = False
-        blocked = blocked or str(exc)
+        reasons.append(str(exc))
     return RunOut(
         id=str(run.id),
         state=run.state,
         saved_bulk_action_id=str(run.saved_bulk_action_id),
         evidence=_evidence_out(evidence_service.evidence_status(db, run=run)),
         resolution=resolution,
-        can_fan_out=can_fan_out,
-        blocked_reason=blocked,
+        can_fan_out=not reasons,
+        blocked_reason=reasons[0] if reasons else None,
+        blocked_reasons=reasons,
         scope_confirmation_required=scope_required,
         bucket_derivation_required=plan_required,
         scope_confirmed_at=(
@@ -910,6 +943,41 @@ def read_run_report(
     )
 
 
+@router.get("/{store_id}/bulk-runs/{run_id}/review", response_model=ReviewBucketOut)
+def read_review_bucket(
+    store_id: uuid.UUID,
+    run_id: uuid.UUID,
+    _ctx: AuthContext = Depends(current_session),
+    _membership: StoreUser = Depends(require_membership),
+    db: DbSession = Depends(get_db),
+):
+    """The review bucket: the pages pdpd left alone, and **why** it left each one (spec 01 §12.9).
+
+    The same ``bulk_page_outcome`` rows the report counts, listed. A page is here because pdpd
+    decided not to write to it — the live page is exactly as the merchant left it — so the list is
+    a to-do, not a failure report. Pages pdpd *tried* and could not finish are counted as failures
+    on the report and are deliberately not folded in here.
+    """
+    run = _load_run(db, store_id, run_id)
+    pages = progress_service.review_bucket(db, run=run)
+    return ReviewBucketOut(
+        run_id=str(run.id),
+        size=len(pages),
+        pages=[
+            ReviewPageOut(
+                pdp_id=str(p.pdp_id),
+                bucket_id=str(p.bucket_id) if p.bucket_id else None,
+                bucket_value=p.bucket_value,
+                title=p.title,
+                url=p.url,
+                outcome=p.outcome,
+                detail=p.detail,
+            )
+            for p in pages
+        ],
+    )
+
+
 # --- money: the forecast, the reconciliation, the confidence sample ---------------------------
 @router.get("/{store_id}/bulk-runs/{run_id}/forecast", response_model=ForecastOut)
 def read_run_forecast(
@@ -1019,8 +1087,10 @@ def _plan_out(plan: buckets_service.BucketPlan, rows) -> BucketPlanOut:
         size_fallback=plan.announced,
         announcement=plan.announcement,
         notes=list(plan.notes),
-        examined_dimensions=list(plan.examined_dimensions),
-        unavailable_dimensions=list(plan.unavailable_dimensions),
+        dimensions_with_data=list(plan.dimensions_with_data),
+        dimensions_without_data=list(plan.dimensions_without_data),
+        dimensions_considered=list(plan.dimensions_considered),
+        dimensions_not_considered=list(plan.dimensions_not_considered),
         coverage=dict(plan.coverage),
         coverage_of=plan.coverage_of,
         total_pages=sum(r.size for r in rows),

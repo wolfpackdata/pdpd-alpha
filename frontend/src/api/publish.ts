@@ -145,15 +145,19 @@ export async function publishPdp(
   });
 
   if (res.status === 402) {
-    // The write-authorization moment — an actionable state, not an error.
+    // The write-authorization moment — an actionable state, not an error. The server ships a
+    // machine-readable `reason` (D-023: the client authors the sentence, never the server): a
+    // revoked/expired authorization is a different sentence than a first-time one, but the remedy
+    // is identical — re-authorize — so both drive the same `write_consent_required` prompt.
     const body = (await res.json().catch(() => null)) as {
-      detail?: { message?: string };
+      detail?: { reason?: string };
     } | null;
+    const revoked = body?.detail?.reason === "write_authorization_revoked";
     return {
       status: "write_consent_required",
-      message:
-        body?.detail?.message ??
-        "Publishing to your live store needs a one-time authorization from you.",
+      message: revoked
+        ? "Your write authorization is no longer valid — re-authorize to publish. Nothing on your live store has changed."
+        : "Publishing to your live store needs a one-time authorization from you.",
       snapshot_ref: null,
       version_id: null,
       diff_ref: null,

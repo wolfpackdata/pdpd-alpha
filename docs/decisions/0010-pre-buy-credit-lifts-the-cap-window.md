@@ -62,7 +62,11 @@ lifts today's daily ceiling and this month's monthly ceiling; tomorrow the daily
 the merchant's own number, and any unspent credit remains theirs (it is balance, and every later
 debit draws it down — credits never expire). A merchant who pre-buys and then does *not* run has
 a raised ceiling for the rest of that window, which other spend could use. That is stated in
-`CapStatus` rather than hidden, and it is the correct direction: they paid for it.
+`CapStatus` rather than hidden, and it is the correct direction: they paid for it. The
+window-scoping itself is **measured, not merely asserted in prose** —
+`test_pre_bought_credit_funds_only_the_window_it_was_bought_in` shows a purchase funding neither a
+later day nor a later month, and fails if the window predicates are removed from
+`purchased_credit_micros` (which would make one pre-buy a permanent raise of every future cap).
 
 **What it makes harder to change later.** Any surface that shows a cap and a spend must now also
 show the funding, or `cap − spent` will be read as headroom and be wrong. Both surfaces that do

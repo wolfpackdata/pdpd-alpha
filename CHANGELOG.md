@@ -263,6 +263,26 @@ the scannable one.
     own term. The dead `uq_credit_ledger_run_rebate` comment, which described the sample as
     *"settled once"*, is corrected in the same pass: nothing writes a rebate, because a sampled page
     is never billed in the first place. Refs #77.
+  - **From the unit's independent verification, round 3** — the two most load-bearing docstrings in
+    the enforcement path still said *"the ledger never crosses the cap"*, a sentence the pre-buy
+    fix made false and the branch's own test disproves (cap two units, four units spent, by design).
+    The arithmetic is correct and unchanged; the sentences were wrong, and now say what is true:
+    **the ledger never crosses the window's ceiling, `cap + funded`** — a cap brakes *unfunded*
+    spend, so the merchant's own number is crossed only by spend they have already paid for. The
+    window-scoping of that funding term — ADR 0010's entire stated cost, and the only thing keeping
+    a pre-buy from permanently raising every future cap — was **held by no test**: deleting the
+    window predicates from `purchased_credit_micros` left 101 tests green. It is now pinned by
+    `test_pre_bought_credit_funds_only_the_window_it_was_bought_in`, which measures that a purchase
+    stamped yesterday funds neither today's daily ceiling nor April's monthly one, so tomorrow's
+    daily headroom is `cap − spent` again — and which fails on exactly that deletion. Finally, the
+    *"sample rebate"* fiction removed everywhere else survived in a shipped test that justified
+    itself with a scenario that cannot occur (a sampled page has no debit to consume a cap with)
+    and a fabricated `reference="confidence_sample"` row shape no code path writes. The behaviour
+    under test is kept and the justification now states what it measures: a `rebate` frees the
+    headroom the charge it returns consumed, on a kind with **no writer today**, guarded
+    structurally. The same slip in `credits.py` — netting justified *"because a future correction
+    is an `adjustment` row"*, when `adjustment` is excluded from `_SPEND_KINDS` and moves no cap —
+    is corrected with it. Refs #77.
 
 - **The staged rollout engine (M6 unit 2):** the fan-out half of bulk (spec 01 §12.6–12.9). A
   started run is a **queued job that publishes one bucket and stops**: the between-buckets pause is

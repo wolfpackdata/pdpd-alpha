@@ -6,9 +6,12 @@ and the merchant is always the one who finds the two disagreeing.
 
 * :func:`balance_micros` — the sum of the ledger. That is the definition, not an implementation.
 * :func:`metered_spend_micros` — what the caps are measured against: the **net** metered movement
-  in a window. Net rather than a sum of debits, because a future correction is an ``adjustment``
-  row and not an edit; the confidence sample needs nothing here, since a sampled page never has a
-  debit to cancel in the first place (spec 01 §12.7, :mod:`pdpd.stores.bulk_sample`).
+  in a window, over ``_SPEND_KINDS``. Net rather than a sum of debits because a ``rebate`` gives
+  back money already charged in this window, so it frees the headroom it consumed. Nothing in pdpd
+  writes a ``rebate`` row today; netting is the structural guarantee that when a writer lands it
+  moves the cap. (An ``adjustment`` is *not* in ``_SPEND_KINDS`` and moves no cap — it moves the
+  balance only.) The confidence sample needs nothing here either: a sampled page never has a debit
+  to cancel in the first place (spec 01 §12.7, :mod:`pdpd.stores.bulk_sample`).
 * :func:`purchased_credit_micros` — credit bought inside a window, which **raises that window's
   ceiling by what was bought** (see :class:`CapStatus`). This is the enforcement half of the
   pre-buy door: without it, buying credit at a predicted breach would change no decision pdpd
@@ -59,8 +62,11 @@ __all__ = [
 #: The ledger kinds that constitute *metered spend* — what the merchant is shown as spent, and the
 #: left-hand side of every cap comparison. A purchase is not spend (it is funding, and it is
 #: counted separately by :func:`purchased_credit_micros` so that "spent today" stays the true
-#: amount published rather than a figure netted against a payment); a rebate against a run is money
-#: given back on charges already made in this window and so belongs in the same total.
+#: amount published rather than a figure netted against a payment); a ``rebate`` is money given back
+#: on charges already made against this store in this window, so it belongs in the same total and
+#: frees the headroom those charges consumed. No code path writes a ``rebate`` row today — its
+#: presence here is structural, so that a future writer moves the cap without a second change.
+#: ``adjustment`` and ``allotment`` are deliberately absent: they move the balance, not the brake.
 _SPEND_KINDS = ("meter_debit", "rebate")
 
 #: The ledger kind that *funds* spend: a completed credit pre-buy
@@ -139,6 +145,12 @@ def purchased_credit_micros(
     into :func:`metered_spend_micros`: netting a payment out of "spent today" would make the usage
     dashboard understate what the merchant actually published. The funding is applied where it
     belongs — to the window's ceiling, in :class:`CapStatus`.
+
+    **The window predicate is the brake.** It is what keeps a pre-buy from being a permanent,
+    unbounded raise of every future cap: credit bought today funds today's daily ceiling and this
+    month's monthly ceiling and nothing later, so tomorrow the daily headroom is ``cap − spent``
+    again (ADR 0010; pinned by
+    ``test_pre_bought_credit_funds_only_the_window_it_was_bought_in``).
     """
     stmt = sa.select(sa.func.coalesce(sa.func.sum(CreditLedgerEntry.entry_micros), 0)).where(
         CreditLedgerEntry.store_id == store_id,
@@ -325,7 +337,10 @@ class CapStatus:
 
     @property
     def headroom_micros(self) -> int:
-        """What is left before the ceiling. Never negative — a cap is never exceeded by design."""
+        """What is left before the ceiling. Never negative — the **ceiling** is never exceeded by
+        design (the merchant's own ``cap_micros`` is, by exactly the credit they pre-bought in this
+        window).
+        """
         return max(0, self.ceiling_micros - self.spent_micros)
 
 

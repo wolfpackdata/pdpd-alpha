@@ -59,8 +59,8 @@ def test_the_ledger_is_append_only_at_the_database(migrated_instance):
 
     **Counterfactual:** drop the ``credit_ledger_is_append_only`` trigger from migration 0018 and
     both statements below succeed silently. A ledger that can be edited is a ledger whose history
-    proves nothing, and every guarantee in this milestone — one debit per page, the sample's
-    rebate, the reconciliation — is only as good as the rows staying put.
+    proves nothing, and every guarantee in this milestone — one debit per page, the window a
+    purchase funds, the reconciliation — is only as good as the rows staying put.
     """
     engine = migrated_instance.engine
     store_id, pdp_id, version_id = _store_with_version(engine)
@@ -235,11 +235,17 @@ def test_removing_the_caps_is_a_recorded_deliberate_act(migrated_instance):
 
 
 def test_spend_is_measured_net_so_a_rebate_frees_headroom(migrated_instance):
-    """Metered spend nets the sample's rebate — *"the sample bills nothing"*, measured.
+    """A ``rebate`` against a store frees the headroom the charge it gives back consumed.
 
-    **Counterfactual:** sum only ``meter_debit`` rows and this fails: a run whose every published
-    page was sampled would still have consumed the merchant's daily cap for pages pdpd told them
-    were free.
+    ``metered_spend_micros`` nets over ``_SPEND_KINDS`` rather than summing ``meter_debit`` rows,
+    so money handed back inside a window stops counting against that window's cap. **No code path
+    writes a ``rebate`` row today** — the sample is never billed in the first place, so it is never
+    settled — which is exactly why this is worth pinning: the netting is the structural guarantee
+    that when a rebate writer does land, the brake moves with it rather than needing a second
+    change. The row here is hand-written for that reason, and names no reason no writer produces.
+
+    **Counterfactual:** sum only ``meter_debit`` rows and this fails — a rebated charge would go on
+    consuming the merchant's daily cap after the money was returned.
     """
     engine = migrated_instance.engine
     store_id, pdp_id, version_id = _store_with_version(engine)
@@ -258,14 +264,15 @@ def test_spend_is_measured_net_so_a_rebate_frees_headroom(migrated_instance):
         assert credit_service.metered_spend_micros(db, store_id=store_id, since=start) == unit
 
     with build_sessionmaker(engine)() as db:
-        # A rebate not tied to a run is not this window's metered spend either way; the sample's
-        # is, and it is the one that must cancel.
+        # A store-scoped rebate for the charge above. It carries no run and no reference, because
+        # nothing in pdpd writes one yet and inventing a reason would be stating a fact pdpd has
+        # not measured; the cap must move on the kind and the window alone.
         db.add(
             CreditLedgerEntry(
                 store_id=store_id,
                 entry_micros=unit,
                 kind="rebate",
-                reference="confidence_sample",
+                memo="hand-written: the only rebate row in pdpd today is this test's",
             )
         )
         db.commit()
@@ -282,3 +289,107 @@ def test_spend_is_measured_net_so_a_rebate_frees_headroom(migrated_instance):
             )
             == 2
         )
+
+
+def test_pre_bought_credit_funds_only_the_window_it_was_bought_in(migrated_instance):
+    """A purchase lifts *its own* window's ceiling and no later one — ADR 0010's whole stated cost.
+
+    The pre-buy door raises the ceiling to ``cap + funded`` so a merchant can pay past their own
+    brake for the run in front of them. The thing that keeps that from being a permanent, unbounded
+    removal of the brake is the window predicate in ``purchased_credit_micros``: credit bought
+    today funds today's daily ceiling and this month's monthly ceiling, and **tomorrow the daily
+    headroom is ``cap − spent`` again**.
+
+    **Counterfactual (run):** delete the ``created_at >= since`` / ``< until`` predicates from
+    ``purchased_credit_micros`` — i.e. make one pre-buy raise every future daily and monthly cap
+    forever — and the three ``funded_micros == 0`` assertions below fail. Without this test that
+    one-line change is invisible to the suite.
+    """
+    engine = migrated_instance.engine
+    store_id, _pdp_id, version_id = _store_with_version(engine)
+    unit = pricing.unit_price_micros(pricing.TIER_1)
+
+    # Fixed anchors so "yesterday" can never wander into another month than "today".
+    today = dt.datetime(2026, 3, 15, 12, 0, tzinfo=dt.UTC)
+    tomorrow = today + dt.timedelta(days=1)
+
+    with build_sessionmaker(engine)() as db:
+        db.add_all(
+            [
+                # Bought today: funds today's daily window and March's monthly window.
+                CreditLedgerEntry(
+                    store_id=store_id,
+                    entry_micros=5 * unit,
+                    kind="purchase",
+                    reference="evt_today",
+                    created_at=today - dt.timedelta(hours=1),
+                ),
+                # Bought yesterday: same month, a different day.
+                CreditLedgerEntry(
+                    store_id=store_id,
+                    entry_micros=7 * unit,
+                    kind="purchase",
+                    reference="evt_yesterday",
+                    created_at=today - dt.timedelta(days=1),
+                ),
+                # Bought last month: neither window.
+                CreditLedgerEntry(
+                    store_id=store_id,
+                    entry_micros=11 * unit,
+                    kind="purchase",
+                    reference="evt_last_month",
+                    created_at=dt.datetime(2026, 2, 20, 9, 0, tzinfo=dt.UTC),
+                ),
+                # One page published tomorrow, so tomorrow's daily window has real spend in it.
+                CreditLedgerEntry(
+                    store_id=store_id,
+                    entry_micros=-unit,
+                    kind="meter_debit",
+                    unit_price_micros=unit,
+                    quantity=1,
+                    version_id=version_id,
+                    created_at=tomorrow - dt.timedelta(hours=2),
+                ),
+            ]
+        )
+        db.commit()
+
+        day_start, day_end = credit_service.day_window(today)
+        assert (
+            credit_service.purchased_credit_micros(
+                db, store_id=store_id, since=day_start, until=day_end
+            )
+            == 5 * unit
+        ), "today's daily window is funded by today's purchase alone"
+
+        month_start, month_end = credit_service.month_window(today)
+        assert (
+            credit_service.purchased_credit_micros(
+                db, store_id=store_id, since=month_start, until=month_end
+            )
+            == 12 * unit
+        ), "the monthly window is funded by March's two purchases, never February's"
+
+        # Today: the ceiling is genuinely lifted, which is what the door sells.
+        now_spend = credit_service.store_spend(db, store_id=store_id, now=today)
+        assert now_spend.daily.funded_micros == 5 * unit
+        assert now_spend.daily.ceiling_micros == now_spend.daily.cap_micros + 5 * unit
+        assert now_spend.monthly.funded_micros == 12 * unit
+
+        # Tomorrow: the daily brake is back at the merchant's own number, and the day's headroom
+        # is cap − spent again. This is the sentence ADR 0010 and CapStatus both make.
+        next_spend = credit_service.store_spend(db, store_id=store_id, now=tomorrow)
+        assert next_spend.daily.funded_micros == 0, "a pre-buy does not fund a later day"
+        assert next_spend.daily.ceiling_micros == next_spend.daily.cap_micros
+        assert next_spend.daily.spent_micros == unit
+        assert next_spend.daily.headroom_micros == next_spend.daily.cap_micros - unit
+
+        # And a later month is funded by none of it, however much was bought before.
+        later = dt.datetime(2026, 4, 2, 12, 0, tzinfo=dt.UTC)
+        later_spend = credit_service.store_spend(db, store_id=store_id, now=later)
+        assert later_spend.daily.funded_micros == 0
+        assert later_spend.monthly.funded_micros == 0, "a pre-buy does not fund a later month"
+        assert later_spend.monthly.headroom_micros == later_spend.monthly.cap_micros
+
+        # The credit itself never expired — it is still balance, drawn down by every later debit.
+        assert credit_service.balance_micros(db, store_id=store_id) == 23 * unit - unit

@@ -41,8 +41,12 @@ than careful:
   (:func:`pdpd.stores.credits.store_spend`). If it does not, the run goes ``stopped_at_cap`` and
   the pages it never reached come back as a **named saved bulk action** — the remainder of spec 01
   §12.4. Asking about the next charge rather than about the total is what makes *"a cap breach is
-  predicted, never hit"* a property of the code: the ledger never crosses the cap, so there is no
-  moment at which a merchant is billed past their own brake.
+  predicted, never hit"* a property of the code: **the ledger never crosses the window's ceiling —
+  ``cap + funded``** (:class:`pdpd.stores.credits.CapStatus`). The merchant's own cap number *is*
+  crossed when they have pre-bought credit inside the window, and only by that much: a cap brakes
+  unfunded spend, so spend they have already paid for is not spend the brake is protecting them
+  from (ADR 0010). There is no moment at which a merchant is billed past what they set **and**
+  bought.
 
 * **The confidence sample is chosen page by page, before each page is billed.** The sampler
   (:mod:`pdpd.stores.bulk_sample`) is rebuilt at the start of every claim from the sample rows the
@@ -322,9 +326,11 @@ def _halt_at_cap(
 
     This is what makes *"a cap breach is predicted, never hit"* literally true: the check that
     lands here runs between pages and asks whether the *next* page's charge fits inside the
-    remaining headroom. It does not ask whether the cap has been exceeded, because by the time
-    that question has a yes the merchant has already been billed past their own brake. So a run
-    stops one page early, and the cap is a number the ledger never crosses.
+    remaining headroom. It does not ask whether the ceiling has been exceeded, because by the time
+    that question has a yes the merchant has already been billed past it. So a run stops one page
+    early, and the **ceiling** — ``cap + funded``, per window — is the number the ledger never
+    crosses. The cap alone is not that number: credit pre-bought inside the window lifts the
+    ceiling above it by exactly what was bought (ADR 0010).
 
     Everything the halt leaves behind is a measured record:
 

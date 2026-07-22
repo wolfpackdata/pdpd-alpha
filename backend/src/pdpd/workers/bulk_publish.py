@@ -12,7 +12,9 @@ than careful:
   are state transitions over a plan and a ledger that never move — nothing is lost either way. A
   stop pressed **while a bucket is running** is honoured too: the run's state is re-read from the
   database before every page, and once a human has ended the run the claim publishes nothing more
-  and writes nothing of the run, so their state and their totals are what the record keeps.
+  and does not write the run's state — theirs is what the record keeps. The one thing it does write
+  back is the run's **counts**, from ``bulk_page_outcome``, so the row cannot end up stating fewer
+  published pages than the meter billed for the page the stop let finish.
 
 * **The fan-out walks the persisted plan, never a fresh resolution.** Buckets in ``user_order``,
   pages from ``bulk_bucket_member``. The selection rule is not re-run here: unit 1 established that
@@ -250,6 +252,40 @@ def _claim_terminal_state(
     return bool(result.rowcount)
 
 
+def _reconcile_stopped_totals(db: DbSession, *, run: BulkRun) -> bool:
+    """Bring a user-stopped run's stored ``totals`` back onto its own ledger — **totals only**.
+
+    :func:`pdpd.stores.bulk_progress.stop_run` counts the run at the instant the stop commits, and
+    that instant is *inside* the page still in flight: that page's ``bulk_page_outcome`` row, its
+    version and its meter event commit afterwards, because abandoning a page mid-write is the one
+    thing the worker must not do. So the snapshot is short by exactly the page the stop told the
+    worker to finish, and :func:`_claim_terminal_state` — rightly — will not let the worker's own
+    terminal write replace it. This closes that gap from the other side: the counted columns are
+    re-read from ``bulk_page_outcome``, the same rows the run report and the meter are read from,
+    so the run's permanent record states the number pdpd measured rather than the number it had
+    one page earlier.
+
+    The stop's own facts are the human's and are carried across untouched — ``state``,
+    ``stopped_by_user`` and ``planned`` are never recomputed from anything the worker decided — and
+    the write is guarded on the row no longer being ``running``, so it cannot touch a run a human
+    has not ended. Returns whether a row was rewritten.
+    """
+    stored = dict(run.totals or {})
+    if not stored.get("stopped_by_user"):
+        return False
+    reports = pipeline.bucket_reports(db, bulk_run_id=run.id)
+    totals = pipeline.run_totals(reports)
+    totals["planned"] = stored.get("planned", sum(r.size for r in reports))
+    totals["stopped_by_user"] = True
+    if totals == stored:
+        return False
+    result = db.execute(
+        update(BulkRun).where(BulkRun.id == run.id, BulkRun.state != RUNNING).values(totals=totals)
+    )
+    db.refresh(run)
+    return bool(result.rowcount)
+
+
 def _stopped_mid_bucket(
     db: DbSession,
     *,
@@ -262,11 +298,15 @@ def _stopped_mid_bucket(
 ) -> BulkPublishOutcome:
     """The user stopped the run while this bucket was being published: put the claim down.
 
-    Nothing of the run is written — not its state, not its totals. The bucket keeps the pages it
-    did (their outcome rows) and the pages it never reached keep having no outcome row, which is
-    the same honest record a stop between buckets leaves.
+    The user's ``state`` is not written, and neither are the facts only their stop knows
+    (``stopped_by_user``, ``planned``). The one thing written back is the run's **counts**, from
+    the ledger, so the row does not permanently claim fewer published pages than the meter billed
+    (:func:`_reconcile_stopped_totals`). The bucket keeps the pages it did (their outcome rows) and
+    the pages it never reached keep having no outcome row, which is the same honest record a stop
+    between buckets leaves.
     """
     db.refresh(run)
+    _reconcile_stopped_totals(db, run=run)
     queue.finish_job(db, job, progress=_progress(db, run=run, bucket_id=bucket.id))
     db.commit()
     return BulkPublishOutcome(
@@ -309,7 +349,10 @@ def run_bulk_publish(
 
     if run.state != RUNNING:
         # The user stopped the run, or it finished, between the enqueue and this claim. Not an
-        # error and not something to force: the job simply has nothing to do.
+        # error and not something to force: the job simply has nothing to do — beyond bringing a
+        # stopped run's counts onto its ledger, which is also how a worker killed between the
+        # in-flight page's commit and its stopped exit gets that page counted.
+        _reconcile_stopped_totals(db, run=run)
         queue.finish_job(db, job, progress=_progress(db, run=run, bucket_id=None))
         db.commit()
         return BulkPublishOutcome(
@@ -483,18 +526,22 @@ def _finish_run(db: DbSession, *, job: Job, run: BulkRun) -> BulkPublishOutcome:
 
     Unless a human stopped it first — then the write is refused by
     :func:`_claim_terminal_state` and their run row, ``stopped_by_user`` and all, stands. Both
-    outcomes are ``done``; the difference is whose account of the run survives.
+    outcomes are ``done``; the difference is whose account of the run survives. The stopped run
+    still has its **counts** brought onto the ledger (:func:`_reconcile_stopped_totals`), because
+    the page that finished after their stop is a page the meter billed.
     """
     db.refresh(run)
     reports = pipeline.bucket_reports(db, bulk_run_id=run.id)
     totals = pipeline.run_totals(reports)
-    _claim_terminal_state(
+    claimed = _claim_terminal_state(
         db,
         run=run,
         state=DONE,
         totals=totals,
         started_at=run.started_at or dt.datetime.now(dt.UTC),
     )
+    if not claimed:
+        _reconcile_stopped_totals(db, run=run)
     queue.finish_job(db, job, progress=_progress(db, run=run, bucket_id=None))
     db.commit()
     return BulkPublishOutcome(

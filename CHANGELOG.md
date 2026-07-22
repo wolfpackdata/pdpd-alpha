@@ -27,7 +27,17 @@ the scannable one.
   `state = running`, so a stop committed by another session can never be overwritten. The page
   already in flight finishes — abandoning it mid-page would leave a storefront field written with
   no version and no meter event behind it — so the bound is one page, and that page is billed
-  exactly once, as always. Refs #76.
+  exactly once, as always. **And that page is counted:** `stop_run` reads its counts at the instant
+  the stop commits, which is *inside* the page still in flight, so the snapshot it writes is short
+  by exactly that page — measured on rows, a stop on a bucket's first page left the run row saying
+  `published: 0` against one `bulk_page_outcome` row and one `usage_event`, and on its third page
+  `published: 2` against three and three. Nothing rewrote it afterwards, because the guard above
+  correctly refuses the worker's terminal write on a stopped run. The worker's stopped exits now
+  rewrite the **counted columns only**, from `bulk_page_outcome` — the same rows the run report and
+  the meter read — while `state`, `stopped_by_user` and `planned` stay exactly as the human's stop
+  wrote them. Not user-visible today (no endpoint returns `run.totals`; `GET …/report` recomputes
+  from the ledger), but it is the run's permanent record, and #77 reconciles the cost forecast
+  against it. Refs #76.
 
 - **A run can no longer start with an empty plan and become unpublishable (M6 unit 2):** confirming
   a moved scope drops the bucket plan (it described the old set — correct), but the run report then

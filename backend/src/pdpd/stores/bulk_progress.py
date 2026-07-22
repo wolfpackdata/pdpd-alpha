@@ -136,9 +136,16 @@ def stop_run(db: DbSession, *, run: BulkRun) -> BulkRun:
 
     Stopping a ``running`` run reaches into the bucket being published, not only the pause after
     it: :func:`pdpd.workers.bulk_publish.run_bulk_publish` re-reads this state before each page and
-    puts the claim down, and its terminal writes are guarded so they cannot overwrite the state and
-    totals written here. The page already in flight when this commits finishes — that is the bound,
-    and it is one page.
+    puts the claim down, and its terminal writes are guarded so they cannot overwrite the state
+    written here. The page already in flight when this commits finishes — that is the bound, and it
+    is one page.
+
+    Which is why the counts written here are a **first** count, not the last word: they are read at
+    this instant, before that in-flight page's outcome row and meter event commit, so they are
+    short by that page. The worker's stopped exit re-reads them from ``bulk_page_outcome``
+    (:func:`pdpd.workers.bulk_publish._reconcile_stopped_totals`) and rewrites the counted columns
+    only; ``state``, ``planned`` and ``stopped_by_user`` — the facts this transition is the sole
+    source of — are never rewritten.
     """
     if run.state not in STOPPABLE_STATES:
         raise RunControlError(
@@ -147,8 +154,9 @@ def stop_run(db: DbSession, *, run: BulkRun) -> BulkRun:
         )
     reports = pipeline.bucket_reports(db, bulk_run_id=run.id)
     totals = pipeline.run_totals(reports)
-    # The counts a stopped run carries are the counts it earned; ``planned`` beside them is what
-    # makes "stopped early" readable rather than implied.
+    # The counts as of this instant; the worker's stopped exit adds the page it was told to finish.
+    # ``planned`` beside them is what makes "stopped early" readable rather than implied, and it is
+    # written here alone — the reconcile carries it across untouched.
     totals["planned"] = sum(r.size for r in reports)
     totals["stopped_by_user"] = True
     run.totals = totals

@@ -452,7 +452,11 @@ def test_a_stop_pressed_mid_bucket_stops_the_run_and_survives_the_worker(
     rest of the bucket publishes and bills after the stop); make the ``paused_between_buckets``
     write unconditional again and the second fails three ways — the run comes back
     ``paused_between_buckets``, which is continuable though a human ended it, and
-    ``stopped_by_user`` / ``planned`` are erased from ``run.totals``.
+    ``stopped_by_user`` / ``planned`` are erased from ``run.totals``. Drop
+    ``_reconcile_stopped_totals`` and it fails a fourth way: the run's permanent record keeps the
+    counts taken at the instant of the stop — which is *inside* the page still in flight, before
+    its outcome row and its meter event — so the row durably states fewer published pages than
+    pdpd billed for, at both stop positions.
     """
     engine = migrated_instance.engine
 
@@ -516,6 +520,24 @@ def test_a_stop_pressed_mid_bucket_stops_the_run_and_survives_the_worker(
     assert _publish_meters(engine, fx) == len(expected), (
         "pages were billed after the user stopped the run"
     )
+
+    # 2b. The run row is the run's permanent record, and it agrees with the ledger and the meter.
+    #     Nothing but this rewrites it after the stop — the guarded terminal write refuses on a
+    #     stopped run — so a snapshot short by the in-flight page would be short forever.
+    published_rows = sum(1 for o in outcomes.values() if o.outcome == "published")
+    with build_sessionmaker(engine)() as db:
+        stored = db.get(BulkRun, fx.run_id).totals
+    assert stored["published"] == published_rows, (
+        "the stopped run's own record under-counts the pages it published"
+    )
+    assert stored["published"] == _publish_meters(engine, fx), (
+        "the stopped run's own record disagrees with what the meter billed"
+    )
+    assert stored["pages"] == len(outcomes)
+    # …and reconciling the counts left the facts only the stop knows exactly as it wrote them.
+    assert stored["stopped_by_user"] is True
+    assert stored["planned"] == 4
+
     for gid in _DEFAULT_TEMPLATE_GIDS:
         pdp_id = fx.pages[gid][0]
         if pdp_id in expected:
@@ -536,7 +558,9 @@ def test_a_stop_on_the_last_page_survives_the_runs_own_finish(migrated_instance)
 
     **Counterfactual:** assign ``run.totals`` unconditionally in ``_finish_run`` and this fails:
     the state still reads ``done``, so nothing looks wrong, while the record now says the run ran
-    to its end by itself.
+    to its end by itself. Drop ``_reconcile_stopped_totals`` from the refused branch instead and it
+    fails the other way — the stop's snapshot survives, and it counts one page fewer than the run
+    published and billed.
     """
     engine = migrated_instance.engine
 
@@ -574,8 +598,13 @@ def test_a_stop_on_the_last_page_survives_the_runs_own_finish(migrated_instance)
         totals = db.get(BulkRun, fx.run_id).totals
     assert totals["stopped_by_user"] is True, "the finishing write erased the record of the stop"
     assert totals["planned"] == 2
-    assert len(_outcomes(engine, fx)) == 2
+    outcomes = _outcomes(engine, fx)
+    assert len(outcomes) == 2
     assert _publish_meters(engine, fx) == 2
+    # The stop landed inside the last page, so its snapshot was taken before that page's outcome
+    # row and meter event existed. The record kept is the user's — but its counts are the ledger's.
+    assert totals["published"] == sum(1 for o in outcomes.values() if o.outcome == "published") == 2
+    assert totals["pages"] == 2
 
 
 # --- the money property --------------------------------------------------------------------------

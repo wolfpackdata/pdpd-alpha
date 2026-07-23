@@ -74,11 +74,13 @@ EXPECTED_TABLES = {
     # M8 unit 1 (external-source ingest): the content-addressed, attested source record
     # (spec 01 §16, ADR 0004).
     "external_source",
+    # M8 unit 2 (field binding): the confirmed source-fact → writable-PDP-field bindings
+    # (spec 01 §16.3, ADR 0003 decision 2).
+    "source_field_binding",
 }
 
 # Later-milestone tables that later migrations own — none may appear yet.
 FORBIDDEN_TABLES = {
-    "source_binding",
     "source_group_rule",
     "relevance_verdict",
     "watch",
@@ -102,7 +104,7 @@ def test_migration_applies_and_schema_matches_metadata(migrated_instance):
     # The version is stamped at head.
     with migrated_instance.engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0021_external_source"
+    assert version == "0022_source_field_binding"
 
 
 def test_append_only_triggers_installed(migrated_instance):

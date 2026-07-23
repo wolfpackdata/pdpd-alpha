@@ -89,6 +89,11 @@ class FieldMapping(Base):
     pdp_field: Mapped[str] = mapped_column(PDP_FIELD, nullable=False)
     # The platform's field / metafield address for this mapping.
     platform_address: Mapped[str] = mapped_column(sa.String(512), nullable=False)
+    # The narrow manual/whitelist fallback (ADR 0003, issue #97): a value the user supplies for a
+    # **designated** metafield the platform will not serve — WooCommerce ``_``-protected meta,
+    # BigCommerce cross-app private metafields. Null on the normal path; only ever meaningful for a
+    # metafield-addressed mapping the user actually created, so it can never widen what pdpd reads.
+    manual_value: Mapped[str | None] = mapped_column(sa.Text)
     mapped_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("user.id"))
     mapped_at: Mapped[dt.datetime | None] = mapped_column(sa.DateTime(timezone=True))
     created_at: Mapped[dt.datetime] = created_at()

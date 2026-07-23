@@ -12,6 +12,25 @@ the scannable one.
 
 ### Added
 
+- **Source-usability judge (config seam) + field binding, no metafields by default (M8 unit 2):**
+  the step after ingest — binding a source's facts to a PDP's fields, **safe by default** (spec 01
+  §16.3, ADR 0003 decision 2, issue #97). The **source-usability judge's thresholds are now a config
+  seam** (`pdpd.sources.config.UsabilityThresholds`) — the prose-length and named-column floors Ry
+  calibrates post-prototype, defaulting **conservative (lenient)** so a real source is rarely fought,
+  rather than constants baked into the judge. **Field binding** proposes pairings through the **stub
+  `ModelGateway`** — a part number → the description, fit/inclusions → bullets, a meta field → the
+  SEO description — and the **user confirms each one or two at a time**; there is **no bulk
+  auto-bind** (the batch is capped, a proposal is inert until confirmed). Every confirm is guarded:
+  a binding may target **only a writable field** (**never the title**) that the user has **actually
+  mapped** — an unmapped or read-only target, or a fact the source lacks, is refused with a machine
+  code (D-023). **Metafields stay off by default:** discovery *offers* a store's metafields to
+  populate the picker, but the binding/comparison path **reads only the addresses the user
+  designated** (a field-mapping to that address) — with none designated it reads **zero**, no matter
+  how many the store has; a designated metafield the platform will not serve (WooCommerce
+  `_`-protected, BigCommerce cross-app) is admitted only through a **narrow manual/whitelist
+  fallback** (`field_mapping.manual_value`), and only because it is designated. The user **marks
+  which source is the manufacturer** (`external_source.is_manufacturer`). New `source_field_binding`
+  table + the two column additions (migration 0022). Refs #97.
 - **External-source ingest — attested URL, spreadsheet, judged PDF, no crawl (M8 unit 1):** the
   first rung of the external-source add-on (spec 01 §16.1–16.2, ADR 0004, issue #96). Three source
   kinds ingest behind **one interface** (`pdpd.sources.ingest.ingest_source`): a **spreadsheet**

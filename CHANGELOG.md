@@ -29,7 +29,10 @@ the scannable one.
   before any adapter call, and re-authorizing restores publishing (the withdrawn row is refreshed in
   place, never doubled). Revocation is a real merchant capability (`DELETE …/publish/consent`),
   allowed even after a downgrade removed the publish entitlement — you can always take back what you
-  granted. Per D-023 the payload carries reason **codes**; the client authors the words. Refs #88.
+  granted. Per D-023 the payload carries reason **codes**; the client authors the words — and the
+  402 branch of both `publishPdp` and `revertPdp` is now pinned by frontend tests that feed the
+  **real** server strings and assert the merchant copy is client-authored, distinct for
+  revoked-vs-first-time, and never the server sentence rendered verbatim. Refs #88.
 
 - **Tiers, store-scoped seats, and the entitlement boundary (M7 unit 1):** what a tier *is*, what
   it *entitles*, and one place that decides. The tier lives on the **store**, never the account

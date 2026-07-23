@@ -29,7 +29,7 @@ from pdpd.ai.editing import TurnResult
 from pdpd.ai.fence_mask import extract_defined_classes
 from pdpd.ai.prompt_assembly import assemble_session_prompt
 from pdpd.catalog.css import require_preview_css
-from pdpd.db.models.catalog import CssTemplate
+from pdpd.db.models.catalog import CssTemplate, Pdp
 from pdpd.db.models.editing import WipState
 from pdpd.db.models.versions import PdpVersion
 from pdpd.db.version_store import content_hash, maybe_spill
@@ -51,6 +51,9 @@ __all__ = [
     "DraftSaved",
     "DraftSummary",
     "load_pdp",
+    "loadable_version",
+    "current_wip",
+    "overwrite_wip",
     "apply_turn",
     "undo",
     "save_as_draft",
@@ -202,6 +205,24 @@ def _live_version(db: DbSession, pdp_id: uuid.UUID) -> PdpVersion | None:
     )
 
 
+def loadable_version(db: DbSession, pdp_id: uuid.UUID, *, store_id: uuid.UUID) -> PdpVersion | None:
+    """The pristine/live version an editing session loads, **scoped to the owning store**.
+
+    Public because the watch path (issue #98) drafts from **exactly** the base the editor would
+    load, and two implementations of "which version is the page right now" would be two chances to
+    disagree.
+
+    ``store_id`` is required and is not decorative: store is the tenant boundary, and this is the
+    one version read a *background* caller reaches without an HTTP route's PDP-ownership guard in
+    front of it. A ``pdp_id`` belonging to another store reads as "no loadable version", never as
+    that store's body.
+    """
+    owner = db.scalar(select(Pdp.store_id).where(Pdp.id == pdp_id))
+    if owner is None or owner != store_id:
+        return None
+    return _live_version(db, pdp_id)
+
+
 def _session_css(db: DbSession, store_id: uuid.UUID, blobs: BlobStore) -> LoadedCss:
     """The session's one loaded stylesheet. Raises :class:`PreviewBlockedError` without one.
 
@@ -316,6 +337,36 @@ def _load_wip(db: DbSession, store_id, pdp_id, user_id) -> WipState | None:
     )
 
 
+def current_wip(
+    db: DbSession, *, store_id: uuid.UUID, pdp_id: uuid.UUID, user_id: uuid.UUID
+) -> WipState | None:
+    """This user's WIP for a PDP, or ``None`` (public alias of the session lookup).
+
+    Public so a non-model edit that still belongs in the session — the surgical supersession of
+    issue #98 — reads the same row a turn does, rather than re-deriving "the current WIP".
+    """
+    return _load_wip(db, store_id, pdp_id, user_id)
+
+
+def overwrite_wip(db: DbSession, *, wip: WipState, new_body: str, prompt: str) -> WipState:
+    """Overwrite the WIP body, pushing the prior fields onto the undo stack (capped at N).
+
+    The one place a WIP body changes. :func:`apply_turn` calls it after a successful model turn and
+    the supersession path calls it after a successful surgical edit, so **both** land on the undo
+    stack identically — an edit that could not be undone would be a different product.
+    """
+    prior_fields = dict(wip.current_fields)
+    stack = list(wip.undo_stack)
+    stack.append({"fields": prior_fields, "prompt": prompt, "at": _now().isoformat()})
+    wip.undo_stack = stack[-UNDO_DEPTH:]
+    wip.current_fields = {**prior_fields, _BODY_FIELD: new_body}
+    wip.turn_count = wip.turn_count + 1
+    wip.updated_at = _now()
+    wip.expires_at = _abandon_horizon()
+    db.flush()
+    return wip
+
+
 # --- a turn (overwrite + undo) ---------------------------------------------------------------
 def apply_turn(
     db: DbSession,
@@ -362,15 +413,7 @@ def apply_turn(
         )
 
     # Overwrite, pushing the prior body onto the undo stack (newest last, capped).
-    prior_fields = dict(wip.current_fields)
-    stack = list(wip.undo_stack)
-    stack.append({"fields": prior_fields, "prompt": prompt, "at": _now().isoformat()})
-    wip.undo_stack = stack[-UNDO_DEPTH:]
-    wip.current_fields = {**prior_fields, _BODY_FIELD: result.new_body}
-    wip.turn_count = wip.turn_count + 1
-    wip.updated_at = _now()
-    wip.expires_at = _abandon_horizon()
-    db.flush()
+    overwrite_wip(db, wip=wip, new_body=str(result.new_body), prompt=prompt)
 
     return TurnApplied(
         result=result,

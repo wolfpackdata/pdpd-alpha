@@ -40,12 +40,15 @@ def test_dedupe_key_is_stable_and_distinguishes_payloads() -> None:
 
 
 def test_ingest_is_the_registered_handler_for_ingest_jobs() -> None:
-    assert DEFAULT_KINDS == ("ingest", "lifetime", "bulk", "metrics")
+    assert DEFAULT_KINDS == ("ingest", "lifetime", "bulk", "metrics", "watch")
     assert DEFAULT_HANDLERS["ingest"] is run_ingest
     # The draft/WIP lifetime sweep is a registered queue-job handler (spec 01 §4.3/§13).
     assert DEFAULT_HANDLERS["lifetime"] is run_lifetime_sweep
     # Platform-report ingestion (issue #63) is a plain adapter handler — no seams needed.
     assert DEFAULT_HANDLERS["metrics"] is run_metrics_ingest
+    # The external-source watch tick (issue #98) needs the model, blob and fetch seams, so it
+    # registers in the seam map — see the seam-handler test below.
+    assert "watch" not in DEFAULT_HANDLERS
 
 
 def test_bulk_jobs_dispatch_through_the_seam_handler_map() -> None:
@@ -59,6 +62,12 @@ def test_bulk_jobs_dispatch_through_the_seam_handler_map() -> None:
 
     assert "bulk" not in DEFAULT_HANDLERS
     assert DEFAULT_SEAM_HANDLERS["bulk"] is run_bulk_job
+
+    # The watch tick (issue #98) is the second seam handler: it needs the model gateway for the
+    # flesh-out turn, blobs for the draft body, and the source-fetch seam for the one re-read.
+    from pdpd.workers.watch import run_watch_job
+
+    assert DEFAULT_SEAM_HANDLERS["watch"] is run_watch_job
 
 
 def test_an_unknown_bulk_action_raises_rather_than_being_guessed_at() -> None:

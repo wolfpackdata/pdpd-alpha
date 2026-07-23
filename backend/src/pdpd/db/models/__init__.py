@@ -39,11 +39,13 @@ from pdpd.db.models.metrics import (
     TrackedSku,
 )
 from pdpd.db.models.money import CreditLedgerEntry, CreditPurchase, SpendCap
+from pdpd.db.models.notifications import Notification
 from pdpd.db.models.session import Session
 from pdpd.db.models.sources import ExternalSource
 from pdpd.db.models.usage import EntityTriage, UsageEvent
 from pdpd.db.models.version_tag import VersionTag
 from pdpd.db.models.versions import PdpVersion
+from pdpd.db.models.watch import SourcePdpLink, SourceWatch, WatchRun
 from pdpd.db.models.webhooks import WebhookReceipt
 
 __all__ = [
@@ -79,6 +81,10 @@ __all__ = [
     "ExternalSource",
     "SourceFieldBinding",
     "BindingAskCache",
+    "SourcePdpLink",
+    "SourceWatch",
+    "WatchRun",
+    "Notification",
     "UsageEvent",
     "EntityTriage",
     "CreditLedgerEntry",

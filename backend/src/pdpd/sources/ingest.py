@@ -109,8 +109,13 @@ def _parse(
     )
 
 
-def _pre_fetch_url_refusal(url: str) -> IngestResult | None:
-    """The blocklist then the no-crawl gate — either refuses a URL *before* any fetch."""
+def pre_fetch_url_refusal(url: str) -> IngestResult | None:
+    """The blocklist then the no-crawl gate — either refuses a URL *before* any fetch.
+
+    Public because the **watch** path (issue #98) re-reads an already-ingested URL on a schedule and
+    must clear the same gates every time: a domain added to the blocklist after the first ingest has
+    to stop the next tick, and it can only do that if there is one gate, not two.
+    """
     blocked = blocklist_outcome(url)
     if blocked is not None:
         outcome, reason, workarounds = blocked
@@ -199,7 +204,7 @@ def ingest_source(
         # For a URL, the blocklist and no-crawl gate run *before* any fetch. A refusal here means
         # the fetcher is never called — the acceptance's "no outbound attempt" property.
         if kind is SourceKind.URL and url is not None:
-            refusal = _pre_fetch_url_refusal(url)
+            refusal = pre_fetch_url_refusal(url)
             if refusal is not None:
                 return PersistedIngest(result=refusal)
 
@@ -233,4 +238,9 @@ def ingest_source(
     )
 
 
-__all__ = ["PersistedIngest", "ingest_source", "normalized_to_payload"]
+__all__ = [
+    "PersistedIngest",
+    "ingest_source",
+    "normalized_to_payload",
+    "pre_fetch_url_refusal",
+]

@@ -285,8 +285,8 @@ def test_the_ask_is_cached_so_a_repeat_costs_nothing() -> None:
 
 
 def test_a_real_call_is_reported_to_the_caller_for_metering() -> None:
-    # The router meters this into `usage_event`; without the hook a model call would be invisible
-    # to the spend caps.
+    # The router records this on the `usage_event` stream; without the hook a model call would
+    # leave no trace at all (the stream is a record, not a cap gate — see BINDING_OPERATION).
     seen: list[str] = []
     spy = _SpyGateway()
     propose_bindings(

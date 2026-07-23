@@ -8,19 +8,22 @@ Over a wired app + real Postgres, the issue's acceptance as observable behavior:
 * A usable source yields proposals the user confirms **one or two at a time**; a confirmed binding
   persists. Binding writes only to a **user-mapped**, **writable** field — the title is refused, an
   unmapped field is refused, a fact the source lacks is refused — each a machine code, not a
-  sentence.
+  sentence. The title is also never *reported* as bindable nor named to the model, on the required
+  ``title_readonly`` mapping every onboarded store carries.
 * The user marks which source is the manufacturer, and it persists.
 """
 
 from __future__ import annotations
 
 import base64
+import json
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from pdpd.adapters.shopify.fixtures.generate import STORE_ACCOUNT_EMAIL
+from pdpd.db.models.binding import BindingAskCache
 from pdpd.db.models.sources import ExternalSource
 from pdpd.db.models.usage import UsageEvent
 from pdpd.db.session import build_sessionmaker
@@ -181,6 +184,36 @@ def test_a_designated_metafield_the_platform_will_not_serve_is_not_bindable(wire
     assert proposals["proposals"] == []  # no admitted target → nothing actionable to propose
 
 
+def test_the_required_title_mapping_is_never_reported_or_prompted_as_bindable(
+    wired_app, migrated_instance
+):
+    """Hard constraint 2 at the *reporting* and *prompting* layers, on the shape every store has.
+
+    ``title_readonly`` is the one mapping onboarding requires and ``title`` is a native Shopify
+    address, so an unfiltered bindable set named the read-only title in two merchant-visible places
+    at once: ``bindable_fields`` (which D-023 clients render as "fields you can bind") and the
+    ``allowed_fields`` of the prompt, under a system message saying those are the only allowed
+    names. Asserted on the endpoint payload *and* on the prompt read back out of Postgres.
+    """
+    client, csrf, store_id, source_id = _bootstrap(wired_app, "titlebind@app.example")
+    assert _map(client, store_id, "title_readonly", "title", csrf).status_code == 200
+    assert _map(client, store_id, "description", "descriptionHtml", csrf).status_code == 200
+
+    ctx = client.get(f"/stores/{store_id}/sources/{source_id}/binding/context").json()
+    assert ctx["bindable_fields"] == ["description"]  # the title is mapped, and still not bindable
+
+    proposals = client.get(f"/stores/{store_id}/sources/{source_id}/binding/proposals").json()
+    assert {p["pdp_field"] for p in proposals["proposals"]} == {"description"}
+
+    # The exact question the gateway was asked, out of the cache column — not an API echo.
+    with build_sessionmaker(migrated_instance.engine)() as db:
+        prompts = list(db.scalars(select(BindingAskCache.prompt)))
+    assert prompts, "the ambiguous `Name` fact should have produced one cached ask"
+    for prompt in prompts:
+        assert json.loads(prompt)["allowed_fields"] == ["description"]
+        assert "title" not in prompt
+
+
 # --- propose → confirm one at a time ---------------------------------------------------------
 def test_usable_source_yields_a_confirmable_binding(wired_app):
     client, csrf, store_id, source_id = _bootstrap(wired_app, "bind@app.example")
@@ -322,10 +355,12 @@ def _ask_events(engine, store_id: str) -> list[UsageEvent]:
 
 
 def test_the_binding_ask_is_metered_once_and_then_cached(wired_app, migrated_instance):
-    """A model call on the proposal path is visible to the meter, and a refresh costs nothing.
+    """A model call on the proposal path lands on the usage stream, and a refresh costs nothing.
 
-    Before: the ask fired on *every* fetch, unmetered and uncached, and could not change the
-    output — real per-page-refresh spend the spend caps could not see.
+    Before: the ask fired on *every* fetch, unrecorded and uncached, and could not change the
+    output — real per-page-refresh spend no surface recorded at all. The ``usage_event`` this
+    asserts is a **record**, not a gate: D-022's caps read the credit ledger, which this path does
+    not write.
     """
     client, csrf, store_id, source_id = _bootstrap(wired_app, "meter@app.example")
 

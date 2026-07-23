@@ -217,8 +217,9 @@ def get_proposals(
     "one or two at a time" is a cap a client cannot talk past, not a default it can raise.
 
     Any model-tier call this makes (only for facts the heuristic did not recognize, at most one per
-    request, cached per store on the question) is metered as a ``usage_event`` so the store's spend
-    caps see it.
+    request, cached per store on the question) is recorded on the usage stream as a ``usage_event``
+    (spec 10). That is a **record, not a gate** — D-022's spend caps read the credit ledger's
+    ``meter_debit`` rows, which this path does not write, so no cap brakes a binding ask today.
     """
     try:
         source = binding_service.source_or_raise(db, store_id, source_id)

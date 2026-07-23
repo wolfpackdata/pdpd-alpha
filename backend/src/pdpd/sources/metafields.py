@@ -31,7 +31,10 @@ to the broken heuristic.
 
 :func:`bindable_target_fields` is where this gate becomes load-bearing for binding: it is the set of
 pdpd fields :func:`pdpd.sources.binding.propose_bindings` is allowed to target, and a metafield-
-addressed field only enters it by way of :func:`admit_metafields`.
+addressed field only enters it by way of :func:`admit_metafields`. It is also where "never the
+title" holds at the *reporting* layer: the set is intersected with
+:data:`~pdpd.adapters.normalized.WRITABLE_FIELDS`, so ``title_readonly`` — the mapping onboarding
+requires, at a native address — is never reported as bindable nor named to the model.
 
 Nothing here renders to a merchant (D-023): addresses and machine codes cross the boundary.
 """
@@ -41,7 +44,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-from pdpd.adapters.normalized import DiscoveredMetafield
+from pdpd.adapters.normalized import WRITABLE_FIELDS, DiscoveredMetafield
 from pdpd.db.models.catalog import FieldMapping
 
 
@@ -157,24 +160,34 @@ def bindable_target_fields(
 ) -> frozenset[str]:
     """The pdpd fields binding may propose a target for — the admission gate's *consumer*.
 
-    A mapped field is bindable when its ``platform_address`` is either
+    A mapped field is bindable when **both** hold:
 
-    * a **native** platform field (nothing to admit — no metafield is read), or
-    * a metafield address that :func:`admit_metafields` **admitted**, i.e. the user designated it
-      *and* it is actually readable (the platform surfaced it, or the mapping carries a
-      ``manual_value``).
+    * it is a :data:`~pdpd.adapters.normalized.WRITABLE_FIELDS` field. ``title_readonly`` is
+      excluded here, at the layer that *reports* and *prompts*, not only at the layer that writes:
+      it is the one mapping onboarding **requires** (:data:`pdpd.stores.mapping.REQUIRED_FIELD`)
+      and its address is native, so without this filter every onboarded store would report the
+      title as bindable and offer it to the model as an allowed target. pdpd never writes the title
+      (hard constraint 2), so it is never a binding target, and never named as one.
+    * its ``platform_address`` is either a **native** platform field (nothing to admit — no
+      metafield is read), or a metafield address that :func:`admit_metafields` **admitted**, i.e.
+      the user designated it *and* it is actually readable (the platform surfaced it, or the
+      mapping carries a ``manual_value``).
 
     A mapped field pointing at an **undesignated or unreadable** metafield is therefore not
     proposable — pdpd never proposes relating a source fact into a metafield it may not read. With
-    no designation at all, the bindable set is exactly the natively-addressed mappings, and the
-    number of metafields consumed is **zero** however many the store discovered.
+    no designation at all, the bindable set is exactly the *writable* natively-addressed mappings,
+    and the number of metafields consumed is **zero** however many the store discovered.
     """
+    writable = {f.value for f in WRITABLE_FIELDS}
     admitted_addresses = {a.address for a in admitted}
     return frozenset(
         m.pdp_field
         for m in mappings
-        if not is_metafield_address(m.platform_address, native_addresses=native_addresses)
-        or m.platform_address in admitted_addresses
+        if m.pdp_field in writable
+        and (
+            not is_metafield_address(m.platform_address, native_addresses=native_addresses)
+            or m.platform_address in admitted_addresses
+        )
     )
 
 

@@ -12,6 +12,9 @@ The heart of issue #97's acceptance, made a pure assertion on *what the binding 
 * **Metafield-ness is the platform's declaration, not the address's shape.** A dotted *native*
   address (Shopify ``seo.description``) is native; the shape heuristic that called it a metafield
   both mis-reported native-only stores and admitted an undesignated metafield sitting there.
+* **Never the title, at the reporting layer too.** ``title_readonly`` is the mapping onboarding
+  *requires*, at a native address — so the bindable set is intersected with ``WRITABLE_FIELDS``, or
+  every onboarded store would report the title as bindable and name it to the model.
 """
 
 from __future__ import annotations
@@ -76,6 +79,10 @@ def test_a_native_only_store_designates_nothing_even_with_dotted_addresses() -> 
     ]
     assert designated_addresses(mappings, native_addresses=_NATIVE) == frozenset()
     assert admit_metafields(_DISCOVERED, mappings, native_addresses=_NATIVE) == ()
+    # ...and the title, native-addressed and mapped, is *not* a bindable target (see below).
+    assert bindable_target_fields(mappings, (), native_addresses=_NATIVE) == frozenset(
+        {"seo_description", "description"}
+    )
 
 
 def test_a_metafield_at_a_native_looking_address_is_never_admitted_undesignated() -> None:
@@ -169,4 +176,37 @@ def test_a_metafield_target_that_admission_refused_is_not_bindable() -> None:
     mappings = [_mapping("bullets", "specs.unserved")]
     admitted = admit_metafields(_DISCOVERED, mappings, native_addresses=_NATIVE)
     assert admitted == ()
+    assert bindable_target_fields(mappings, admitted, native_addresses=_NATIVE) == frozenset()
+
+
+def test_the_read_only_title_is_never_a_bindable_target() -> None:
+    """Hard constraint 2 at the layer that *reports* and *prompts*, not only the layer that writes.
+
+    ``title_readonly`` is the one mapping onboarding requires
+    (:data:`pdpd.stores.mapping.REQUIRED_FIELD`) and ``title`` is a **native** address, so without
+    the writable intersection every onboarded store reported the title as a bindable target — and
+    the proposal path passed that same set to the model as ``allowed_fields``.
+    """
+    from pdpd.stores.mapping import REQUIRED_FIELD
+
+    assert REQUIRED_FIELD == "title_readonly"
+    assert not is_metafield_address("title", native_addresses=_NATIVE)
+
+    mappings = [
+        _mapping("title_readonly", "title"),
+        _mapping("description", "descriptionHtml"),
+        _mapping("bullets", "specs.material"),
+    ]
+    admitted = admit_metafields(_DISCOVERED, mappings, native_addresses=_NATIVE)
+    bindable = bindable_target_fields(mappings, admitted, native_addresses=_NATIVE)
+    assert "title_readonly" not in bindable
+    assert bindable == frozenset({"description", "bullets"})
+
+
+def test_only_writable_fields_are_bindable_even_at_admitted_metafield_addresses() -> None:
+    # The same exclusion holds on the metafield path: a designated, admitted metafield mapped to
+    # the read-only title is still not a binding target.
+    mappings = [_mapping("title_readonly", "specs.material")]
+    admitted = admit_metafields(_DISCOVERED, mappings, native_addresses=_NATIVE)
+    assert {a.address for a in admitted} == {"specs.material"}  # admission itself is unchanged
     assert bindable_target_fields(mappings, admitted, native_addresses=_NATIVE) == frozenset()

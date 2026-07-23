@@ -60,8 +60,10 @@ BINDING_MODEL_TIER = "source-field-binding"
 #: The provenance recorded on a proposal the free, deterministic heuristic decided.
 HEURISTIC_TIER = "heuristic"
 
-#: The ``usage_event.operation`` grouping key for a binding escalation — what a model call on the
-#: proposal path is metered as (spec 10), so D-022's caps can see and brake it.
+#: The ``usage_event.operation`` grouping key for a binding escalation — what the usage stream
+#: records a model call on the proposal path as (spec 10). A ``usage_event`` is a *record*, not a
+#: gate: D-022's spend caps read the credit ledger's ``meter_debit`` rows, which a binding ask does
+#: not write, so nothing in the tree currently brakes on this.
 BINDING_OPERATION = "source_binding_ask"
 
 #: "One or two at a time" as a hard ceiling on a proposal batch, not a default a caller can raise.

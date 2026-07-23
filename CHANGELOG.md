@@ -259,6 +259,24 @@ the scannable one.
 
 ### Fixed
 
+- **The editor's routes disclosed any store's PDP body — no PDP-ownership guard (M8).** Every route
+  under `/stores/{store_id}/editor/pdps/{pdp_id}/…` proved *membership* on the path store but never
+  proved the path `pdp_id` belonged to it, and the service's version read (`_live_version`) carried
+  no store filter — so any authenticated member of any store could read any other store's live PDP
+  body by supplying its UUID. Measured over HTTP against a real cluster, two real tenants: before,
+  `GET /stores/{attacker}/editor/pdps/{victim_pdp}/load` returned **200** with the victim's body and
+  `…/drafts` returned **200**; after, every editor route (`load`, `turn`, `undo`, `drafts` list,
+  `draft` save, draft discard) returns **404**, exactly as `GET …/pdps/{B}/versions` already did, and
+  a rejected load creates **no `wip_state` row**. Two layers, matching the watch path (#98): the
+  `_require_pdp(store_id, pdp_id)` router guard on every route, **and** `load_pdp`'s version read
+  routed through the store-scoped `loadable_version` so the data layer refuses a foreign UUID too,
+  not just the router — each pinned by a test that fails when that layer alone is reverted (the guard
+  removed makes `…/drafts` 200 again; the scoping reverted makes the service return the foreign
+  session). A sweep of every other router found **no other route with the same shape**: each proves
+  its sub-entity's ownership by store-scoping the lookup (`bulk`'s `_load_run`/`_load_action`,
+  `media`'s `_get_owned`, `binding`/`watch`'s `_source_or_raise`, `free_publish`/`publish`/`revert`'s
+  PDP checks, `metrics`'s existing `_require_pdp`, `stores`' seat lookup). Refs #102.
+
 - **A free store could publish to its live storefront through revert (M7 unit 1).** `revert` is
   entitled on every tier by rule, and its target was resolved with no filter on version *kind* — so
   a saved **draft**, which the editor mints on the free tier, was a legal revert target, and

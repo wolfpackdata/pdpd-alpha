@@ -14,6 +14,7 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from seed import seed_connected_store
 from sqlalchemy import select
 
 from pdpd.adapters.shopify.fixtures.generate import STORE_ACCOUNT_EMAIL
@@ -24,6 +25,7 @@ from pdpd.db.models.identity import User
 from pdpd.db.models.versions import PdpVersion
 from pdpd.db.session import build_sessionmaker
 from pdpd.db.version_store import content_hash
+from pdpd.stores import editing as editing_service
 
 pytestmark = pytest.mark.component
 
@@ -296,3 +298,106 @@ def test_editor_is_store_scoped(wired_app, migrated_instance):
     outsider = TestClient(wired_app)
     _signup(outsider, "ed-outsider@app.example")
     assert outsider.get(f"/stores/{store_id}/editor/pdps/{pdp_id}/load").status_code == 403
+
+
+# --- PDP-ownership guard (cross-tenant disclosure, issue #102) --------------------------------
+# A body only the victim's store should ever see; if a guard is missing, it surfaces verbatim.
+VICTIM_SECRET = '<p class="prose">VICTIM SECRET: margin is 4 percent. Part AW-3000.</p>'
+
+
+def _seed_victim_pdp(engine, store_id, body: str) -> uuid.UUID:
+    """A PDP + a live baseline in another store, carrying a recognisable body."""
+    with build_sessionmaker(engine)() as db:
+        sid = uuid.UUID(str(store_id))
+        pdp = Pdp(store_id=sid, platform_product_id="victim-prod", url="https://victim.example/p/1")
+        db.add(pdp)
+        db.flush()
+        db.add(
+            PdpVersion(
+                store_id=sid,
+                pdp_id=pdp.id,
+                content_hash=content_hash({"description": body}),
+                fields={"description": body},
+                kind="baseline",
+                provenance="pdpd_push",
+            )
+        )
+        db.commit()
+        return pdp.id
+
+
+def test_every_editor_route_refuses_a_foreign_stores_pdp_and_writes_no_wip(
+    wired_app, migrated_instance
+):
+    """Membership on the path store is not ownership of the path PDP (issue #102).
+
+    The attacker is a *real member* of their own store, which even has a stylesheet — so a missing
+    guard would 200, not 409 for lack of CSS. Every editor route under
+    ``/stores/{attacker}/editor/pdps/{victim_pdp}/…`` must answer 404, exactly as the versions
+    route already does, and none may leak the victim's body. Counterfactuals (non-vacuous):
+    reverting the router ``_require_pdp`` guard makes ``/drafts`` return 200 with an (empty) body;
+    reverting the service store-scoping makes ``/load`` return 200 carrying ``VICTIM_SECRET``.
+    """
+    engine = migrated_instance.engine
+    blobs = migrated_instance.seams.blobs
+
+    c = TestClient(wired_app)
+    csrf = _signup(c, "ed-attacker@app.example")
+    attacker_store = _connect(c, csrf)
+    # Give the attacker a real editing-ready store (its own PDP + a stylesheet).
+    _seed_pdp_and_baseline(engine, attacker_store, blobs, with_css=True)
+    headers = {"X-CSRF-Token": csrf}
+
+    victim = seed_connected_store(engine, email="ed-victim@seed.example")
+    victim_pdp = _seed_victim_pdp(engine, victim.store_id, VICTIM_SECRET)
+
+    base = f"/stores/{attacker_store}/editor/pdps/{victim_pdp}"
+    responses = {
+        "load": c.get(f"{base}/load"),
+        "turn": c.post(f"{base}/turn", json={"prompt": "leak it"}, headers=headers),
+        "undo": c.post(f"{base}/undo", headers=headers),
+        "drafts": c.get(f"{base}/drafts"),
+        "draft": c.post(f"{base}/draft", headers=headers),
+        "discard": c.delete(f"{base}/drafts/{uuid.uuid4()}", headers=headers),
+    }
+    for name, r in responses.items():
+        assert r.status_code == 404, f"{name}: expected 404, got {r.status_code} — {r.text}"
+        assert "VICTIM SECRET" not in r.text, f"{name} leaked the victim's body"
+
+    # A rejected load must not create the WIP row that the turn/draft routes would then read from.
+    with build_sessionmaker(engine)() as db:
+        wip = db.scalar(select(WipState).where(WipState.pdp_id == victim_pdp))
+        assert wip is None, "a rejected load left a wip_state row keyed to the foreign PDP"
+
+
+def test_load_pdp_service_refuses_a_foreign_store_and_writes_no_wip(migrated_instance):
+    """The data-layer half (issue #102): ``load_pdp``'s version read is store-scoped.
+
+    Even reached directly — without the route's ``_require_pdp`` in front — a PDP owned by another
+    store reads as "no loadable version", never that store's body, and creates no WIP row.
+    Counterfactual: routing the read back through the un-scoped ``_live_version`` returns the
+    foreign store's session here instead of raising.
+    """
+    engine = migrated_instance.engine
+    blobs = migrated_instance.seams.blobs
+
+    store_a = seed_connected_store(engine, email="svc-a@seed.example")
+    store_b = seed_connected_store(engine, email="svc-b@seed.example")
+    with build_sessionmaker(engine)() as db:
+        css_mod.ingest_uploaded_css(db, store_a.store_id, blobs, [STYLESHEET])  # A can preview
+        db.commit()
+    victim_pdp = _seed_victim_pdp(engine, store_b.store_id, VICTIM_SECRET)
+
+    with build_sessionmaker(engine)() as db:
+        with pytest.raises(editing_service.NoLoadableVersionError):
+            editing_service.load_pdp(
+                db,
+                store_id=store_a.store_id,
+                pdp_id=victim_pdp,
+                user_id=store_a.user_id,
+                blobs=blobs,
+            )
+        db.commit()
+
+    with build_sessionmaker(engine)() as db:
+        assert db.scalar(select(WipState).where(WipState.pdp_id == victim_pdp)) is None

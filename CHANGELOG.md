@@ -34,10 +34,10 @@ the scannable one.
   concrete adapter, nor `pdpd.stores.publish`, nor `pdpd.stores.credits` (measured); a **detection
   writes no meter debit** — asserted as an empty credit ledger after a detection, so M6's
   exactly-one-credit-event-per-published-page is untouched. Each detection produces an append-only
-  `kind=draft` version per linked PDP with its
-  **judge report attached**, drafted from the pristine/live version so a merchant's in-progress WIP
-  is never clobbered; at the 10-draft cap it reports `draft_cap_reached` rather than discarding
-  someone's draft. **Supersession is surgical:** a changed *bound identifier* swaps the part number
+  `kind=draft` version per linked PDP with its **judge report attached**, drafted from the
+  pristine/live version so a merchant's in-progress WIP is never clobbered; at the 10-draft cap it
+  reports `draft_cap_reached` rather than discarding someone's draft.
+  **Supersession is surgical:** a changed *bound identifier* swaps the part number
   **in place** and adds one **"previous part numbers"** line — measured as a diff, the only bytes
   that move are the number and that line — with the swap running **through the fence-and-mask**, so a
   part number inside a JSON-LD block, a tracking pixel or a shortcode is preserved verbatim, and M4's

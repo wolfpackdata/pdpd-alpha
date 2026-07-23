@@ -113,6 +113,42 @@ def test_pre_bought_credit_raises_the_window_ceiling_by_exactly_what_was_bought(
     assert replace(funded, spent_micros=50_000).headroom_micros == 0
 
 
+def test_a_discount_at_the_floor_bps_prices_exactly_like_the_fixed_pre_buy_path():
+    """``price_at_discount_micros(c, 2500)`` is M6's ``pre_buy_price_micros(c)`` for every ``c``.
+
+    This is the identity that lets the bundle ladder reuse the purchase path rather than fork it
+    (issue #89): the config resolves to the floor when no rung applies, and at the floor the general
+    discount function and the fixed one are the same integer — ``c*7500//10000 == c*75//100``.
+
+    **Counterfactual:** compute ``price_at_discount_micros`` with a float
+    (``round(c * (1 - bps/10000))``) and the two drift apart on values like ``c = 3`` where the
+    float and the integer floor disagree.
+    """
+    for credit in (0, 1, 3, 7, 999, 1_000_000, 1_000_003, 50_000_000):
+        at_floor = pricing.price_at_discount_micros(credit, 2500)
+        assert at_floor == pricing.pre_buy_price_micros(credit)
+
+
+def test_a_deeper_discount_costs_less_and_credits_at_discount_rounds_toward_the_merchant():
+    """A deeper bundle discount lowers the price; the inverse rounds up in the merchant's favour.
+
+    **Counterfactual:** floor :func:`credits_at_discount_micros` instead of ceiling and a payment
+    would buy less credit than it was quoted; drop the range guard and a 100% discount would price
+    credit at nothing (a divide-by-zero on the inverse), i.e. free money.
+    """
+    deep = pricing.price_at_discount_micros(1_000_000, 3000)
+    assert deep == 700_000
+    assert deep < pricing.pre_buy_price_micros(1_000_000)
+    assert pricing.credits_at_discount_micros(700_000, 3000) == 1_000_000
+    for paid in (1, 7, 999, 700_003):
+        credit = pricing.credits_at_discount_micros(paid, 3000)
+        assert pricing.price_at_discount_micros(credit, 3000) >= paid - 1
+    with pytest.raises(ValueError):
+        pricing.price_at_discount_micros(1_000_000, 10_001)
+    with pytest.raises(ValueError):
+        pricing.credits_at_discount_micros(1_000_000, 10_000)  # 100% is not a purchase
+
+
 def test_money_is_never_a_float():
     """``usd_to_micros`` refuses a float outright.
 

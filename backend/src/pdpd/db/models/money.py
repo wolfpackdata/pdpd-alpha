@@ -132,6 +132,20 @@ class CreditLedgerEntry(Base):
             unique=True,
             postgresql_where=sa.text("kind = 'rebate' AND bulk_run_id IS NOT NULL"),
         ),
+        # ONE MONTHLY USAGE REBATE PER STORE PER MONTH (migration 0020). The rebate writer
+        # (:mod:`pdpd.stores.rebate`) is store-scoped, not run-scoped, so the run-rebate index above
+        # does not see it; ``reference`` holds the awarded month (``usage-rebate:YYYY-MM``) and this
+        # partial unique index makes a second award for that store and month fail at the database.
+        # *Never zero, never two*, moved to the rebate.
+        sa.Index(
+            "uq_credit_ledger_store_month_rebate",
+            "store_id",
+            "reference",
+            unique=True,
+            postgresql_where=sa.text(
+                "kind = 'rebate' AND bulk_run_id IS NULL AND reference IS NOT NULL"
+            ),
+        ),
         # The cap read: today's / this month's metered spend for a store, an index scan.
         sa.Index("ix_credit_ledger_store_kind_at", "store_id", "kind", "created_at"),
     )

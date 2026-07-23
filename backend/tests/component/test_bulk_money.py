@@ -42,7 +42,7 @@ from test_bulk_rollout import (
 from pdpd.adapters.shopify import MockShopifyAdapter
 from pdpd.billing import pricing, stripe
 from pdpd.db.models.bulk import BulkPageOutcome, BulkRun, SavedBulkAction
-from pdpd.db.models.money import CreditLedgerEntry
+from pdpd.db.models.money import CreditLedgerEntry, CreditPurchase
 from pdpd.db.models.versions import PdpVersion
 from pdpd.db.session import build_sessionmaker
 from pdpd.stores import bulk_forecast as forecast_service
@@ -269,6 +269,54 @@ def test_the_forecast_is_the_number_the_meter_bills(migrated_instance):
     assert rec.billed_micros == billed
     assert rec.sampled_pages == 0, "a four-page run is too small for a confidence sample"
     assert rec.agrees is True
+
+
+def test_the_first_bulk_run_estimates_before_any_card_and_the_estimate_is_the_meter(
+    migrated_instance,
+):
+    """The first bulk run shows the cost estimate *before* the card, from the meter's one source.
+
+    Spec 01 §19 / issue #89: a trial takes no card; the card appears at the first bulk run, with the
+    cost estimated first. Here a store's first run has **no credit purchase on file** (the card has
+    not been taken), yet the estimate is produced — and it equals ``charge_micros(tier, pages)``,
+    the same function the meter calls once per page (§15, one arithmetic source, not forked). The
+    run then bills exactly that estimate.
+
+    **Counterfactual:** require a card before an estimate can be produced (compute the forecast from
+    a purchase) and the "no ``CreditPurchase`` yet" assertions fail — the estimate could not be
+    shown first, no-card. And a forked forecast multiplication fails ``billed == estimate`` below
+    (as ``test_the_forecast_is_the_number_the_meter_bills`` also holds).
+    """
+    engine = migrated_instance.engine
+    adapter = MockShopifyAdapter()
+    fx = _seed_rollout(migrated_instance, adapter, buckets=(_DEFAULT_TEMPLATE_GIDS[:4],))
+
+    def _card_count() -> int:
+        with build_sessionmaker(engine)() as db:
+            return int(
+                db.scalar(
+                    select(func.count())
+                    .select_from(CreditPurchase)
+                    .where(CreditPurchase.store_id == fx.store_id)
+                )
+                or 0
+            )
+
+    # No card has been taken — and the estimate is produced all the same.
+    assert _card_count() == 0
+    estimate = _forecast(engine, fx.run_id)
+    assert estimate.billable_pages == 4
+    # The estimate IS the meter's arithmetic — one source, the same call the meter makes per page.
+    assert estimate.forecast_micros == pricing.charge_micros(estimate.tier, estimate.billable_pages)
+    # Producing the estimate took no card: still zero purchases after the forecast.
+    assert _card_count() == 0
+
+    # Run it: the meter bills exactly the number the estimate showed first.
+    _start(engine, fx)
+    assert _worker(migrated_instance, adapter).run_once() is True
+    assert _run_state(engine, fx) == "done"
+    billed = -sum(d.entry_micros for d in _debits(engine, fx.run_id))
+    assert billed == estimate.forecast_micros
 
 
 def test_a_predicted_breach_offers_exactly_the_three_doors(migrated_instance):

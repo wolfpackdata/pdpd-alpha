@@ -48,13 +48,21 @@ __all__ = [
     "PRE_BUY_DISCOUNT_NUMERATOR",
     "PRE_BUY_DISCOUNT_DENOMINATOR",
     "TierPricing",
+    "BPS_DIVISOR",
     "pricing_for",
     "unit_price_micros",
     "charge_micros",
     "pages_affordable",
     "pre_buy_price_micros",
     "credits_for_payment_micros",
+    "price_at_discount_micros",
+    "credits_at_discount_micros",
 ]
+
+#: One basis point is 1/10,000; a whole rate is 10,000 bps. The divisor of every bps computation,
+#: defined here (the money module) so the rebate/bundle ladders in :mod:`pdpd.billing.rebate_config`
+#: read it rather than restate it.
+BPS_DIVISOR = 10_000
 
 #: The two non-numbered tiers of spec 01 §19. They are named here, beside the numbered ones, so
 #: **every tier string pdpd knows is defined in one module**; what each one *entitles* is
@@ -174,6 +182,39 @@ def credits_for_payment_micros(paid_micros: int) -> int:
     if paid_micros <= 0:
         return 0
     return -(-paid_micros * PRE_BUY_DISCOUNT_DENOMINATOR // PRE_BUY_DISCOUNT_NUMERATOR)
+
+
+def price_at_discount_micros(credit_micros: int, discount_bps: int) -> int:
+    """What ``credit_micros`` of credit costs at a ``discount_bps`` discount — **rounded down**.
+
+    The general form of :func:`pre_buy_price_micros`, which is exactly this at the ruled 25% floor
+    (``discount_bps = 2500``): ``credit * 7500 // 10000 == credit * 75 // 100`` for every integer,
+    so a bundle ladder that resolves to the floor prices identically to M6's fixed path — it does
+    not fork it (:mod:`pdpd.billing.rebate_config`). Rounded down so the quoted price is never above
+    the exact discounted price; the at-most-one-micro error falls on pdpd.
+
+    A discount outside ``[0, 10000]`` is a programming error (the config layer clamps rungs to that
+    range), not a free-money bug hiding behind a negative price: it raises.
+    """
+    if not (0 <= discount_bps <= BPS_DIVISOR):
+        raise ValueError(f"discount_bps must be in [0, {BPS_DIVISOR}] (got {discount_bps})")
+    if credit_micros <= 0:
+        return 0
+    return credit_micros * (BPS_DIVISOR - discount_bps) // BPS_DIVISOR
+
+
+def credits_at_discount_micros(paid_micros: int, discount_bps: int) -> int:
+    """How much credit a payment of ``paid_micros`` buys at ``discount_bps`` — **rounded up**.
+
+    The inverse of :func:`price_at_discount_micros`, rounded up in the merchant's favour for the
+    same reason as :func:`credits_for_payment_micros`. A full (10,000 bps) discount would be credit
+    for nothing, which is not a purchase — so the caller (the checkout) never offers 100%.
+    """
+    if not (0 <= discount_bps < BPS_DIVISOR):
+        raise ValueError(f"discount_bps must be in [0, {BPS_DIVISOR}) (got {discount_bps})")
+    if paid_micros <= 0:
+        return 0
+    return -(-paid_micros * BPS_DIVISOR // (BPS_DIVISOR - discount_bps))
 
 
 #: Re-exported so callers that only need the scale factor do not import two modules.

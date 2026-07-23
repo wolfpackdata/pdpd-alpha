@@ -38,7 +38,7 @@ from pdpd.auth.dependencies import (
     require_csrf,
     require_membership,
 )
-from pdpd.billing import stripe
+from pdpd.billing import rebate_config, stripe
 from pdpd.billing.money import format_usd
 from pdpd.db.models.identity import Store
 from pdpd.entitlements import catalog as entitlements
@@ -86,6 +86,28 @@ class UsageOut(BaseModel):
     #: Whole pages the tighter cap's headroom still pays for. ``None`` when caps are removed —
     #: absent because there is no limit to state, never a large number pdpd made up.
     pages_affordable: int | None
+
+
+class RebateOut(BaseModel):
+    """The usage-rebate program for this store — **codes and measured numbers, no placeholder**.
+
+    When ``configured`` is ``false`` there is no ``rate_bps`` and no projected amount: pdpd was told
+    of no rate, so it states none, and the client says *"no rebate program is configured"* rather
+    than render the spec's placeholder as a decided price (D-023, spec 01 §15). When it is ``true``
+    the rate is Ry's decided number and the projection is measured against this month's real spend.
+    """
+
+    store_id: str
+    configured: bool
+    #: The current (in-progress) UTC month the projection measures, ``YYYY-MM``.
+    month: str
+    measured_spend_micros: int
+    measured_spend_display: str
+    #: Present only when ``configured`` — the decided rate the current spend qualifies for.
+    rate_bps: int | None = None
+    #: Present only when ``configured`` — what this month's spend would earn back at today's total.
+    projected_rebate_micros: int | None = None
+    projected_rebate_display: str | None = None
 
 
 class CapsIn(BaseModel):
@@ -157,6 +179,15 @@ def _webhook_secret(request: Request) -> str:
     return request.app.state.seams.secrets.get_or_create(WEBHOOK_SECRET_KEY)
 
 
+def _ladders(request: Request) -> rebate_config.BillingLadders:
+    """This instance's Ry-editable rebate + bundle ladders (empty by default)."""
+    ladders = getattr(request.app.state, "billing_ladders", None)
+    if ladders is None:
+        ladders = rebate_config.BillingLadders()
+        request.app.state.billing_ladders = ladders
+    return ladders
+
+
 # --- usage & caps ------------------------------------------------------------------------------
 @router.get("/stores/{store_id}/billing/usage", response_model=UsageOut)
 def read_usage(
@@ -170,6 +201,44 @@ def read_usage(
     spend = credit_service.store_spend(db, store_id=store_id)
     db.commit()  # the caps row is created on first read; it is not a read-only fact
     return _usage_out(spend)
+
+
+@router.get("/stores/{store_id}/billing/rebate", response_model=RebateOut)
+def read_rebate(
+    store_id: uuid.UUID,
+    request: Request,
+    _membership=Depends(require_membership),
+    db: DbSession = Depends(get_db),
+) -> RebateOut:
+    """The usage-rebate program and this month's projection (spec 01 §15).
+
+    A read-only preview: it measures the store's month-to-date metered spend and, **only if Ry has
+    configured a ladder**, states the rate and the projected rebate. With no ladder it returns
+    ``configured=false`` and no rate — the placeholder in the spec is never materialised here.
+    """
+    if db.get(Store, store_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="unknown store")
+    ladders = _ladders(request)
+    start, end = credit_service.month_window()
+    spend = credit_service.metered_spend_micros(db, store_id=store_id, since=start, until=end)
+    body = RebateOut(
+        store_id=str(store_id),
+        configured=ladders.rebate_configured,
+        month=start.strftime("%Y-%m"),
+        measured_spend_micros=spend,
+        measured_spend_display=format_usd(spend),
+    )
+    if ladders.rebate_configured:
+        rate = rebate_config.rebate_rate_bps(ladders, spend_micros=spend)
+        projected = rebate_config.rebate_micros(ladders, spend_micros=spend)
+        body = body.model_copy(
+            update={
+                "rate_bps": rate,
+                "projected_rebate_micros": projected,
+                "projected_rebate_display": format_usd(projected),
+            }
+        )
+    return body
 
 
 @router.put(
@@ -247,6 +316,11 @@ def start_credit_checkout(
             user_id=ctx.user.id,
             gateway=_gateway(request),
             credit_micros=payload.credit_micros,
+            # A larger bundle earns a deeper discount only where Ry configured a rung; otherwise
+            # this resolves to the ruled 25% floor and prices exactly as M6 did (issue #89).
+            discount_bps=rebate_config.prebuy_discount_bps(
+                _ladders(request), credit_micros=payload.credit_micros
+            ),
         )
     except stripe.LiveModeRefused as exc:
         raise HTTPException(

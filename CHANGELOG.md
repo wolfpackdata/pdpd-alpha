@@ -12,6 +12,33 @@ the scannable one.
 
 ### Added
 
+- **Trial ladder, downgrade, usage rebates, and never-expiring credits (M7 unit 3):** the
+  non-purchase ways credit arrives, and the trial that precedes any of it. The **monthly usage
+  rebate** is now a real mechanism — it measures a *closed* month's metered spend, rates it against
+  a **Ry-editable ladder** (`<data-dir>/config/billing.json`, the same seam as `auth.json`), and
+  credits the result as a `rebate` ledger row. The spec's ladder is an explicit placeholder, so the
+  code **invents no numbers**: with no ladder configured the rebate is `not_configured` — no rate,
+  nothing credited — and the API's rebate surface returns `configured: false` with **no rate on the
+  wire** (D-023), so the placeholder is never rendered to a merchant as a decided price. A rebate
+  credit **funds the live window's ceiling exactly as a purchased credit does** (issue #89): `rebate`
+  moves from spend-netting to the funding side beside `purchase`, so a rebate and a purchase are
+  **indistinguishable in spend behaviour**, both are gone from the ceiling the next window (the
+  per-window brake, D-022), and both are **balance forever** — proved by driving a month rollover
+  and asserting the balance is unchanged (credits never expire: there is nowhere to write an expiry).
+  The award credits **exactly once** — a new partial unique index
+  (`uq_credit_ledger_store_month_rebate`, migration 0020) makes a second award for the same
+  store-month fail at the database, so a re-run of the month-close batch pays no one twice. The
+  **trial** is confirmed *once per account forever*: the trialed store carries an indelible
+  append-only audit row so it cannot be hard-deleted to reset the trial, the once-ever flag lives on
+  the account, and a second store — or a re-connection — is refused; pull → consume → expire →
+  downgrade destroys **zero rows** (asserted on the database). The **first bulk run** shows the cost
+  estimate *before* the card — the estimate is produced with no credit purchase on file and equals
+  `charge_micros(tier, pages)`, the same one arithmetic source the meter bills. **Pre-buy bundles**
+  reuse M6's Stripe test-mode purchase path with a configurable discount that defaults to the ruled
+  25% floor (`price_at_discount_micros(c, 2500) == pre_buy_price_micros(c)` for every `c`), so a
+  larger-bundle rung only ever deepens the discount and the path is not forked. ADR 0010 is built
+  consistent with and its status left `proposed`. Refs #89.
+
 - **The second write authorization, scoped and theme-free (M7 unit 2):** the write connection made
   real and put in the ladder. It is a *separate, later act* — requested only when a merchant first
   publishes (the D-013 gate returns a **402**, never bundled into connect), authenticating as the

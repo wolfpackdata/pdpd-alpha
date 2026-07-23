@@ -22,6 +22,7 @@ from sqlalchemy import select
 from pdpd.adapters.shopify.fixtures.generate import STORE_ACCOUNT_EMAIL
 from pdpd.catalog import css as css_mod
 from pdpd.db.models.catalog import Pdp
+from pdpd.db.models.editing import WipState
 from pdpd.db.models.jobs import Job
 from pdpd.db.models.versions import PdpVersion
 from pdpd.db.session import build_sessionmaker
@@ -290,10 +291,29 @@ def test_the_supersede_endpoint_edits_the_wip_surgically_and_is_undoable(
     assert out["previous_part_numbers"] == ["AW-3000"]
     assert "AW-3100" in out["body"] and "Previous part numbers: AW-3000" in out["body"]
 
+    # The response is an echo of a pure function; what matters is that the WIP row moved. Read it
+    # back from the session rather than trusting the echo. (Counterfactual: neutering the
+    # ``if result.changed:`` write in the supersede route leaves every assertion above green and
+    # fails from here down.)
+    reloaded = client.get(f"/stores/{store_id}/editor/pdps/{pdp_id}/load")
+    assert reloaded.status_code == 200, reloaded.text
+    assert reloaded.json()["body"] == out["body"], "the supersession persisted to the WIP"
+    assert reloaded.json()["turn_count"] == 1, "it counts as a turn"
+    assert reloaded.json()["undo_available"] is True
+    with build_sessionmaker(migrated_instance.engine)() as db:
+        wip = db.scalar(select(WipState).where(WipState.pdp_id == uuid.UUID(pdp_id)))
+        assert wip is not None
+        assert wip.current_fields["description"] == out["body"]
+        assert len(wip.undo_stack) == 1
+
     undo = client.post(
         f"/stores/{store_id}/editor/pdps/{pdp_id}/undo", headers={"X-CSRF-Token": csrf}
     )
+    assert undo.status_code == 200, undo.text
+    assert undo.json()["undone"] is True, "there was a real edit on the stack to undo"
     assert undo.json()["body"] == _LIVE_BODY, "a supersession joins the undo stack like any turn"
+    after = client.get(f"/stores/{store_id}/editor/pdps/{pdp_id}/load")
+    assert after.json()["body"] == _LIVE_BODY, "and the undo persisted too"
 
 
 def test_superseding_a_number_the_page_lacks_says_so_and_changes_nothing(

@@ -72,8 +72,12 @@ def run_watch_job(db: DbSession, job: Job, _adapter: object, seams: Seams) -> Wa
     """Job handler: run this store's due (or named) watches, draft, and raise one digest.
 
     Commits once — the detections, the drafts, the digest and the job's own progress are one
-    transaction, so a crash mid-run leaves no half-digest behind (the job is reclaimed and re-run,
-    and an unchanged content hash makes the re-run a no-op).
+    transaction, so a crash mid-run leaves no half-digest behind. The rollback restores each
+    watch's last-seen content hash along with everything else, so the reclaimed job re-detects the
+    same change and lands **exactly one** draft and one digest, not two and not none. Measured: run
+    to completion → 1 detection, 1 draft; ``rollback()``; the watch's hash is byte-identical to its
+    pre-run value; re-run → 1 detection, 1 draft, and the store ends with 1 notification and 1
+    draft version.
     """
     payload = job.payload or {}
     now = _clock(payload)

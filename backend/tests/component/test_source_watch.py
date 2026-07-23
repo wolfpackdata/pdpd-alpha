@@ -55,6 +55,7 @@ from pdpd.sources.interface import SourceKind
 from pdpd.sources.schedule import WatchPreset
 from pdpd.sources.supersession import DEFAULT_PREVIOUS_LABEL
 from pdpd.sources.web import parse_web_source
+from pdpd.stores import editing as editing_service
 from pdpd.stores import revert as rev
 from pdpd.workers import queue
 from pdpd.workers.watch import run_watch_job
@@ -675,6 +676,99 @@ def test_a_spreadsheet_source_reports_that_it_cannot_be_re_read(migrated_instanc
 
     assert outcome.detections == 0
     assert outcome.checks[0].outcome is watch_service.CheckOutcome.NOT_REMOTELY_CHECKABLE
+
+
+# --- ADR 0004: the re-read clears the same gates the first ingest did ----------------------------
+_BLOCKLISTED_URL = "https://www.amazon.com/dp/B00WIDGET3000"
+
+
+def test_a_source_blocklisted_since_ingest_stops_the_next_tick_without_fetching(migrated_instance):
+    """The blocklist / no-crawl gate runs again on every scheduled re-read (ADR 0004).
+
+    The gate is what stops a watch placed before a host joined the blocklist from re-fetching that
+    host every month forever. The refused URL is **staged in the fetch seam**, so a fetch would have
+    *succeeded* — the empty request log is the gate refusing, not a fetch that had nowhere to go.
+
+    Counterfactual (run): neutering ``refusal = pre_fetch_url_refusal(source.origin)`` in
+    :func:`~pdpd.sources.watch.recheck_source` fails this test with the outcome back as
+    ``CheckOutcome.CHANGED``, carrying a digest entry with ``part_number_from='AW-3000',
+    part_number_to='AW-3100'`` — the blocklisted host really was fetched and drafted from.
+    """
+    engine, seams = migrated_instance.engine, migrated_instance.seams
+    fx = _seed(engine, seams)
+    fx.fetcher.register(_BLOCKLISTED_URL, _page(mpn="AW-3100", material="316 stainless"))
+    with build_sessionmaker(engine)() as db:
+        # The host was fine at ingest; it is on the blocklist now.
+        db.get(ExternalSource, fx.source_id).origin = _BLOCKLISTED_URL
+        db.commit()
+    log_before = fx.fetcher.request_log
+
+    with build_sessionmaker(engine)() as db:
+        watch = db.get(SourceWatch, fx.watch_id)
+        outcome = watch_service.run_watches(
+            db,
+            store_id=fx.store_id,
+            watches=(watch,),
+            now=dt.datetime(2026, 3, 15, tzinfo=dt.UTC),
+            gateway=seams.model,
+            blobs=seams.blobs,
+            fetcher=fx.fetcher,
+            trigger="scheduled",
+        )
+        db.commit()
+
+    assert outcome.checked == 1, "the watch ran — it was the gate that stopped it, not placement"
+    assert outcome.checks[0].outcome is watch_service.CheckOutcome.RECHECK_REFUSED
+    assert outcome.checks[0].detail == "blocklisted_marketplace"
+    assert fx.fetcher.request_log == log_before, "zero outbound attempts on a refused re-read"
+    assert outcome.detections == 0
+    assert outcome.entries == []
+    assert outcome.notification_id is None
+    assert _notifications(engine, fx.store_id) == []
+    assert [v for v in _versions(engine, fx.pdp_id) if v.kind == "draft"] == []
+
+
+# --- the draft cap the watch path must not push a store past -------------------------------------
+def test_a_detection_at_the_draft_cap_reports_it_and_discards_nothing(migrated_instance):
+    """At 10 drafts the watch reports ``draft_cap_reached`` — it never evicts someone's draft.
+
+    The cap is the same one :mod:`pdpd.stores.editing` enforces on every human-initiated draft
+    (spec 01 §4.3), and discarding is a human act. Counterfactual (run): removing the
+    ``_draft_count(...) >= DRAFT_CAP`` guard from :func:`~pdpd.sources.watch._draft_for_pdp` fails
+    this test with ``WatchJobOutcome(..., drafts=1, ...)`` — an eleventh draft on a capped page.
+    """
+    engine, seams = migrated_instance.engine, migrated_instance.seams
+    fx = _seed(engine, seams)
+    with build_sessionmaker(engine)() as db:
+        for n in range(editing_service.DRAFT_CAP):
+            body = f'<p class="prose">draft {n}</p>'
+            db.add(
+                PdpVersion(
+                    store_id=fx.store_id,
+                    pdp_id=fx.pdp_id,
+                    content_hash=content_hash({"description": body}),
+                    fields={"description": body},
+                    kind="draft",
+                    provenance="pdpd_push",
+                )
+            )
+        db.commit()
+    drafts_before = {v.id for v in _versions(engine, fx.pdp_id) if v.kind == "draft"}
+    assert len(drafts_before) == editing_service.DRAFT_CAP
+
+    _restage(fx, mpn="AW-3100", material="316 stainless")
+    outcome = _tick(engine, seams, fx, now=dt.datetime(2026, 3, 15, tzinfo=dt.UTC))
+
+    assert outcome.detections == 1, "the source did change — the merchant is still told"
+    assert outcome.drafts == 0, "nothing was drafted over the cap"
+
+    drafts_after = {v.id for v in _versions(engine, fx.pdp_id) if v.kind == "draft"}
+    assert drafts_after == drafts_before, "not one existing draft was discarded or replaced"
+
+    entries = _notifications(engine, fx.store_id)[0].payload["entries"]
+    assert len(entries) == 1
+    assert entries[0]["outcome"] == "draft_cap_reached"
+    assert entries[0]["draft_version_id"] is None
 
 
 # --- tenancy: the store is the boundary on BOTH ends of a link ----------------------------------

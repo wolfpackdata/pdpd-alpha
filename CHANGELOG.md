@@ -15,10 +15,12 @@ the scannable one.
 - **Live flesh-out, scheduled watch, supersession, and the change digest (M8 unit 3):** the
   recurring half of the external-source add-on (spec 01 §16.4–16.5, ADR 0003/0004, issue #98).
   **"Flesh out my description with the manufacturer's details"** drafts through the **normal loop** —
-  the bound source is *context*, not a bypass: M2 fences and masks the body, M3's preservation judge
-  runs over (original, candidate), and the result is a **WIP**, never a publish. Only **confirmed
-  bindings** are context, so a fact the user never bound never reaches the model or the page; with
-  nothing bound, the turn reports `facts_used: 0` rather than inventing manufacturer detail.
+  the bound source is *context*, not a bypass: M2 fences and masks the body, re-injection-verifies
+  the candidate and checks its class emission, and the result is a **WIP**, never a publish. M3's
+  preservation judge runs where it runs for every other edit — when a person publishes, and on the
+  watch's own draft — not on the turn. Only **confirmed bindings** are context, so a fact the user
+  never bound never reaches the model or the page; with nothing bound, the turn reports
+  `facts_used: 0` rather than inventing manufacturer detail.
   **Scheduled watches** carry the three fixed presets — **monthly / 3-month / 6-month** — placed on a
   day of the month and (for the 3-/6-month sets) an anchor month, plus on-demand **"look for changes
   now"** in both single (inline) and bulk (one queued job) form. The tick is a **clock-injectable

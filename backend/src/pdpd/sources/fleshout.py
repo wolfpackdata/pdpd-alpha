@@ -2,12 +2,15 @@
 
 *"Flesh out my description with the manufacturer's details."* The point of this module is what it
 **does not** do: it does not have a private write path. The bound source is context handed to the
-ordinary loop, so the flesh-out inherits every guarantee the loop already carries —
+ordinary loop, so the flesh-out inherits exactly the guarantees the loop already carries — and
+exactly no more —
 
 * **M2** — the body is fenced and masked before the model sees it, and the candidate is
   re-injection-verified and class-emission-checked (:mod:`pdpd.ai.editing`).
-* **M3** — the deterministic preservation judge runs over (original, candidate) exactly as it does
-  for any edit; a hard finding is a hard finding here too.
+* **M3** — the preservation judge is not run on the turn, exactly as it is not run on any other
+  editing turn: the only ``judge_tier1`` call sites in ``src/pdpd`` outside the judge package are
+  the publish path, the free-publish path, and the watch's own draft (measured by grep). A
+  flesh-out is judged where every edit is judged — when a person publishes it.
 * **M4** — the outcome is a **WIP**, and a WIP becomes durable only through the explicit
   save-as-draft fork (:func:`pdpd.stores.editing.save_as_draft`). No version is published.
 

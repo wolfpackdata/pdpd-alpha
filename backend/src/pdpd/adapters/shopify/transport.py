@@ -434,6 +434,59 @@ class MockShopifyTransport:
             return round(float(value) * factor, 4)
         return value
 
+    # --- catalog mutation (drive dynamic-group membership changes in a test) ---------------
+
+    def add_product(
+        self,
+        gid: str,
+        *,
+        vendor: str = "",
+        product_type: str = "",
+        tags: tuple[str, ...] = (),
+        title: str = "",
+        online_store_url: str | None = None,
+        sku: str | None = None,
+        barcode: str | None = None,
+        description_html: str = "",
+    ) -> dict:
+        """Add a catalog product — the seam a webhook-driven membership change fires through.
+
+        ADR 0003's group rule is re-evaluated against the platform filter API as the catalog grows;
+        this is how a test *grows* the catalog. The new product is a full node the resolver's
+        ``_matches`` reads (vendor / productType / tags / title / onlineStoreUrl / variant sku +
+        barcode), so :meth:`resolve` picks it up on the next re-resolution exactly as the real
+        platform would after a ``product.create`` webhook. Raises on a duplicate gid.
+        """
+        if gid in self._by_gid:
+            raise ValueError(f"product {gid!r} already exists")
+        node = {
+            "id": gid,
+            "vendor": vendor,
+            "productType": product_type,
+            "tags": list(tags),
+            "title": title,
+            "onlineStoreUrl": online_store_url,
+            "descriptionHtml": description_html,
+            "seo": {"title": None, "description": None},
+            "templateSuffix": None,
+            "media": {"edges": []},
+            "metafields": {"edges": []},
+            "variants": {
+                "edges": [
+                    {
+                        "node": {
+                            "id": f"{gid}/Variant/1",
+                            "sku": sku,
+                            "barcode": barcode,
+                        }
+                    }
+                ]
+            },
+        }
+        self._products.append(node)
+        self._by_gid[gid] = node
+        return node
+
     # --- rule resolution (platform filter API stand-in) ------------------------------------
 
     def resolve(self, kind: str, value: str) -> list[str]:

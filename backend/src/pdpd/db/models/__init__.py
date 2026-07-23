@@ -22,6 +22,12 @@ from pdpd.db.models.catalog import CatalogDimensions, CssTemplate, FieldMapping,
 from pdpd.db.models.connect import ConnectSession
 from pdpd.db.models.contexts import StoreContext, StoreUserContext
 from pdpd.db.models.editing import WipState
+from pdpd.db.models.group_rules import (
+    RelevanceReview,
+    RelevanceVerdict,
+    SourceGroupRule,
+    StoreAddonSubscription,
+)
 from pdpd.db.models.identity import (
     Account,
     Store,
@@ -84,6 +90,10 @@ __all__ = [
     "SourcePdpLink",
     "SourceWatch",
     "WatchRun",
+    "SourceGroupRule",
+    "RelevanceVerdict",
+    "RelevanceReview",
+    "StoreAddonSubscription",
     "Notification",
     "UsageEvent",
     "EntityTriage",

@@ -32,7 +32,7 @@ from dataclasses import dataclass
 import sqlalchemy as sa
 from sqlalchemy.orm import Session as DbSession
 
-from pdpd.billing import pricing, stripe
+from pdpd.billing import pricing, rebate_config, stripe
 from pdpd.billing.money import format_usd
 from pdpd.db.models.money import CreditPurchase
 from pdpd.stores import credits as credit_service
@@ -70,24 +70,31 @@ def start_checkout(
     user_id: uuid.UUID | None,
     gateway: stripe.PaymentGateway,
     credit_micros: int,
+    discount_bps: int | None = None,
 ) -> CreditPurchase:
     """Create a hosted checkout for ``credit_micros`` of credit at the pre-buy discount.
 
-    ``amount_micros`` is what the merchant pays — :func:`pdpd.billing.pricing.pre_buy_price_micros`
-    of the credit, i.e. 25% off — and both numbers are stored on the row so the invoice and the
-    ledger can be reconciled against what was quoted rather than against today's discount.
+    ``amount_micros`` is what the merchant pays — ``pricing.price_at_discount_micros`` of the credit
+    at ``discount_bps`` — both stored on the row so the invoice and the ledger can be reconciled
+    against what was quoted rather than against today's discount.
+
+    ``discount_bps`` defaults to the **ruled 25% floor**, so a caller that passes nothing prices
+    exactly as M6 did (``price_at_discount_micros(c, 2500) == pre_buy_price_micros(c)`` for every
+    ``c``). A larger-bundle rung from :mod:`pdpd.billing.rebate_config` only ever passes a *deeper*
+    discount — this is M6's purchase path with a configurable price, not a fork of it (issue #89).
 
     Nothing is credited here. The row is ``pending`` until the provider says the money moved,
     because a checkout session is an intention and pdpd does not credit intentions.
     """
     if credit_micros <= 0:
         raise PurchaseError("a credit purchase is for a positive amount of credit")
-    amount_micros = pricing.pre_buy_price_micros(credit_micros)
+    bps = rebate_config.PREBUY_FLOOR_DISCOUNT_BPS if discount_bps is None else discount_bps
+    amount_micros = pricing.price_at_discount_micros(credit_micros, bps)
     if amount_micros <= 0:
         raise PurchaseError("that much credit rounds to a price of nothing — buy a larger bundle")
     memo = (
         f"pdpd credits — {format_usd(credit_micros)} of credit for "
-        f"{format_usd(amount_micros)} (25% off). Credits never expire."
+        f"{format_usd(amount_micros)}. Credits never expire."
     )
     session = gateway.create_checkout_session(
         store_id=store_id,

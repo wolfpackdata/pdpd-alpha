@@ -234,18 +234,20 @@ def test_removing_the_caps_is_a_recorded_deliberate_act(migrated_instance):
         assert cap.caps_removed is False and cap.removed_at is None
 
 
-def test_spend_is_measured_net_so_a_rebate_frees_headroom(migrated_instance):
-    """A ``rebate`` against a store frees the headroom the charge it gives back consumed.
+def test_a_rebate_funds_the_ceiling_exactly_like_a_purchase(migrated_instance):
+    """A ``rebate`` funds a window's ceiling exactly as a purchased credit does (issue #89).
 
-    ``metered_spend_micros`` nets over ``_SPEND_KINDS`` rather than summing ``meter_debit`` rows,
-    so money handed back inside a window stops counting against that window's cap. **No code path
-    writes a ``rebate`` row today** — the sample is never billed in the first place, so it is never
-    settled — which is exactly why this is worth pinning: the netting is the structural guarantee
-    that when a rebate writer does land, the brake moves with it rather than needing a second
-    change. The row here is hand-written for that reason, and names no reason no writer produces.
+    M7 unit 3 makes the rebate the *earned* half of funding: it is **not** netted out of "spent"
+    (that would understate what the merchant published and could read negative when a credit
+    outweighed a light month), it **raises the ceiling** in the window it lands, and it is gone from
+    the ceiling the next window while remaining balance forever. This is the funding classification
+    the issue rules — ``metered_spend`` counts ``meter_debit`` alone, and ``rebate`` joins
+    ``purchase`` in :func:`funded_credit_micros`.
 
-    **Counterfactual:** sum only ``meter_debit`` rows and this fails — a rebated charge would go on
-    consuming the merchant's daily cap after the money was returned.
+    **Counterfactual:** leave ``rebate`` in ``_SPEND_KINDS`` (the M6 netting) and the first two
+    assertions flip — ``spent`` reads ``0`` and ``funded`` reads ``0`` — so the rebate no longer
+    *funds* anything; move it to neither set and ``funded`` stays ``0`` and the headroom never
+    rises, i.e. the earned credit buys the merchant no room against their cap.
     """
     engine = migrated_instance.engine
     store_id, pdp_id, version_id = _store_with_version(engine)
@@ -264,22 +266,27 @@ def test_spend_is_measured_net_so_a_rebate_frees_headroom(migrated_instance):
         assert credit_service.metered_spend_micros(db, store_id=store_id, since=start) == unit
 
     with build_sessionmaker(engine)() as db:
-        # A store-scoped rebate for the charge above. It carries no run and no reference, because
-        # nothing in pdpd writes one yet and inventing a reason would be stating a fact pdpd has
-        # not measured; the cap must move on the kind and the window alone.
-        db.add(
-            CreditLedgerEntry(
-                store_id=store_id,
-                entry_micros=unit,
-                kind="rebate",
-                memo="hand-written: the only rebate row in pdpd today is this test's",
-            )
+        # A monthly usage rebate, written the way the real awarder writes it: positive, kind
+        # ``rebate``, carrying the month it was earned for in ``reference``.
+        credit_service.record_rebate_credit(
+            db,
+            store_id=store_id,
+            credit_micros=unit,
+            reference="usage-rebate:2099-01",
+            memo="a usage rebate",
         )
         db.commit()
-        start, _end = credit_service.day_window()
-        assert credit_service.metered_spend_micros(db, store_id=store_id, since=start) == 0
-        # The balance still records both movements — netting is how the *cap* reads the ledger,
-        # not a claim that nothing happened.
+
+        spend = credit_service.store_spend(db, store_id=store_id)
+        # Spent is UNCHANGED — the rebate did not net the merchant's real published charge away.
+        assert spend.daily.spent_micros == unit
+        # The rebate funds the ceiling, exactly as a purchase would: same field, same effect.
+        assert spend.daily.funded_micros == unit
+        assert credit_service.rebate_credit_micros(db, store_id=store_id, since=start) == unit
+        assert spend.daily.ceiling_micros == spend.daily.cap_micros + unit
+        # The headroom the merchant can publish into rose by exactly the rebate.
+        assert spend.daily.headroom_micros == spend.daily.cap_micros
+        # And the balance records both movements — the debit and the earned credit net to zero.
         assert credit_service.balance_micros(db, store_id=store_id) == 0
         assert (
             db.scalar(

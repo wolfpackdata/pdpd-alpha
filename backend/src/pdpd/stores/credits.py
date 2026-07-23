@@ -5,17 +5,23 @@ balance column and no spend counter anywhere in pdpd: a stored total is a second
 and the merchant is always the one who finds the two disagreeing.
 
 * :func:`balance_micros` — the sum of the ledger. That is the definition, not an implementation.
-* :func:`metered_spend_micros` — what the caps are measured against: the **net** metered movement
-  in a window, over ``_SPEND_KINDS``. Net rather than a sum of debits because a ``rebate`` gives
-  back money already charged in this window, so it frees the headroom it consumed. Nothing in pdpd
-  writes a ``rebate`` row today; netting is the structural guarantee that when a writer lands it
-  moves the cap. (An ``adjustment`` is *not* in ``_SPEND_KINDS`` and moves no cap — it moves the
-  balance only.) The confidence sample needs nothing here either: a sampled page never has a debit
-  to cancel in the first place (spec 01 §12.7, :mod:`pdpd.stores.bulk_sample`).
-* :func:`purchased_credit_micros` — credit bought inside a window, which **raises that window's
-  ceiling by what was bought** (see :class:`CapStatus`). This is the enforcement half of the
-  pre-buy door: without it, buying credit at a predicted breach would change no decision pdpd
-  makes, and the door would be a payment that unblocks nothing.
+* :func:`metered_spend_micros` — what the caps are measured against: metered spend in a window,
+  over ``_SPEND_KINDS``. Today that is ``meter_debit`` alone, so the figure is the true amount the
+  merchant published — never netted against a payment or a reward, because *"spent this month"* is
+  what pdpd charged, not a figure with credits subtracted out. (An ``adjustment`` is absent for the
+  same reason — it moves the balance, not the brake.) The confidence sample needs nothing here
+  either: a sampled page never has a debit in the first place (spec 01 §12.7,
+  :mod:`pdpd.stores.bulk_sample`).
+* :func:`funded_credit_micros` — credit that **funds a window's ceiling**, raising it by what
+  arrived in the window (see :class:`CapStatus`): a pre-buy (:func:`purchased_credit_micros`) and
+  a monthly usage rebate (:func:`rebate_credit_micros`). Issue #89 rules the rebate *"funds the
+  ceiling exactly as a purchased credit does"*, which is why it is funding here and not a netting
+  of spend: both are money the merchant may spend against their cap in the window it lands, both are
+  gone from the ceiling the next window (so tomorrow the brake is back at the merchant's own number
+  — D-022), and both are balance forever (credits never expire). This is the enforcement half of the
+  pre-buy door: without it, credit at a predicted breach would change no decision pdpd makes.
+* :func:`record_rebate_credit` — the rebate writer (:mod:`pdpd.stores.rebate`), flushed not
+  committed like the debit and the purchase, so the award and its ledger row commit together.
 * :func:`record_meter_debit` — the meter's only write. Flushed, never committed: the caller owns
   the transaction, because the whole point (ADR 0002 / spec 03 §5) is that the debit and the
   version commit together.
@@ -50,8 +56,11 @@ __all__ = [
     "balance_micros",
     "metered_spend_micros",
     "purchased_credit_micros",
+    "rebate_credit_micros",
+    "funded_credit_micros",
     "record_meter_debit",
     "record_purchase_credit",
+    "record_rebate_credit",
     "spend_cap_for",
     "set_spend_caps",
     "remove_spend_caps",
@@ -61,18 +70,24 @@ __all__ = [
 ]
 
 #: The ledger kinds that constitute *metered spend* — what the merchant is shown as spent, and the
-#: left-hand side of every cap comparison. A purchase is not spend (it is funding, and it is
-#: counted separately by :func:`purchased_credit_micros` so that "spent today" stays the true
-#: amount published rather than a figure netted against a payment); a ``rebate`` is money given back
-#: on charges already made against this store in this window, so it belongs in the same total and
-#: frees the headroom those charges consumed. No code path writes a ``rebate`` row today — its
-#: presence here is structural, so that a future writer moves the cap without a second change.
-#: ``adjustment`` and ``allotment`` are deliberately absent: they move the balance, not the brake.
-_SPEND_KINDS = ("meter_debit", "rebate")
+#: left-hand side of every cap comparison. Only ``meter_debit``: "spent this month" is the true
+#: amount pdpd published and charged for, never netted against funding. A ``purchase`` and a
+#: ``rebate`` are **funding**, not spend (:data:`_FUNDING_KINDS`), so they raise the ceiling rather
+#: than lower the tally — that is how issue #89 has a rebate *"fund the ceiling exactly as a
+#: purchased credit does"*. ``adjustment`` and ``allotment`` are absent: they move the balance, not
+#: the brake.
+_SPEND_KINDS = ("meter_debit",)
 
-#: The ledger kind that *funds* spend: a completed credit pre-buy
-#: (:mod:`pdpd.stores.credit_purchase`).
-_FUNDING_KIND = "purchase"
+#: The ledger kinds that *fund* a window's ceiling: a completed credit pre-buy
+#: (:mod:`pdpd.stores.credit_purchase`) and a monthly usage rebate (:mod:`pdpd.stores.rebate`).
+#: Both are counted **per window** so the funding they add to the ceiling is gone the next window —
+#: the per-window brake of D-022 / ADR 0010, which holds identically for a rebate and a purchase.
+_FUNDING_KINDS = ("purchase", "rebate")
+
+#: The single funding kind read by :func:`purchased_credit_micros` — pre-buys alone, kept distinct
+#: from the rebate so a surface can still say how much of the funding was *bought*.
+_PURCHASE_KIND = "purchase"
+_REBATE_KIND = "rebate"
 
 
 def day_window(now: dt.datetime | None = None) -> tuple[dt.datetime, dt.datetime]:
@@ -126,12 +141,14 @@ def metered_spend_micros(
     since: dt.datetime,
     until: dt.datetime | None = None,
 ) -> int:
-    """Net metered spend in ``[since, until)``, as a **positive** number of micro-USD.
+    """Metered spend in ``[since, until)``, as a **positive** number of micro-USD.
 
-    Debits are negative rows and rebates positive ones, so the sum is negated. The confidence
-    sample does not appear here at all: a sampled page has no debit to cancel, because the
-    decision not to bill it is taken before the row would have been written
-    (:mod:`pdpd.stores.bulk_sample`).
+    Debits are the only rows in ``_SPEND_KINDS`` and they are negative, so the sum is negated to a
+    positive spend. Funding (a purchase or a rebate) is deliberately *not* subtracted here — it
+    raises the ceiling in :func:`funded_credit_micros`, so "spent this month" stays the true amount
+    published and can never read negative because a credit outweighed the month's charges. The
+    confidence sample does not appear either: a sampled page has no debit, because the decision not
+    to bill it is taken before the row would have been written (:mod:`pdpd.stores.bulk_sample`).
     """
     stmt = sa.select(sa.func.coalesce(sa.func.sum(CreditLedgerEntry.entry_micros), 0)).where(
         CreditLedgerEntry.store_id == store_id,
@@ -143,6 +160,32 @@ def metered_spend_micros(
     return -int(db.scalar(stmt) or 0)
 
 
+def _funding_sum(
+    db: DbSession,
+    *,
+    store_id: uuid.UUID,
+    kinds: tuple[str, ...],
+    since: dt.datetime,
+    until: dt.datetime | None,
+) -> int:
+    """Sum the positive funding rows of ``kinds`` in ``[since, until)`` — the shared window read.
+
+    **The window predicate is the brake.** It is what keeps funding from being a permanent,
+    unbounded raise of every future cap: credit that arrives today funds today's daily ceiling and
+    this month's monthly ceiling and nothing later, so tomorrow the daily headroom is ``cap −
+    spent`` again (ADR 0010). One reader for both funding kinds so a purchase and a rebate obey the
+    identical window rule rather than two hand-kept copies of it.
+    """
+    stmt = sa.select(sa.func.coalesce(sa.func.sum(CreditLedgerEntry.entry_micros), 0)).where(
+        CreditLedgerEntry.store_id == store_id,
+        CreditLedgerEntry.kind.in_(kinds),
+        CreditLedgerEntry.created_at >= since,
+    )
+    if until is not None:
+        stmt = stmt.where(CreditLedgerEntry.created_at < until)
+    return int(db.scalar(stmt) or 0)
+
+
 def purchased_credit_micros(
     db: DbSession,
     *,
@@ -150,27 +193,45 @@ def purchased_credit_micros(
     since: dt.datetime,
     until: dt.datetime | None = None,
 ) -> int:
-    """Credit **purchased** in ``[since, until)``, as a positive number of micro-USD.
+    """Credit **purchased** (pre-buys alone) in ``[since, until)``, positive micro-USD.
 
-    Purchase rows are positive, so this is the sum as it stands. It is deliberately *not* folded
-    into :func:`metered_spend_micros`: netting a payment out of "spent today" would make the usage
-    dashboard understate what the merchant actually published. The funding is applied where it
-    belongs — to the window's ceiling, in :class:`CapStatus`.
-
-    **The window predicate is the brake.** It is what keeps a pre-buy from being a permanent,
-    unbounded raise of every future cap: credit bought today funds today's daily ceiling and this
-    month's monthly ceiling and nothing later, so tomorrow the daily headroom is ``cap − spent``
-    again (ADR 0010; pinned by
-    ``test_pre_bought_credit_funds_only_the_window_it_was_bought_in``).
+    The bought half of the funding, kept separate from the rebate so a surface can still state how
+    much of a window's ceiling lift the merchant *paid* for versus *earned back*. Pinned window-wise
+    by ``test_pre_bought_credit_funds_only_the_window_it_was_bought_in``.
     """
-    stmt = sa.select(sa.func.coalesce(sa.func.sum(CreditLedgerEntry.entry_micros), 0)).where(
-        CreditLedgerEntry.store_id == store_id,
-        CreditLedgerEntry.kind == _FUNDING_KIND,
-        CreditLedgerEntry.created_at >= since,
-    )
-    if until is not None:
-        stmt = stmt.where(CreditLedgerEntry.created_at < until)
-    return int(db.scalar(stmt) or 0)
+    return _funding_sum(db, store_id=store_id, kinds=(_PURCHASE_KIND,), since=since, until=until)
+
+
+def rebate_credit_micros(
+    db: DbSession,
+    *,
+    store_id: uuid.UUID,
+    since: dt.datetime,
+    until: dt.datetime | None = None,
+) -> int:
+    """Monthly usage **rebate** credited in ``[since, until)``, positive micro-USD.
+
+    The earned half of the funding (:mod:`pdpd.stores.rebate`). It funds the window it lands in
+    exactly as a purchase does — issue #89 — and is gone from the ceiling the next window, while
+    remaining balance forever.
+    """
+    return _funding_sum(db, store_id=store_id, kinds=(_REBATE_KIND,), since=since, until=until)
+
+
+def funded_credit_micros(
+    db: DbSession,
+    *,
+    store_id: uuid.UUID,
+    since: dt.datetime,
+    until: dt.datetime | None = None,
+) -> int:
+    """All credit that **funds the ceiling** in ``[since, until)`` — purchases *and* rebates.
+
+    The number :class:`CapStatus` raises the window ceiling by. Folding the two funding kinds here
+    is what makes a rebate and a purchase indistinguishable in spend behaviour (issue #89): the
+    ledger never crosses ``cap + funded`` per window, whichever kind supplied the funding.
+    """
+    return _funding_sum(db, store_id=store_id, kinds=_FUNDING_KINDS, since=since, until=until)
 
 
 def record_meter_debit(
@@ -227,6 +288,44 @@ def record_purchase_credit(
         reference=reference,
         memo=memo,
     )
+    db.add(entry)
+    db.flush()
+    return entry
+
+
+def record_rebate_credit(
+    db: DbSession,
+    *,
+    store_id: uuid.UUID,
+    credit_micros: int,
+    reference: str,
+    memo: str,
+    created_at: dt.datetime | None = None,
+) -> CreditLedgerEntry:
+    """Append a monthly usage rebate's credit. Flushed, not committed (the awarder owns the txn).
+
+    ``reference`` carries the month the rebate is *for* (:mod:`pdpd.stores.rebate`), and the partial
+    unique index ``uq_credit_ledger_store_month_rebate`` makes it the idempotency anchor: a second
+    award for the same store and month fails at the database, so a re-run of the job — or two
+    workers racing the same month close — credits exactly once. Positive, so the ``kind='rebate'``
+    row funds the ceiling (:data:`_FUNDING_KINDS`) and adds to balance; it never expires because
+    nothing on the ledger can.
+
+    ``created_at`` is the **award moment** (the live month), which is the window the rebate funds —
+    deliberately *not* the closed month it rewards (that is ``reference``). It defaults to the
+    database's ``now()``; the awarder passes it explicitly so the funding window is the one the
+    credit actually lands in rather than whenever the row happened to be written.
+    """
+    entry = CreditLedgerEntry(
+        store_id=store_id,
+        entry_micros=credit_micros,
+        kind="rebate",
+        quantity=None,
+        reference=reference,
+        memo=memo,
+    )
+    if created_at is not None:
+        entry.created_at = created_at
     db.add(entry)
     db.flush()
     return entry
@@ -308,10 +407,11 @@ def remove_spend_caps(db: DbSession, *, store_id: uuid.UUID, user_id: uuid.UUID)
 
 @dataclass(frozen=True)
 class CapStatus:
-    """One cap, what has been spent against it, what has been pre-bought, and what is left.
+    """One cap, what has been spent against it, what funds it, and what is left.
 
-    **The cap brakes spend the merchant has not already paid for.** ``funded_micros`` is credit
-    bought inside this window, and it raises the window's ceiling by exactly what was bought:
+    **The cap brakes spend the merchant has not already funded.** ``funded_micros`` is credit that
+    arrived inside this window — a pre-buy they paid for or a usage rebate they earned, counted
+    identically (issue #89) — and it raises the window's ceiling by exactly that amount:
 
         headroom = max(0, cap + funded − spent)
 
@@ -338,7 +438,9 @@ class CapStatus:
     window: str  # "daily" | "monthly"
     cap_micros: int
     spent_micros: int
-    #: Credit pre-bought inside this window (:func:`purchased_credit_micros`).
+    #: Credit that funds this window's ceiling — pre-buys and usage rebates alike
+    #: (:func:`funded_credit_micros`). Both a purchase and a rebate raise the ceiling identically
+    #: (issue #89), and both are counted only in the window they arrived in.
     funded_micros: int = 0
 
     @property
@@ -407,7 +509,7 @@ def store_spend(
             spent_micros=metered_spend_micros(
                 db, store_id=store_id, since=day_start, until=day_end
             ),
-            funded_micros=purchased_credit_micros(
+            funded_micros=funded_credit_micros(
                 db, store_id=store_id, since=day_start, until=day_end
             ),
         ),
@@ -417,7 +519,7 @@ def store_spend(
             spent_micros=metered_spend_micros(
                 db, store_id=store_id, since=month_start, until=month_end
             ),
-            funded_micros=purchased_credit_micros(
+            funded_micros=funded_credit_micros(
                 db, store_id=store_id, since=month_start, until=month_end
             ),
         ),

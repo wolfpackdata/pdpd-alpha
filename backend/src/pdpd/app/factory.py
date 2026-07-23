@@ -14,6 +14,7 @@ from sqlalchemy import Engine
 from pdpd.auth.config import load_auth_config
 from pdpd.auth.lockout import LockoutTracker
 from pdpd.auth.oidc import build_oidc_provider
+from pdpd.billing.rebate_config import load_billing_ladders
 from pdpd.config import InstanceConfig
 from pdpd.db.session import build_sessionmaker
 from pdpd.seams import Seams, build_seams
@@ -69,6 +70,11 @@ def create_app(
     app.state.lockout = LockoutTracker(app.state.auth_config)
     app.state.oidc = build_oidc_provider(config, resolved_seams.secrets)
     app.state.sessionmaker = build_sessionmaker(engine) if engine is not None else None
+
+    # The Ry-editable rebate + pre-buy-bundle ladders (spec 01 §15). Empty by default: no rebate
+    # program and no bundle deeper than the ruled 25% floor until Ry writes real numbers, so no
+    # placeholder rate is ever rendered as a decided one (D-023, issue #89).
+    app.state.billing_ladders = load_billing_ladders(config)
 
     app.include_router(health_router)
     app.include_router(auth_router)

@@ -12,6 +12,51 @@ the scannable one.
 
 ### Added
 
+- **Live flesh-out, scheduled watch, supersession, and the change digest (M8 unit 3):** the
+  recurring half of the external-source add-on (spec 01 §16.4–16.5, ADR 0003/0004, issue #98).
+  **"Flesh out my description with the manufacturer's details"** drafts through the **normal loop** —
+  the bound source is *context*, not a bypass: M2 fences and masks the body, M3's preservation judge
+  runs over (original, candidate), and the result is a **WIP**, never a publish. Only **confirmed
+  bindings** are context, so a fact the user never bound never reaches the model or the page; with
+  nothing bound, the turn reports `facts_used: 0` rather than inventing manufacturer detail.
+  **Scheduled watches** carry the three fixed presets — **monthly / 3-month / 6-month** — placed on a
+  day of the month and (for the 3-/6-month sets) an anchor month, plus on-demand **"look for changes
+  now"** in both single (inline) and bulk (one queued job) form. The tick is a **clock-injectable
+  queue job** on the M2/M4 lifetime-sweep pattern (`payload["now"]`), so a year of ticks runs in
+  milliseconds and "fires on the placed day, not before" is an assertion rather than a wait; the
+  placement day is bounded to 1–28 at the route, the service and the schema, so a placement that
+  some month could not honour is refused rather than silently moved. **Change detection is
+  content-hash based** against **the watch's own memory** of what it last saw — not the source row,
+  which any re-read refreshes — so an unchanged source at the next tick **drafts nothing and
+  notifies nobody**. On a detected change pdpd **drafts and notifies; it never auto-publishes**: no
+  module on the watch path names a write capability, builds an adapter, or calls the meter, and
+  importing the watch service in a fresh subprocess pulls in neither the platform registry, nor any
+  concrete adapter, nor `pdpd.stores.publish`, nor `pdpd.stores.credits` (measured); a **detection
+  writes no meter debit** — asserted as an empty credit ledger after a detection, so M6's
+  exactly-one-credit-event-per-published-page is untouched. Each detection produces an append-only
+  `kind=draft` version per linked PDP with its
+  **judge report attached**, drafted from the pristine/live version so a merchant's in-progress WIP
+  is never clobbered; at the 10-draft cap it reports `draft_cap_reached` rather than discarding
+  someone's draft. **Supersession is surgical:** a changed *bound identifier* swaps the part number
+  **in place** and adds one **"previous part numbers"** line — measured as a diff, the only bytes
+  that move are the number and that line — with the swap running **through the fence-and-mask**, so a
+  part number inside a JSON-LD block, a tracking pixel or a shortcode is preserved verbatim, and M4's
+  revert restores the prior version at **no credit cost**. The added line carries **no marker
+  attribute** deliberately: measured against the judge, any `data-*` hook scores its own later
+  removal a hard `hooked_wrapper` finding, which would make every revert of a supersession
+  `judge_blocked`; attribute-free paragraphs judge `pass` in both directions. Detections arrive as
+  **one digest per watch-run, never one per page** (spec 01 §13), and every digest entry is
+  machine-readable — ids, hashes and outcome codes, never a server-authored merchant sentence
+  (D-023). A **spreadsheet or PDF source reports `not_remotely_checkable`** rather than implying a
+  check pdpd never performed, and a URL re-read clears the **blocklist and no-crawl gates again**, so
+  a domain blocklisted since the first ingest stops the next tick. **Store is the tenant boundary on
+  both ends of a source→PDP link:** the attach refuses a `pdp_id` another store owns with the
+  `pdp_not_found` code, and the version read behind a draft is store-scoped as well, so a link that
+  reached the drafting path some other way still reads no other store's body and writes no row
+  against their page. The source-fetch seam moved onto `Seams` so the API and the worker share one
+  fetcher (still the recording mock — **no network egress**). New `source_pdp_link`, `source_watch`,
+  `watch_run` and `notification` tables (migration 0024); new watch/notification/flesh-out/supersede
+  routes. Refs #98.
 - **Source-usability judge (config seam) + field binding, no metafields by default (M8 unit 2):**
   the step after ingest — binding a source's facts to a PDP's fields, **safe by default** (spec 01
   §16.3, ADR 0003 decision 2, issue #97). The **source-usability judge's thresholds are a config

@@ -21,7 +21,6 @@ from pdpd.guardrails.config import load_guardrail_config
 from pdpd.guardrails.limiter import FairUseLimiter
 from pdpd.seams import Seams, build_seams
 from pdpd.sources.config import load_usability_thresholds
-from pdpd.sources.fetcher import RecordingMockFetcher, SingleFlightRateLimiter
 
 from .health import router as health_router
 from .routers.account import router as account_router
@@ -44,6 +43,7 @@ from .routers.sources import router as sources_router
 from .routers.stores import router as stores_router
 from .routers.tiers import router as tiers_router
 from .routers.versions import router as versions_router
+from .routers.watch import router as watch_router
 from .routers.webhooks import router as webhooks_router
 from .spa import mount_spa
 
@@ -89,15 +89,17 @@ def create_app(
     app.state.guardrail_config = load_guardrail_config(config)
     app.state.guardrails = FairUseLimiter(app.state.guardrail_config)
 
-    # The external-source fetch seam (ADR 0004, spec 01 §16). Until go-live there is NO real
-    # network egress (standing ruling): the seam is a recording mock, wrapped in the
-    # self-rate-limiter so the single-fetch-courtesy throttle sits in the production path. The
-    # go-live swap selects a real httpx fetcher here (ADR 0009) with no change above this line.
-    # ``source_fetcher_backing`` exposes the mock so a test can stage responses; the router only
-    # ever uses ``source_fetcher``.
-    _fetcher_backing = RecordingMockFetcher()
-    app.state.source_fetcher_backing = _fetcher_backing
-    app.state.source_fetcher = SingleFlightRateLimiter(_fetcher_backing, min_interval_seconds=0.0)
+    # The external-source fetch seam (ADR 0004, spec 01 §16) comes from the instance's seams, so
+    # the API and the **worker** share one fetcher — a scheduled watch (issue #98) re-reads a
+    # source outside any HTTP request, and a seam that lived only on ``app.state`` could not serve
+    # it. Until go-live there is NO real network egress (standing ruling); see
+    # :func:`pdpd.seams.build_seams` for the mock + self-rate-limiter it selects.
+    # ``source_fetcher_backing`` exposes the mock so a test can stage responses; the routers only
+    # ever use ``source_fetcher``.
+    app.state.source_fetcher = resolved_seams.fetcher
+    app.state.source_fetcher_backing = getattr(
+        resolved_seams.fetcher, "inner", resolved_seams.fetcher
+    )
 
     # The Ry-editable source-usability calibration (issue #97). The judge's prose and named-column
     # floors are read from <data-dir>/config/source-usability.json here and handed to every ingest,
@@ -122,6 +124,7 @@ def create_app(
     app.include_router(revert_router)
     app.include_router(sources_router)
     app.include_router(binding_router)
+    app.include_router(watch_router)
     app.include_router(metrics_router)
     app.include_router(bulk_router)
     app.include_router(billing_router)

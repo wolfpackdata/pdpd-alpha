@@ -78,15 +78,19 @@ EXPECTED_TABLES = {
     # binding "ask" cache — one model call per unseen question (spec 01 §16.3, ADR 0003 decision 2).
     "source_field_binding",
     "binding_ask_cache",
+    # M8 unit 3 (flesh-out, watch, supersession, digest): which PDPs a source speaks for, the
+    # fixed-preset watches, their runs, and the one-per-run digest (spec 01 §16.5, spec 03 §7/§9).
+    "source_pdp_link",
+    "source_watch",
+    "watch_run",
+    "notification",
 }
 
-# Later-milestone tables that later migrations own — none may appear yet.
+# Later-milestone tables that later migrations own — none may appear yet. The relevance cascade
+# and the group rule land with M8 unit 4 (issue #99).
 FORBIDDEN_TABLES = {
     "source_group_rule",
     "relevance_verdict",
-    "watch",
-    "watch_run",
-    "notification",
 }
 
 
@@ -105,7 +109,7 @@ def test_migration_applies_and_schema_matches_metadata(migrated_instance):
     # The version is stamped at head.
     with migrated_instance.engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0023_binding_ask_cache"
+    assert version == "0024_source_watch"
 
 
 def test_append_only_triggers_installed(migrated_instance):

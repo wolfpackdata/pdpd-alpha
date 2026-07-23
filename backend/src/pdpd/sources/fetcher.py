@@ -125,6 +125,11 @@ class SingleFlightRateLimiter:
         self._monotonic = monotonic
         self._last_at: float | None = None
 
+    @property
+    def inner(self) -> SourceFetcher:
+        """The fetcher being throttled — how a caller reaches the backing mock to stage a body."""
+        return self._inner
+
     def fetch(self, url: str) -> FetchResponse:
         if self._last_at is not None and self._min_interval > 0:
             elapsed = self._monotonic() - self._last_at

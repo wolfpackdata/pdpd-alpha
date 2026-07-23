@@ -14,6 +14,11 @@ from pdpd.config import InstanceConfig
 from pdpd.seams.blobstore import BlobStore, FilesystemBlobStore
 from pdpd.seams.model_gateway import ModelGateway, ModelResult, StubModelGateway
 from pdpd.seams.secrets import DataDirKeyring, SecretStore
+from pdpd.sources.fetcher import (
+    RecordingMockFetcher,
+    SingleFlightRateLimiter,
+    SourceFetcher,
+)
 
 __all__ = [
     "BlobStore",
@@ -23,6 +28,7 @@ __all__ = [
     "StubModelGateway",
     "DataDirKeyring",
     "SecretStore",
+    "SourceFetcher",
     "Seams",
     "build_seams",
 ]
@@ -35,6 +41,12 @@ class Seams:
     blobs: BlobStore
     model: ModelGateway
     secrets: SecretStore
+    #: The external-source fetch seam (ADR 0004). It lives here, beside the other cloud-swappable
+    #: implementations, because the **worker** needs it too: a scheduled watch re-reads a source
+    #: outside any HTTP request, so the fetcher cannot live only on ``app.state``. One instance,
+    #: one fetcher — the API and the worker share it, and a test that stages a response stages it
+    #: for both.
+    fetcher: SourceFetcher
 
 
 def build_seams(config: InstanceConfig) -> Seams:
@@ -48,4 +60,10 @@ def build_seams(config: InstanceConfig) -> Seams:
         blobs=FilesystemBlobStore(config.blobs_dir),
         model=StubModelGateway(),
         secrets=DataDirKeyring(config.secrets_dir),
+        # Until go-live there is NO real network egress (standing ruling): the fetch seam is a
+        # recording mock, wrapped in the self-rate-limiter so the single-fetch-courtesy throttle
+        # sits in the production path. The go-live swap selects a real httpx fetcher here (ADR
+        # 0009) with no change above this line. The interval is 0 in this build because the mock
+        # performs no I/O — spacing calls would only slow the suite down.
+        fetcher=SingleFlightRateLimiter(RecordingMockFetcher(), min_interval_seconds=0.0),
     )

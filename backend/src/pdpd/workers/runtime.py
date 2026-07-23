@@ -36,19 +36,22 @@ from pdpd.workers.bulk_revert import run_bulk_job
 from pdpd.workers.ingest import run_ingest
 from pdpd.workers.lifetime import run_lifetime_sweep
 from pdpd.workers.metrics import run_metrics_ingest
+from pdpd.workers.watch import run_watch_job
 
 #: Ingest modes after which the style + dimensions phase re-learns the store map. A webhook
 #: ``refresh`` (one product) does not re-scan the whole catalog; the connect-time ``full`` and
 #: the daily ``reconcile`` do.
 _DIMENSIONS_LEARN_MODES: frozenset[str] = frozenset({"full", "reconcile"})
 
-#: The job kinds this build's worker handles. Watch / digest land in later milestones and
-#: register their handlers here then. ``lifetime`` is the draft/WIP lifetime sweep (spec 01
+#: The job kinds this build's worker handles. ``lifetime`` is the draft/WIP lifetime sweep (spec 01
 #: §4.3/§13) — a maintenance job that needs no adapter. ``bulk`` is the generic bulk-action kind;
 #: its payload's ``action`` selects the handler, and bulk-run revert (issue #56) is the first.
 #: ``metrics`` is platform-report ingestion (issue #63) — reads the platform's reports into the
-#: append-only observation mirror; pdpd is never the system of record for metrics.
-DEFAULT_KINDS: tuple[str, ...] = ("ingest", "lifetime", "bulk", "metrics")
+#: append-only observation mirror; pdpd is never the system of record for metrics. ``watch`` is the
+#: external-source watch tick (issue #98) — it detects, drafts and digests, and never publishes.
+#: The ``digest`` kind on the enum is still unused: a watch run raises its own digest inline, so
+#: nothing yet needs a separate notification job.
+DEFAULT_KINDS: tuple[str, ...] = ("ingest", "lifetime", "bulk", "metrics", "watch")
 
 #: Kind → handler. A handler is ``(db, job, adapter) -> object``; it owns its own commits.
 JobHandler = Callable[[DbSession, Job, PlatformAdapter], object]
@@ -65,6 +68,9 @@ DEFAULT_HANDLERS: dict[str, JobHandler] = {
 SeamJobHandler = Callable[[DbSession, Job, PlatformAdapter, "Seams"], object]
 DEFAULT_SEAM_HANDLERS: dict[str, SeamJobHandler] = {
     "bulk": run_bulk_job,
+    # The watch tick needs the model gateway (the flesh-out turn), the blob store (draft bodies)
+    # and the source-fetch seam (the one re-read) — all three ride on ``Seams``.
+    "watch": run_watch_job,
 }
 
 #: How an adapter is built for a job's store — ``(platform, budget) -> adapter``.

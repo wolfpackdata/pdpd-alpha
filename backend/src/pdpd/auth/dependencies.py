@@ -42,6 +42,7 @@ from pdpd.db.models.identity import StoreUser, User
 from pdpd.db.models.session import Session as SessionRow
 from pdpd.entitlements.authority import EntitlementDenied, assert_entitled
 from pdpd.entitlements.catalog import CAPABILITIES
+from pdpd.guardrails.limiter import FairUseLimiter, GuardrailTripped
 
 SESSION_COOKIE = "pdpd_session"
 CSRF_COOKIE = "pdpd_csrf"
@@ -56,6 +57,10 @@ def get_auth_config(request: Request) -> AuthConfig:
 
 def get_lockout(request: Request) -> LockoutTracker:
     return request.app.state.lockout
+
+
+def get_guardrails(request: Request) -> FairUseLimiter:
+    return request.app.state.guardrails
 
 
 def get_oidc_provider(request: Request) -> OidcProvider:
@@ -216,5 +221,49 @@ def require_capability(capability: str):
         except EntitlementDenied as exc:
             raise entitlement_error(exc) from exc
         return capability
+
+    return _dependency
+
+
+# --- anti-abuse guardrails (the fair-use backstop) --------------------------------------
+def guardrail_error(tripped: GuardrailTripped) -> HTTPException:
+    """Turn a tripped guardrail into the HTTP shape — **429**, codes only, with ``Retry-After``.
+
+    429 (not 403): the action is not forbidden, it was paused because it arrived too fast,
+    and the honest signal for *"slow down and come back"* is Too Many Requests plus a
+    ``Retry-After`` header. The detail is the guardrail's coded payload (D-023) — no sentence and no
+    money field a client could mistake for the merchant's own spend cap.
+    """
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail=tripped.payload(),
+        headers={"Retry-After": str(tripped.retry_after_seconds)},
+    )
+
+
+def require_fair_use(action: str):
+    """Build a dependency that pauses ``action`` when it arrives at abuse-level volume.
+
+    The guardrail is **not** entitlement and **not** a spend cap: every plan holds it, free and
+    paid alike (spec 06 §5), sized so no honest human reaches it. The key it counts against is set
+    by the rule's scope — per **user** (one abusive seat, paused alone) or per **store** — so the
+    dependency reads both the path's ``store_id`` and the authenticated caller and lets the
+    configured rule decide which one keys the count.
+    """
+
+    def _dependency(
+        store_id: uuid.UUID,
+        request: Request,
+        ctx: AuthContext = Depends(current_session),
+        guardrails: FairUseLimiter = Depends(get_guardrails),
+    ) -> None:
+        rule = guardrails.config_rule(action)
+        if rule is None:
+            return
+        key = f"{store_id}:{ctx.user.id}" if rule.scope == "user" else str(store_id)
+        try:
+            guardrails.check(action, key)
+        except GuardrailTripped as exc:
+            raise guardrail_error(exc) from exc
 
     return _dependency

@@ -12,6 +12,33 @@ the scannable one.
 
 ### Added
 
+- **Anti-abuse guardrails, the usage dashboard, and the M7 acceptance flow (M7 unit 4):** the
+  milestone's last rung and its proof. **Anti-abuse guardrails** now sit on every plan, free and
+  paid alike (spec 06 §5) — a per-process, in-memory fair-use limiter (the login-lockout shape) on
+  the two abuse-prone write paths, the AI-rewrite **NL turn** (per user) and **bulk-run open** (per
+  store). They are a backstop, **not a second spend cap**: the thresholds are code defaults sized so
+  no honest human hits one (240 turns/min, 60 opens/min), **Ry-editable** at
+  `<data-dir>/config/guardrails.json` (the `auth.json`/`billing.json` seam), a malformed knob falls
+  back rather than configuring a merchant-hitting zero, and a trip is **honest about being a pause**
+  — **429** with a `Retry-After` header and a `fair_use_pause` code carrying the guardrail, scope,
+  limit and window but **no money field** a client could mistake for the merchant's own brake
+  (D-023). The client authors the merchant sentence, which names neither a limit nor a charge. The
+  **M7 acceptance flow** drives one store up the whole ladder — **free → trial → paid → downgrade** —
+  asserting on database rows at each rung: free holds 5 seats and clipboard publish but is refused
+  paid publish **through the API** with no write scope on record; the trial is pulled with **no card
+  taken** (empty ledger, `trial_used` set); the first run's estimate is the meter's own number; the
+  second write authorization opens the paid path and **a theme scope is refused** (never requested,
+  never accepted); a rebate credit funds a window identically to a purchase and **survives a month
+  rollover** as balance; the trial expires to a downgrade that leaves **every version and ledger row
+  byte-identical**; and a second trial is refused on the account. Refs #90.
+- **The forecast doors' vocabulary sweep, both sides, and one register (issue #86):** the three
+  breach doors were the last merchant surface rendering a server-authored sentence verbatim with **no
+  vocabulary sweep on either side**. Now guarded like `BucketOrder`'s announcement is — a
+  rendered-DOM sweep in the SPA acceptance test and a backend anchor
+  (`test_the_forecast_door_headlines_are_written_in_merchant_words`) over the headline strings — and
+  the register drift is fixed: the doors say **"your spending limit"** and **"a saved setup"**, the
+  words the rest of the screen uses, never "your cap" or "a saved bulk action". Refs #86.
+
 - **Trial ladder, downgrade, usage rebates, and never-expiring credits (M7 unit 3):** the
   non-purchase ways credit arrives, and the trial that precedes any of it. The **monthly usage
   rebate** is now a real mechanism — it measures a *closed* month's metered spend, rates it against
@@ -93,7 +120,8 @@ the scannable one.
   and the **Usage** section (spend today / month to date, against which limits, on what); the
   **staged-rollout progress** surface with the between-range stop, continue/stop controls, a live
   meter and a *"not reached yet"* column that never reports an untouched page as one that passed;
-  the **review bucket** listed with pdpd's own measured reason per page; and the confidence sample
+  the **review bucket** listed with a merchant-worded reason per page (authored from pdpd's measured
+  outcome code, never the server's own sentence); and the confidence sample
   presented as a **sample** — the count out of the count published, the stratum that picked each
   page, and a standing sentence that the other pages were not checked. The vocabulary rule is a
   test rather than a review note, and it is enforced at **two** levels: `copy.test.ts` runs every

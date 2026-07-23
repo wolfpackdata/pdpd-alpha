@@ -32,10 +32,12 @@ from pdpd.auth.dependencies import (
     current_session,
     get_db,
     require_csrf,
+    require_fair_use,
     require_membership,
 )
 from pdpd.catalog.css import PreviewBlockedError
 from pdpd.db.models.identity import StoreUser
+from pdpd.guardrails.config import NL_TURN
 from pdpd.seams import Seams
 from pdpd.stores import editing as editing_service
 
@@ -170,7 +172,13 @@ def load_pdp(
     )
 
 
-@router.post("/{store_id}/editor/pdps/{pdp_id}/turn")
+@router.post(
+    "/{store_id}/editor/pdps/{pdp_id}/turn",
+    # The parallel-NL-turns guardrail (spec 06 §5), per user: an abusive seat firing rewrites far
+    # faster than a person can read them is paused, alone, before it costs the instance. Not a
+    # quota — free editing is unlimited (§19) — and sized so no honest editing session reaches it.
+    dependencies=[Depends(require_fair_use(NL_TURN))],
+)
 def run_turn(
     store_id: uuid.UUID,
     pdp_id: uuid.UUID,

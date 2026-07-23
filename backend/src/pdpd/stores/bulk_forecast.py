@@ -154,6 +154,14 @@ def _doors(
 ) -> tuple[Door, ...]:
     """Build the three doors from measured numbers — in the order §12.4 states them.
 
+    **The headlines are the merchant's words, and are rendered verbatim** on the forecast screen
+    (``ForecastDoors.tsx``), exactly as ``BucketPlan.announcement`` is on the ordering screen. So
+    the same rule holds here as there: no word from pdpd's own machinery, and one register across
+    the whole screen — *"your spending limit"*, not "your cap"; *"a saved setup"*, not "a saved
+    bulk action" (issue #86). It is guarded on both sides — a rendered-DOM sweep in the SPA and
+    ``test_the_forecast_door_headlines_are_written_in_merchant_words`` over these strings — because
+    a passthrough is only safe while nothing rewrites the string underneath it (that is #78's B-1).
+
     The pre-buy door's headline states an **outcome**, so the outcome has to be one pdpd produces:
     the shortfall it quotes is measured against the same headroom the worker checks before every
     page, and credit bought inside the window raises that headroom by what was bought
@@ -171,8 +179,8 @@ def _doors(
             available=shortfall > 0,
             headline=(
                 f"Pre-buy {format_usd(shortfall)} of credit for {format_usd(price)} "
-                f"(25% off) — it covers this run against your cap, so all {billable_pages} "
-                f"pages run now."
+                f"(25% off) — it covers this run against your spending limit, so all "
+                f"{billable_pages} pages run now."
             ),
             credit_needed_micros=shortfall,
             price_micros=price,
@@ -183,8 +191,8 @@ def _doors(
             kind=RUN_TO_CAP,
             available=pages_before_cap > 0,
             headline=(
-                f"Run {pages_before_cap} of {billable_pages} pages now, up to your cap — "
-                f"the remaining {remaining} come back as a saved bulk action."
+                f"Run {pages_before_cap} of {billable_pages} pages now, up to your spending "
+                f"limit — the remaining {remaining} come back as a saved setup."
             ),
             pages_now=pages_before_cap,
             pages_remaining=remaining,

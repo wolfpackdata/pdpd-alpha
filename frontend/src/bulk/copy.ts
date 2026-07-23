@@ -544,6 +544,22 @@ export function qualityLine(tier1OnlyRate: number | null, judged: number): strin
 export const LOADING = "Loading…";
 export const LOAD_ERROR = "Couldn't load this bulk action just now. Nothing has changed — try again.";
 
+/**
+ * THE ANTI-ABUSE GUARDRAIL, IN THE MERCHANT'S WORDS — and honest about what it is (issue #90).
+ *
+ * The server pauses activity that arrives at abuse-level volume and answers with a **code**
+ * (`fair_use_pause`), never a sentence (D-023). This is that sentence. Two things it must do and one
+ * it must never: it says pdpd paused this for a moment and it costs nothing, it says try again
+ * shortly — and it **never impersonates a spending limit**. A guardrail is a backstop against abuse,
+ * not the merchant's own money brake, and a message that read like a cap would tell them their
+ * spending stopped this when their spending had nothing to do with it. So this copy names neither a
+ * limit nor a charge nor a balance — `guardrailPause.test`-style sweeps pin exactly that.
+ */
+export const GUARDRAIL_PAUSE_TITLE = "Just a moment";
+export const GUARDRAIL_PAUSE_BODY =
+  "That came through faster than pdpd expected, so it paused for a few seconds as a safety check. " +
+  "Nothing was charged and nothing changed — wait a moment and try again.";
+
 // --- the merchant-native vocabulary check ---------------------------------------------------------
 /**
  * Words this surface may never say. Enforced over every export in this module by `copy.test.ts`,

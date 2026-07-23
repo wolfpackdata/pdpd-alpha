@@ -10,6 +10,7 @@ are added by later migrations and later model modules.
 from __future__ import annotations
 
 from pdpd.db.models.audit import AuditLog
+from pdpd.db.models.binding import BindingAskCache, SourceFieldBinding
 from pdpd.db.models.bulk import (
     BulkBucket,
     BulkBucketMember,
@@ -76,6 +77,8 @@ __all__ = [
     "AuditLog",
     "Session",
     "ExternalSource",
+    "SourceFieldBinding",
+    "BindingAskCache",
     "UsageEvent",
     "EntityTriage",
     "CreditLedgerEntry",

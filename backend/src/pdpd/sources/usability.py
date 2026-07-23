@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from pdpd.seams.model_gateway import ModelGateway, ModelResult
+from pdpd.sources.config import DEFAULT_USABILITY_THRESHOLDS, UsabilityThresholds
 from pdpd.sources.interface import IngestOutcome, NormalizedSource, ReasonCode
 
 #: The model tier this judge would call at go-live — recorded as provenance on a flagged source.
@@ -34,9 +35,6 @@ USABILITY_SYSTEM = (
     "You judge whether an ingested manufacturer source is usable for enriching a product page. "
     'Reply with a single JSON object: {"usable": true|false, "reason": "<short code>"}.'
 )
-
-#: A source whose text/prose is at least this long counts as carrying "real prose".
-_MIN_PROSE_CHARS = 40
 
 
 class Verdict(StrEnum):
@@ -68,8 +66,12 @@ class UsabilityVerdict:
         return IngestOutcome.REJECTED
 
 
-def _heuristic(source: NormalizedSource) -> Verdict:
-    """The free, deterministic first pass. USABLE / UNUSABLE for clear cases, else NEEDS_REVIEW."""
+def _heuristic(source: NormalizedSource, thresholds: UsabilityThresholds) -> Verdict:
+    """The free, deterministic first pass. USABLE / UNUSABLE for clear cases, else NEEDS_REVIEW.
+
+    ``thresholds`` is the calibration seam (issue #97): the prose floor and the named-column floor
+    are Ry's to retune, not constants baked into this function.
+    """
     if source.is_empty:
         return Verdict.UNUSABLE
     # Strong signal: any normalized identifier resolves the source as usable outright.
@@ -78,13 +80,13 @@ def _heuristic(source: NormalizedSource) -> Verdict:
     # A named product with real prose is usable.
     name = source.fields.get("name", "").strip()
     prose = (source.fields.get("description", "") or source.text).strip()
-    if name and len(prose) >= _MIN_PROSE_CHARS:
+    if name and len(prose) >= thresholds.min_prose_chars:
         return Verdict.USABLE
     # Tabular data with a recognizable, multi-column header is usable.
     if source.rows:
         header = list(source.rows[0].keys())
         named_cols = [h for h in header if not h.startswith("column_")]
-        if len(named_cols) >= 2 and len(source.rows) >= 1:
+        if len(named_cols) >= thresholds.min_named_columns and len(source.rows) >= 1:
             return Verdict.USABLE
     # Some content, but weak signal — the ambiguous middle. Escalate.
     return Verdict.NEEDS_REVIEW
@@ -123,13 +125,18 @@ def _parse_model_verdict(result: ModelResult) -> Verdict:
     return Verdict.USABLE if bool(parsed["usable"]) else Verdict.UNUSABLE
 
 
-def judge_usability(source: NormalizedSource, gateway: ModelGateway) -> UsabilityVerdict:
+def judge_usability(
+    source: NormalizedSource,
+    gateway: ModelGateway,
+    thresholds: UsabilityThresholds = DEFAULT_USABILITY_THRESHOLDS,
+) -> UsabilityVerdict:
     """Grade a normalized source's usability (ADR 0004). Heuristics first, model only if ambiguous.
 
     Returns a :class:`UsabilityVerdict`. Only the ambiguous middle makes a gateway call, so the
     common case costs nothing. An unusable verdict carries :attr:`ReasonCode.SOURCE_UNUSABLE`.
+    ``thresholds`` is the config seam (issue #97) — the conservative default until Ry calibrates.
     """
-    heuristic = _heuristic(source)
+    heuristic = _heuristic(source, thresholds)
     if heuristic is Verdict.USABLE:
         return UsabilityVerdict(Verdict.USABLE, Tier.HEURISTIC)
     if heuristic is Verdict.UNUSABLE:

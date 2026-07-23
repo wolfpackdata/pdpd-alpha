@@ -20,12 +20,14 @@ from pdpd.db.session import build_sessionmaker
 from pdpd.guardrails.config import load_guardrail_config
 from pdpd.guardrails.limiter import FairUseLimiter
 from pdpd.seams import Seams, build_seams
+from pdpd.sources.config import load_usability_thresholds
 from pdpd.sources.fetcher import RecordingMockFetcher, SingleFlightRateLimiter
 
 from .health import router as health_router
 from .routers.account import router as account_router
 from .routers.auth import router as auth_router
 from .routers.billing import router as billing_router
+from .routers.binding import router as binding_router
 from .routers.bulk import router as bulk_router
 from .routers.catalog import router as catalog_router
 from .routers.connect import router as connect_router
@@ -97,6 +99,11 @@ def create_app(
     app.state.source_fetcher_backing = _fetcher_backing
     app.state.source_fetcher = SingleFlightRateLimiter(_fetcher_backing, min_interval_seconds=0.0)
 
+    # The Ry-editable source-usability calibration (issue #97). The judge's prose and named-column
+    # floors are read from <data-dir>/config/source-usability.json here and handed to every ingest,
+    # so retuning them is a per-instance config change, not a code change and redeploy.
+    app.state.usability_thresholds = load_usability_thresholds(config)
+
     app.include_router(health_router)
     app.include_router(auth_router)
     app.include_router(account_router)
@@ -114,6 +121,7 @@ def create_app(
     app.include_router(versions_router)
     app.include_router(revert_router)
     app.include_router(sources_router)
+    app.include_router(binding_router)
     app.include_router(metrics_router)
     app.include_router(bulk_router)
     app.include_router(billing_router)

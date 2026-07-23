@@ -395,6 +395,13 @@ class Capabilities:
     api_version: str
     kpi_set: frozenset[str]  # which report KPIs this platform can supply
     metafield_semantics: str  # a short handle describing discovery/read/write semantics
+    #: The platform's **native** field addresses — every ``platform_address`` that names a
+    #: first-class product field rather than a metafield/custom field. This is the authoritative
+    #: answer to "is this address a metafield?", and it is *declared*, not guessed: several
+    #: platforms carry dotted native addresses (Shopify's ``seo.description``), so a
+    #: "contains a dot" heuristic mislabels them. Callers that gate on metafield-ness (ADR 0003's
+    #: no-metafields-by-default rule) must consult this set, never a shape heuristic.
+    native_addresses: frozenset[str]
     rate_limit_model: RateLimitModel
     supports_proof_query: bool  # 90-day revenue-by-SKU proof natively?
     supports_theme_css_read: bool  # theme-read; failure → upload fallback

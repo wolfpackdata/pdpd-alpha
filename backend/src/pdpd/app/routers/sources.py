@@ -38,6 +38,7 @@ from pdpd.auth.dependencies import (
 from pdpd.db.models.identity import StoreUser
 from pdpd.seams import Seams
 from pdpd.sources.attestation import Attestation, presented_attestation
+from pdpd.sources.config import DEFAULT_USABILITY_THRESHOLDS, UsabilityThresholds
 from pdpd.sources.fetcher import SourceFetcher
 from pdpd.sources.ingest import ingest_source
 from pdpd.sources.interface import IngestOutcome, IngestResult, SourceKind
@@ -53,6 +54,15 @@ def get_seams(request: Request) -> Seams:
 def get_fetcher(request: Request) -> SourceFetcher:
     """The source-fetch seam wired for this instance (the recording mock — no egress here)."""
     return request.app.state.source_fetcher
+
+
+def get_usability_thresholds(request: Request) -> UsabilityThresholds:
+    """This instance's usability calibration (issue #97) — the config seam, reaching the app.
+
+    Resolved once at startup from ``<data-dir>/config/source-usability.json``; falls back to the
+    lenient defaults if the app was built without the state (a bare test app).
+    """
+    return getattr(request.app.state, "usability_thresholds", DEFAULT_USABILITY_THRESHOLDS)
 
 
 # --- schemas ---------------------------------------------------------------------------------
@@ -129,6 +139,7 @@ def create_source(
     db: DbSession = Depends(get_db),
     seams: Seams = Depends(get_seams),
     fetcher: SourceFetcher = Depends(get_fetcher),
+    thresholds: UsabilityThresholds = Depends(get_usability_thresholds),
 ) -> SourceOut:
     """Ingest one external source. Attestation-gated; refusals/rejections are 422 with codes."""
     attestation = (
@@ -149,6 +160,7 @@ def create_source(
         url=payload.url,
         raw=raw,
         filename=payload.filename,
+        thresholds=thresholds,
     )
     result = persisted.result
 

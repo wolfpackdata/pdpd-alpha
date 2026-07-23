@@ -12,6 +12,45 @@ the scannable one.
 
 ### Added
 
+- **Source-usability judge (config seam) + field binding, no metafields by default (M8 unit 2):**
+  the step after ingest — binding a source's facts to a PDP's fields, **safe by default** (spec 01
+  §16.3, ADR 0003 decision 2, issue #97). The **source-usability judge's thresholds are a config
+  seam that reaches the running app** (`pdpd.sources.config.UsabilityThresholds`): the prose-length
+  and named-column floors are read per instance from `<data-dir>/config/source-usability.json` and
+  handed to every ingest, so Ry retunes them post-prototype with a config edit and a restart — not a
+  code change and a redeploy. They default **lenient**, so a real source is rarely fought.
+  **Field binding** relates a source's facts — its identifiers, its named fields, **and the columns
+  of its rows**, which is all a multi-row manufacturer spreadsheet has — to writable PDP fields: a
+  part number → the description, fit/inclusions → bullets, a meta field → the SEO description. The
+  **user confirms each, one or two at a time**; there is **no bulk auto-bind** — a proposal is inert
+  until confirmed, and the batch size is a **cap** the HTTP boundary refuses to exceed (422), not a
+  default a client can raise. Every confirm is guarded: a binding may target **only a writable
+  field** (**never the title**) that the user has **actually mapped** — an unmapped or read-only
+  target, or a fact the source lacks, is refused with a machine code (D-023). "Never the title"
+  also holds where pdpd *reports* and *asks*: the bindable set is intersected with the writable
+  fields, so the required `title_readonly` mapping every onboarded store carries is neither listed
+  in `bindable_fields` nor named to the model as an allowed target. **Metafields stay off
+  by default:** discovery *offers* a store's metafields to populate the picker, but a mapped field
+  whose platform address is a metafield is **proposable only if the user designated that address and
+  the admission gate admitted it** — so with none designated the binding path reads **zero**, no
+  matter how many the store has, and designating one is what makes it readable. Metafield-ness is
+  the **platform's own declaration** (`Capabilities.native_addresses`), never an address-shape guess:
+  Shopify's `seo.title` / `seo.description` are dotted *native* fields, and a shape heuristic
+  mislabels them. A designated metafield the platform will not serve (WooCommerce `_`-protected,
+  BigCommerce cross-app) is admitted only through a **narrow manual/whitelist fallback**
+  (`field_mapping.manual_value`), and only because it is designated. The **model tier follows ADR
+  0003's cascade**: the free heuristic decides every fact it recognizes, only an unrecognized fact
+  escalates, and then as **one** call for the batch — **cached** per store on the source + question
+  (`binding_ask_cache`, so refreshing the screen costs nothing) and **recorded on the usage stream**
+  as a `usage_event` (spec 10). That row is a **record, not a gate** — D-022's spend caps read the
+  credit ledger's `meter_debit` rows, which this path does not write, so **no cap brakes a binding
+  ask today**; gating it is an open call. A strict-JSON reply re-routes the pairing and the
+  proposal records which
+  tier decided it; the stub's non-JSON reply leaves the heuristic standing, and a model can never
+  name a field the user did not map. The user **marks which source is the manufacturer**
+  (`external_source.is_manufacturer` — store-scoped and unconstrained; nothing yet relates a source
+  to a product). New `source_field_binding` and `binding_ask_cache` tables + the two column additions
+  (migrations 0022, 0023). Refs #97.
 - **External-source ingest — attested URL, spreadsheet, judged PDF, no crawl (M8 unit 1):** the
   first rung of the external-source add-on (spec 01 §16.1–16.2, ADR 0004, issue #96). Three source
   kinds ingest behind **one interface** (`pdpd.sources.ingest.ingest_source`): a **spreadsheet**

@@ -58,6 +58,15 @@ class ExternalSource(Base):
     payload: Mapped[dict] = mapped_column(
         JSONB, nullable=False, server_default=sa.text("'{}'::jsonb")
     )
+    #: Whether the user marked this source the **manufacturer** (spec 01 §16.1, issue #97) — the
+    #: source the flesh-out loop trusts. Default false: a source is never the manufacturer until
+    #: the user says so. The flag is **store-scoped and unconstrained**: a source row has no PDP or
+    #: product relation, and nothing here (or in ``mark_manufacturer``) restricts a store to one
+    #: manufacturer source — marking one does not unmark another. Any per-PDP "the manufacturer"
+    #: semantics belong to a later unit that actually relates a source to a product.
+    is_manufacturer: Mapped[bool] = mapped_column(
+        sa.Boolean, nullable=False, server_default=sa.false()
+    )
 
     # --- the legal consent this ingest required (ADR 0004) — never null on a stored row ------
     #: The attestation version the user accepted (placeholder-* until counsel finalizes, #8).

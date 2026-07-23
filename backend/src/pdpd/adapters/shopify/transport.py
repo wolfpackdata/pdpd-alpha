@@ -30,11 +30,19 @@ from pdpd.adapters.shopify.fixtures.generate import build_fixture, fixture_path
 #: connect and lives in the secrets seam). Exposed so tests can sign a valid delivery.
 WEBHOOK_SECRET = "fixture-webhook-secret"  # noqa: S105 - a test fixture secret, not a credential
 
-# Native product write targets addressable by a field_mapping's platform_address. Anything not
-# in here is treated as a metafield "namespace.key" address.
-_NATIVE_ADDRESSES = frozenset(
+#: Shopify's native product **write** targets addressable by a ``field_mapping.platform_address``.
+#: Anything not in here is written as a metafield ``namespace.key``.
+_NATIVE_WRITE_ADDRESSES = frozenset(
     {"descriptionHtml", "description", "seo.title", "seo.description", "tags"}
 )
+
+#: Every **native** Shopify product-field address a ``field_mapping`` may name — the write targets
+#: above plus ``title``, which pdpd maps to *read* it and never writes (hard constraint 2). Public
+#: because it is the authoritative answer to "is this address a metafield?", declared through
+#: :attr:`~pdpd.adapters.normalized.Capabilities.native_addresses`. Note ``seo.title`` and
+#: ``seo.description`` are *dotted and native* — which is exactly why a "contains a dot" heuristic
+#: is wrong, and why this set is declared rather than inferred.
+NATIVE_ADDRESSES = _NATIVE_WRITE_ADDRESSES | frozenset({"title"})
 
 # Normalized KPI name → the raw report-row field it maps from. The mock stores raw Shopify-ish
 # report shapes; the normalized KPI vocabulary (spec 03 §6) is fixed, so this is the one place
@@ -289,7 +297,7 @@ class MockShopifyTransport:
         if product is None:
             raise KeyError(gid)
         self._written_gids.add(gid)
-        if address in _NATIVE_ADDRESSES:
+        if address in _NATIVE_WRITE_ADDRESSES:
             return self._write_native(product, address, value)
         return self._write_metafield(product, address, value)
 
@@ -474,4 +482,4 @@ class MockShopifyTransport:
         return hmac.compare_digest(self.sign(payload), signature)
 
 
-__all__ = ["MockShopifyTransport", "WEBHOOK_SECRET"]
+__all__ = ["MockShopifyTransport", "NATIVE_ADDRESSES", "WEBHOOK_SECRET"]

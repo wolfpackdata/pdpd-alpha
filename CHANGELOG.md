@@ -54,7 +54,12 @@ the scannable one.
   placeholder** carried behind an `is_placeholder` flag (like the Terms attestation), so no surface
   renders it as decided (D-024). **Merchant surfaces:** group-rule setup + resolve, the needs-review
   queue + resolve, and the add-on view/subscribe/cancel, all store-scoped, CSRF-guarded, and
-  machine-code only (D-023). The **M8 acceptance test** drives the add-on gate, the group rule, the
+  machine-code only (D-023). **Store is the tenant boundary on the new entity routes** (invariant
+  *(e)*): membership in the path store is not permission to name another store's `rule_id` /
+  `review_id`, and a component test with a real second tenant asserts a store-A member gets a `404`
+  (and mutates nothing) deleting/resolving store-B's group rule or resolving store-B's review — the
+  store-scoped lookup, not `require_membership`, is what refuses. The **M8 acceptance test** drives
+  the add-on gate, the group rule, the
   catalog-growth auto-inherit, the relevance cascade call-counts + cache + needs-review, and the
   one-debit-never-both billing over HTTP against the mock adapter and the stub — asserting on
   database rows throughout.

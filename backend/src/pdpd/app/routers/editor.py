@@ -4,6 +4,12 @@ The core editing loop as an API, store-scoped (``require_membership``) and **san
 point** — no route here can reach a store (no adapter is imported anywhere on the editor path;
 the sandbox-guarantee test asserts it). Mutating routes are CSRF-protected.
 
+Every route also proves **PDP ownership** with ``_require_pdp`` before touching the ``pdp_id`` in
+its path: membership proves the caller belongs to ``store_id``, but a PDP owned by another store
+is **404** here — store is the tenant boundary (issue #102). The service's version read is
+store-scoped as well, so the guard is not the only thing between a foreign UUID and a tenant's
+body.
+
 * ``GET  /stores/{store_id}/editor/pdps/{pdp_id}/load`` — load the pristine/live version, the
   session's one stylesheet (``PreviewBlocked`` → 409 without one), both context layers, and the
   greyed-media placeholder state; creates or resumes the WIP.
@@ -36,12 +42,29 @@ from pdpd.auth.dependencies import (
     require_membership,
 )
 from pdpd.catalog.css import PreviewBlockedError
+from pdpd.db.models.catalog import Pdp
 from pdpd.db.models.identity import StoreUser
 from pdpd.guardrails.config import NL_TURN
 from pdpd.seams import Seams
 from pdpd.stores import editing as editing_service
 
 router = APIRouter(prefix="/stores", tags=["editor"])
+
+
+def _require_pdp(db: DbSession, store_id: uuid.UUID, pdp_id: uuid.UUID) -> Pdp:
+    """Prove the ``pdp_id`` in the path is owned by ``store_id`` — else 404 (issue #102).
+
+    ``require_membership`` proves the caller belongs to ``store_id``; nothing else proves the
+    ``pdp_id`` does. Store is the tenant boundary, so a PDP that belongs to another store is
+    **not found** here — indistinguishable from a nonexistent one, exactly as
+    ``GET /stores/{A}/pdps/{B_pdp}/versions`` already answers. Every editor route calls this
+    before touching the PDP so no foreign UUID reaches another tenant's body or a WIP row.
+    """
+    pdp = db.get(Pdp, pdp_id)
+    if pdp is None or pdp.store_id != store_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="PDP not found")
+    return pdp
+
 
 # How the streamed body is chunked into SSE ``delta`` events (deterministic; the stub is not a
 # real streaming model — spec 02 §3's accepted assumption is only about the transport shape).
@@ -139,6 +162,7 @@ def load_pdp(
     seams: Seams = Depends(get_seams),
 ) -> LoadOut:
     """Load a PDP into an editing session (spec 01 §4). 409 if the store has no stylesheet."""
+    _require_pdp(db, store_id, pdp_id)
     try:
         session = editing_service.load_pdp(
             db, store_id=store_id, pdp_id=pdp_id, user_id=ctx.user.id, blobs=seams.blobs
@@ -195,6 +219,7 @@ def run_turn(
     the stream then reports the outcome. On a safe failure the WIP is unchanged and an ``error``
     event is streamed with the reason.
     """
+    _require_pdp(db, store_id, pdp_id)
     try:
         applied = editing_service.apply_turn(
             db,
@@ -252,6 +277,7 @@ def undo_turn(
     db: DbSession = Depends(get_db),
 ) -> UndoOut:
     """Undo the last turn; an empty undo stack says so rather than erroring (spec 01 §4)."""
+    _require_pdp(db, store_id, pdp_id)
     try:
         outcome = editing_service.undo(db, store_id=store_id, pdp_id=pdp_id, user_id=ctx.user.id)
     except editing_service.NoLoadableVersionError as exc:
@@ -274,6 +300,7 @@ def list_drafts(
     db: DbSession = Depends(get_db),
 ) -> DraftsOut:
     """This PDP's draft PDPs, oldest first — the draft economics view (spec 01 §4.3)."""
+    _require_pdp(db, store_id, pdp_id)
     drafts = editing_service.list_drafts(db, store_id=store_id, pdp_id=pdp_id)
     return DraftsOut(
         cap=editing_service.DRAFT_CAP,
@@ -305,6 +332,7 @@ def save_draft(
     At the 10-draft cap the save is refused **409** with the discard prompt (the drafts and the
     oldest as the one-click default); re-submit with ``discard_version_id`` to discard one first.
     """
+    _require_pdp(db, store_id, pdp_id)
     discard_id = None
     if payload is not None and payload.discard_version_id is not None:
         discard_id = uuid.UUID(payload.discard_version_id)
@@ -367,6 +395,7 @@ def discard_draft(
     db: DbSession = Depends(get_db),
 ) -> None:
     """Discard a draft PDP — its draft media cascades away with it (spec 01 §5). 204 on success."""
+    _require_pdp(db, store_id, pdp_id)
     try:
         editing_service.discard_draft(db, store_id=store_id, pdp_id=pdp_id, version_id=version_id)
     except editing_service.DraftNotFoundError as exc:

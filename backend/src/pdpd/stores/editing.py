@@ -268,11 +268,18 @@ def load_pdp(
     Creates the session's WIP from the pristine/live body on first load, or resumes the existing
     one. Raises :class:`PreviewBlockedError` if the store has no stylesheet (the editor will not
     render a preview without one) and :class:`NoLoadableVersionError` if the PDP has no
-    pristine/live version to load.
+    pristine/live version to load in **this** store.
+
+    The version read is **store-scoped** (:func:`loadable_version`, not the bare ``_live_version``):
+    store is the tenant boundary, so a ``pdp_id`` owned by another store reads as "no loadable
+    version" — never that store's body — and no WIP row is created for it. The HTTP route's
+    ``_require_pdp`` guard rejects the same PDP earlier; this is the data-layer half of that
+    defense (issue #102), so a foreign UUID cannot reach another tenant's body even if a caller
+    ever reached the service without the route guard.
     """
     css = _session_css(db, store_id, blobs)  # raises PreviewBlockedError without a stylesheet
 
-    version = _live_version(db, pdp_id)
+    version = loadable_version(db, pdp_id, store_id=store_id)
     if version is None:
         raise NoLoadableVersionError(
             "this PDP has no pristine or live version to load into the editor yet"

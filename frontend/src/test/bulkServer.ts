@@ -215,8 +215,8 @@ export function forecast(overrides: Partial<RunForecast> = {}): RunForecast {
         kind: "pre_buy",
         available: true,
         headline:
-          "Pre-buy $2.79 of credit for $2.09 (25% off) — it covers this run against your cap, " +
-          "so all 479 pages run now.",
+          "Pre-buy $2.79 of credit for $2.09 (25% off) — it covers this run against your " +
+          "spending limit, so all 479 pages run now.",
         pages_now: 479,
         pages_remaining: 0,
         credit_needed_micros: 2_790_000,
@@ -226,8 +226,8 @@ export function forecast(overrides: Partial<RunForecast> = {}): RunForecast {
         kind: "run_to_cap",
         available: true,
         headline:
-          "Run 200 of 479 pages now, up to your cap — the remaining 279 come back as a saved " +
-          "bulk action.",
+          "Run 200 of 479 pages now, up to your spending limit — the remaining 279 come back " +
+          "as a saved setup.",
         pages_now: 200,
         pages_remaining: 279,
         credit_needed_micros: null,

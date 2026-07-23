@@ -251,3 +251,25 @@ describe("a range the run ended inside is labelled as what it is (carried from u
     expect(copy.bucketStateLabel("some_new_state")).toBe("some_new_state");
   });
 });
+
+describe("the anti-abuse guardrail message is honest, and never a spend cap (issue #90)", () => {
+  it("pauses without impersonating the merchant's own spending limit", () => {
+    // The guardrail is a backstop against abuse — a different mechanism from the spend cap, and it
+    // must never read as one (spec 06 §5). So its copy names neither a limit, nor a charge, nor a
+    // balance: it says pdpd paused for a moment and nothing was charged, and that is all.
+    // **Counterfactual:** reword the body to "you've reached your spending limit" and this fails on
+    // both the forbidden phrase and the "nothing was charged" it must keep.
+    const said = (copy.GUARDRAIL_PAUSE_TITLE + " " + copy.GUARDRAIL_PAUSE_BODY).toLowerCase();
+    for (const capWord of [
+      "spending limit",
+      "spend limit",
+      "your limit",
+      "out of credit",
+      "balance",
+    ]) {
+      expect(said, capWord).not.toContain(capWord);
+    }
+    expect(said).toContain("nothing was charged");
+    expect(copy.forbiddenWordsIn(said)).toEqual([]);
+  });
+});

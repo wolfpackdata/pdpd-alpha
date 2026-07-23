@@ -59,12 +59,14 @@ from pdpd.auth.dependencies import (
     get_db,
     require_capability,
     require_csrf,
+    require_fair_use,
     require_membership,
 )
 from pdpd.billing.money import format_usd
 from pdpd.db.models.bulk import BulkRun, SavedBulkAction
 from pdpd.db.models.identity import Store, StoreUser
 from pdpd.entitlements import catalog as entitlements
+from pdpd.guardrails.config import BULK_RUN_OPEN
 from pdpd.stores import bulk_buckets as buckets_service
 from pdpd.stores import bulk_evidence as evidence_service
 from pdpd.stores import bulk_forecast as forecast_service
@@ -761,7 +763,15 @@ def delete_saved_action(
 
 
 # --- runs --------------------------------------------------------------------------------------
-@router.post("/{store_id}/bulk-runs", response_model=RunOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{store_id}/bulk-runs",
+    response_model=RunOut,
+    status_code=status.HTTP_201_CREATED,
+    # The parallel-jobs guardrail (spec 06 §5), per store: opening runs at abuse-level volume is
+    # paused. It is a backstop, not a budget — the merchant's own brake is the spend cap, and the
+    # entitlement gate below is what decides whether this store may run bulk at all.
+    dependencies=[Depends(require_fair_use(BULK_RUN_OPEN))],
+)
 def open_run(
     store_id: uuid.UUID,
     payload: RunCreateIn,

@@ -17,6 +17,8 @@ from pdpd.auth.oidc import build_oidc_provider
 from pdpd.billing.rebate_config import load_billing_ladders
 from pdpd.config import InstanceConfig
 from pdpd.db.session import build_sessionmaker
+from pdpd.guardrails.config import load_guardrail_config
+from pdpd.guardrails.limiter import FairUseLimiter
 from pdpd.seams import Seams, build_seams
 
 from .health import router as health_router
@@ -75,6 +77,13 @@ def create_app(
     # program and no bundle deeper than the ruled 25% floor until Ry writes real numbers, so no
     # placeholder rate is ever rendered as a decided one (D-023, issue #89).
     app.state.billing_ladders = load_billing_ladders(config)
+
+    # The Ry-editable anti-abuse guardrails (spec 01 §19, spec 06 §5). Thresholds are code defaults
+    # sized so no honest human hits one, overridable at <data-dir>/config/guardrails.json. The
+    # limiter is per-process and in-memory (the login-lockout shape); M7 hardens it behind the same
+    # interface. It is neither the entitlement gate nor the spend cap — a third, distinct mechanism.
+    app.state.guardrail_config = load_guardrail_config(config)
+    app.state.guardrails = FairUseLimiter(app.state.guardrail_config)
 
     app.include_router(health_router)
     app.include_router(auth_router)

@@ -243,6 +243,19 @@ describe("M6 acceptance — the merchant's walk through a bulk edit", () => {
     expect(screen.getByText(/Pre-buy \$2\.79 of credit for \$2\.09/)).toBeInTheDocument();
     expect(screen.getByText(/Run 200 of 479 pages now/)).toBeInTheDocument();
     expect(screen.getByText(/nothing published and nothing billed/)).toBeInTheDocument();
+
+    // The doors screen renders three server-authored headlines VERBATIM (`door.headline`) — the
+    // last merchant surface #86 found with no vocabulary sweep on either side. The sweep is the
+    // one over `BucketOrder`'s announcement, run here over the rendered DOM of the whole screen.
+    // **Counterfactual:** put "bucket" or "fan out" back into a door headline in `bulkServer.ts`
+    // (the mock emits the *real* server strings) and this fails — closing #78's B-1 class.
+    expect(forbiddenWordsIn(document.body.textContent ?? "")).toEqual([]);
+    // And the register #86 flagged: the doors say "your spending limit" and "a saved setup", the
+    // same words the rest of the screen uses — not "your cap" / "a saved bulk action".
+    expect(screen.getByText(/against your spending limit/)).toBeInTheDocument();
+    expect(screen.getByText(/come back\s+as a saved setup/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/your cap\b/);
+    expect(document.body.textContent).not.toMatch(/saved bulk action/);
   });
 
   it("does not offer the doors when the run fits inside the limit", async () => {

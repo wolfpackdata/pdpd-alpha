@@ -160,3 +160,81 @@ def db_session(migrated_instance) -> Iterator:
         yield session
     finally:
         session.close()
+
+
+# --- born-digital / scanned PDF builders (M8 unit 1 source ingest, issue #96) ----------------
+# A born-digital PDF is a PDF whose page carries a text content stream; a scanned/image PDF has
+# no extractable text. The usability gate's whole job is to tell them apart, so tests need both.
+# Building them here (a few hundred bytes, no reportlab/PyMuPDF) keeps the fixtures deterministic
+# and license-clean, and available to unit *and* component tests alike.
+def _pdf_object(n: int, body: str) -> bytes:
+    return f"{n} 0 obj\n{body}\nendobj\n".encode("latin-1")
+
+
+def _assemble_pdf(objects: list[bytes]) -> bytes:
+    import io
+
+    out = io.BytesIO()
+    out.write(b"%PDF-1.4\n")
+    offsets: list[int] = []
+    for obj in objects:
+        offsets.append(out.tell())
+        out.write(obj)
+    xref_pos = out.tell()
+    out.write(f"xref\n0 {len(objects) + 1}\n".encode("latin-1"))
+    out.write(b"0000000000 65535 f \n")
+    for off in offsets:
+        out.write(f"{off:010d} 00000 n \n".encode("latin-1"))
+    out.write(
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF".encode(
+            "latin-1"
+        )
+    )
+    return out.getvalue()
+
+
+def build_born_digital_pdf(lines: list[str]) -> bytes:
+    """A minimal one-page born-digital PDF whose page renders ``lines`` as extractable text."""
+    ops = ["BT", "/F1 12 Tf", "72 720 Td", "14 TL"]
+    for line in lines:
+        esc = line.replace("\\", r"\\").replace("(", r"\(").replace(")", r"\)")
+        ops.append(f"({esc}) Tj")
+        ops.append("T*")
+    ops.append("ET")
+    stream = "\n".join(ops)
+    objects = [
+        _pdf_object(1, "<< /Type /Catalog /Pages 2 0 R >>"),
+        _pdf_object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+        _pdf_object(
+            3,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            "/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+        ),
+        _pdf_object(4, f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream"),
+        _pdf_object(5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"),
+    ]
+    return _assemble_pdf(objects)
+
+
+def build_scanned_pdf() -> bytes:
+    """A one-page PDF with an empty content stream — no extractable text (a stand-in for a scan)."""
+    stream = " "
+    objects = [
+        _pdf_object(1, "<< /Type /Catalog /Pages 2 0 R >>"),
+        _pdf_object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+        _pdf_object(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>"),
+        _pdf_object(4, f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream"),
+    ]
+    return _assemble_pdf(objects)
+
+
+@pytest.fixture
+def make_pdf():
+    """The born-digital PDF builder — ``make_pdf(["line one", "line two"]) -> bytes``."""
+    return build_born_digital_pdf
+
+
+@pytest.fixture
+def scanned_pdf() -> bytes:
+    """A text-less (scanned/image) PDF — the usability gate must reject it up front."""
+    return build_scanned_pdf()

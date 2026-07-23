@@ -20,6 +20,7 @@ from pdpd.db.session import build_sessionmaker
 from pdpd.guardrails.config import load_guardrail_config
 from pdpd.guardrails.limiter import FairUseLimiter
 from pdpd.seams import Seams, build_seams
+from pdpd.sources.fetcher import RecordingMockFetcher, SingleFlightRateLimiter
 
 from .health import router as health_router
 from .routers.account import router as account_router
@@ -37,6 +38,7 @@ from .routers.metrics import router as metrics_router
 from .routers.omnibox import router as omnibox_router
 from .routers.publish import router as publish_router
 from .routers.revert import router as revert_router
+from .routers.sources import router as sources_router
 from .routers.stores import router as stores_router
 from .routers.tiers import router as tiers_router
 from .routers.versions import router as versions_router
@@ -85,6 +87,16 @@ def create_app(
     app.state.guardrail_config = load_guardrail_config(config)
     app.state.guardrails = FairUseLimiter(app.state.guardrail_config)
 
+    # The external-source fetch seam (ADR 0004, spec 01 §16). Until go-live there is NO real
+    # network egress (standing ruling): the seam is a recording mock, wrapped in the
+    # self-rate-limiter so the single-fetch-courtesy throttle sits in the production path. The
+    # go-live swap selects a real httpx fetcher here (ADR 0009) with no change above this line.
+    # ``source_fetcher_backing`` exposes the mock so a test can stage responses; the router only
+    # ever uses ``source_fetcher``.
+    _fetcher_backing = RecordingMockFetcher()
+    app.state.source_fetcher_backing = _fetcher_backing
+    app.state.source_fetcher = SingleFlightRateLimiter(_fetcher_backing, min_interval_seconds=0.0)
+
     app.include_router(health_router)
     app.include_router(auth_router)
     app.include_router(account_router)
@@ -101,6 +113,7 @@ def create_app(
     app.include_router(free_publish_router)
     app.include_router(versions_router)
     app.include_router(revert_router)
+    app.include_router(sources_router)
     app.include_router(metrics_router)
     app.include_router(bulk_router)
     app.include_router(billing_router)

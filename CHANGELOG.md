@@ -12,6 +12,28 @@ the scannable one.
 
 ### Added
 
+- **External-source ingest — attested URL, spreadsheet, judged PDF, no crawl (M8 unit 1):** the
+  first rung of the external-source add-on (spec 01 §16.1–16.2, ADR 0004, issue #96). Three source
+  kinds ingest behind **one interface** (`pdpd.sources.ingest.ingest_source`): a **spreadsheet**
+  (CSV/XLSX, preferred — stdlib `csv` + `openpyxl`, read-only, no macros), **one attested product
+  URL** (fetched **directly, exactly once**, parsed **JSON-LD → embedded platform JSON → DOM** over
+  that single document — never crawled), and a **PDF** (born-digital via **pdfplumber**, MIT/
+  license-clean — **not PyMuPDF/AGPL**). The legal posture is load-bearing, not decoration: a
+  **Terms attestation is required before any ingest** — refused up front with no fetch or parse, and
+  its copy is a **placeholder pending counsel** (#8), flagged as such so no surface renders it as
+  settled; a **source blocklist** (social/search/marketplaces) and a **no-crawl gate** (homepage/
+  section/discovery inputs) each refuse **before any outbound request**, honestly linking only the
+  legal workarounds (authorized-dealer access, export/print → upload, or "give the exact product
+  URL"). The **source-usability judge** is heuristics-first (an identifier, or a name + real prose,
+  or a multi-column table → usable) with the **model tier only for the ambiguous middle**, through
+  the stub `ModelGateway` — an uncertain verdict **flags to needs-review**, never silently passes.
+  An **unparseable (scanned) PDF is rejected up front**, not ground on; the priced OCR escalation
+  (Mistral OCR) is a **stubbed go-live seam** that refuses rather than reaching the network. The one
+  outbound fetch passes through a **fetch seam** whose build implementation is a recording mock with
+  **no real network egress**, wrapped in a single-flight self-rate-limiter. Ingested sources land as
+  **content-addressed** `external_source` rows (migration 0021) carrying the recorded attestation.
+  Every outcome is a **machine-readable code + workarounds**, never a server-authored merchant
+  sentence (D-023). Refs #96.
 - **Anti-abuse guardrails, the usage dashboard, and the M7 acceptance flow (M7 unit 4):** the
   milestone's last rung and its proof. **Anti-abuse guardrails** now sit on every plan, free and
   paid alike (spec 06 §5) — a per-process, in-memory fair-use limiter (the login-lockout shape) on

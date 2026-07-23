@@ -39,6 +39,7 @@ from pdpd.db.models.metrics import (
 )
 from pdpd.db.models.money import CreditLedgerEntry, CreditPurchase, SpendCap
 from pdpd.db.models.session import Session
+from pdpd.db.models.sources import ExternalSource
 from pdpd.db.models.usage import EntityTriage, UsageEvent
 from pdpd.db.models.version_tag import VersionTag
 from pdpd.db.models.versions import PdpVersion
@@ -74,6 +75,7 @@ __all__ = [
     "Job",
     "AuditLog",
     "Session",
+    "ExternalSource",
     "UsageEvent",
     "EntityTriage",
     "CreditLedgerEntry",

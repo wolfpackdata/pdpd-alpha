@@ -22,14 +22,25 @@ from sqlalchemy import select
 
 from pdpd.adapters.shopify.fixtures.generate import STORE_ACCOUNT_EMAIL
 from pdpd.db.models.sources import ExternalSource
+from pdpd.db.models.usage import UsageEvent
 from pdpd.db.session import build_sessionmaker
 from pdpd.sources.attestation import ATTESTATION_VERSION
+from pdpd.sources.binding import BINDING_OPERATION
+from pdpd.sources.config import USABILITY_CONFIG_FILE
 
 pytestmark = pytest.mark.component
 
 _ACCEPTED = {"accepted": True, "version": ATTESTATION_VERSION}
 # A single-row sheet → a source-level MPN identifier the binder can relate (spec 01 §16.3).
 _CSV = b"Name,MPN\nAcme Widget 3000,AW-3000\n"
+# A real manufacturer export: many rows, no source-level identifiers, every fact in a column —
+# ADR 0004's *preferred* source kind, and the shape issue #97 names ("part number, fit/inclusions,
+# missing spec metadata").
+_MULTI_ROW_CSV = (
+    b"Name,MPN,Material,Fitment,In The Box\n"
+    b"Widget 3000,AW-3000,6061 aluminium,2015-2020 models,cable and manual\n"
+    b"Widget 4000,AW-4000,stainless steel,2021+ models,cable only\n"
+)
 
 
 def _signup(client: TestClient, email: str) -> str:
@@ -78,6 +89,21 @@ def _ingest_csv(client: TestClient, store_id: str, csrf: str) -> str:
     return body["source_id"]
 
 
+def _ingest_bytes(client: TestClient, store_id: str, csrf: str, raw: bytes, name: str) -> dict:
+    r = client.post(
+        f"/stores/{store_id}/sources",
+        json={
+            "kind": "spreadsheet",
+            "attestation": _ACCEPTED,
+            "content_base64": base64.b64encode(raw).decode("ascii"),
+            "filename": name,
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
 def _bootstrap(app, email: str):
     client = TestClient(app)
     csrf = _signup(client, email)
@@ -123,6 +149,36 @@ def test_binding_reads_zero_metafields_until_one_is_designated(wired_app):
     assert admitted == {"specs.material"}
     assert "specs.warranty_months" not in admitted
     assert "custom.long_description" not in admitted
+    # ...and the admission is *consumed*: `bullets` only becomes a target binding may propose
+    # because the metafield behind it was designated and admitted.
+    assert body["bindable_fields"] == []
+    assert ctx2["bindable_fields"] == ["bullets"]
+
+
+def test_a_native_mapping_designates_nothing_and_is_still_bindable(wired_app):
+    # The dotted-native regression, through the app: `seo.description` is a *native* Shopify field.
+    # Mapping it must designate no metafield — and must still leave `seo_description` bindable.
+    client, csrf, store_id, source_id = _bootstrap(wired_app, "native@app.example")
+    assert _map(client, store_id, "seo_description", "seo.description", csrf).status_code == 200
+
+    ctx = client.get(f"/stores/{store_id}/sources/{source_id}/binding/context").json()
+    assert ctx["discovered_count"] >= 2
+    assert ctx["admitted"] == []  # a native address designates zero metafields
+    assert ctx["bindable_fields"] == ["seo_description"]
+
+
+def test_a_designated_metafield_the_platform_will_not_serve_is_not_bindable(wired_app):
+    # Designated but neither discovered nor backed by a manual value → admission refuses it, so
+    # binding may not propose writing into a metafield pdpd cannot read.
+    client, csrf, store_id, source_id = _bootstrap(wired_app, "unserved@app.example")
+    assert _map(client, store_id, "bullets", "specs.not_served_here", csrf).status_code == 200
+
+    ctx = client.get(f"/stores/{store_id}/sources/{source_id}/binding/context").json()
+    assert ctx["admitted"] == []
+    assert ctx["bindable_fields"] == []
+
+    proposals = client.get(f"/stores/{store_id}/sources/{source_id}/binding/proposals").json()
+    assert proposals["proposals"] == []  # no admitted target → nothing actionable to propose
 
 
 # --- propose → confirm one at a time ---------------------------------------------------------
@@ -187,3 +243,152 @@ def test_binding_refuses_a_fact_the_source_lacks(wired_app):
     )
     assert r.status_code == 422, r.text
     assert r.json()["detail"]["reason"] == "unknown_source_key"
+
+
+# --- a multi-row spreadsheet's columns are bindable facts -------------------------------------
+def test_a_multi_row_manufacturer_sheet_yields_proposals(wired_app):
+    """The preferred source kind, end to end: many rows, no `fields`, every fact in a column.
+
+    Reading only `fields`/`identifiers` made a real manufacturer export propose **nothing** — the
+    part number, the fitment and the spec metadata issue #97 names were all unreachable.
+    """
+    client = TestClient(wired_app)
+    csrf = _signup(client, "sheet@app.example")
+    store_id = _connect(client, csrf)
+    body = _ingest_bytes(client, store_id, csrf, _MULTI_ROW_CSV, "export.csv")
+    source_id = body["source_id"]
+    assert body["row_count"] == 2 and body["fields"] == {} and body["identifiers"] == {}
+
+    assert _map(client, store_id, "description", "descriptionHtml", csrf).status_code == 200
+    assert _map(client, store_id, "bullets", "specs.material", csrf).status_code == 200
+
+    first = client.get(f"/stores/{store_id}/sources/{source_id}/binding/proposals").json()
+    assert [p["source_key"] for p in first["proposals"]] == ["MPN", "Name"]
+    assert first["proposals"][0]["rationale_code"] == "identifier_fills_gap"
+    assert first["proposals"][0]["value_preview"] == "AW-3000"
+
+    for proposal in first["proposals"]:
+        r = client.post(
+            f"/stores/{store_id}/sources/{source_id}/bindings",
+            json={"source_key": proposal["source_key"], "pdp_field": proposal["pdp_field"]},
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert r.status_code == 200, r.text
+
+    second = client.get(f"/stores/{store_id}/sources/{source_id}/binding/proposals").json()
+    by_key = {p["source_key"]: p for p in second["proposals"]}
+    assert set(by_key) == {"Material", "Fitment"}
+    assert by_key["Fitment"]["pdp_field"] == "bullets"
+    assert by_key["Fitment"]["rationale_code"] == "inclusions_to_bullets"
+    assert by_key["Material"]["value_preview"] == "6061 aluminium"
+
+    # And a column fact is confirmable — the confirm guard reads the same fact definition.
+    r = client.post(
+        f"/stores/{store_id}/sources/{source_id}/bindings",
+        json={"source_key": "Fitment", "pdp_field": "bullets"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status_code == 200, r.text
+
+
+# --- "one or two at a time" is a cap at the boundary, not a default --------------------------
+def test_the_proposal_batch_cannot_be_widened_over_http(wired_app):
+    client, csrf, store_id, source_id = _bootstrap(wired_app, "cap@app.example")
+    assert _map(client, store_id, "description", "descriptionHtml", csrf).status_code == 200
+
+    over = client.get(f"/stores/{store_id}/sources/{source_id}/binding/proposals?limit=999")
+    assert over.status_code == 422  # refused at the boundary, not silently honored
+    assert (
+        client.get(f"/stores/{store_id}/sources/{source_id}/binding/proposals?limit=0").status_code
+        == 422
+    )
+
+    ok = client.get(f"/stores/{store_id}/sources/{source_id}/binding/proposals?limit=2")
+    assert ok.status_code == 200
+    assert len(ok.json()["proposals"]) <= 2
+
+
+# --- the model tier is metered and cached ----------------------------------------------------
+def _ask_events(engine, store_id: str) -> list[UsageEvent]:
+    with build_sessionmaker(engine)() as db:
+        return list(
+            db.scalars(
+                select(UsageEvent).where(
+                    UsageEvent.store_id == store_id,
+                    UsageEvent.operation == BINDING_OPERATION,
+                )
+            )
+        )
+
+
+def test_the_binding_ask_is_metered_once_and_then_cached(wired_app, migrated_instance):
+    """A model call on the proposal path is visible to the meter, and a refresh costs nothing.
+
+    Before: the ask fired on *every* fetch, unmetered and uncached, and could not change the
+    output — real per-page-refresh spend the spend caps could not see.
+    """
+    client, csrf, store_id, source_id = _bootstrap(wired_app, "meter@app.example")
+
+    # Nothing mapped → nothing to propose → no model call at all.
+    empty = client.get(f"/stores/{store_id}/sources/{source_id}/binding/proposals").json()
+    assert empty["proposals"] == []
+    assert _ask_events(migrated_instance.engine, store_id) == []
+
+    assert _map(client, store_id, "description", "descriptionHtml", csrf).status_code == 200
+    first = client.get(f"/stores/{store_id}/sources/{source_id}/binding/proposals").json()
+    assert [p["source_key"] for p in first["proposals"]] == ["mpn", "Name"]
+    # `mpn` is recognized for free; `Name` is the ambiguous middle → exactly one metered call.
+    events = _ask_events(migrated_instance.engine, store_id)
+    assert len(events) == 1
+    assert events[0].kind == "model_call"
+    assert events[0].attributes["model_tier"] == "source-field-binding"
+
+    # Refreshing the screen asks the same question — the cache answers it.
+    again = client.get(f"/stores/{store_id}/sources/{source_id}/binding/proposals").json()
+    assert again["proposals"] == first["proposals"]
+    assert len(_ask_events(migrated_instance.engine, store_id)) == 1
+
+    # The provenance is recorded per proposal (the stub cannot resolve, so: the heuristic).
+    assert {p["decided_by"] for p in first["proposals"]} == {"heuristic"}
+
+
+# --- the usability calibration reaches the running app ---------------------------------------
+def test_the_instance_usability_config_changes_what_the_app_ingests(migrated_instance):
+    """The config seam, from the file to the running application (issue #97).
+
+    Retuning the judge is editing this instance's ``config/source-usability.json`` — not editing a
+    constant and redeploying. The same sheet is ingested under the defaults and flagged for review
+    under a stricter file.
+    """
+    from pdpd.app.factory import create_app
+
+    sheet = b"Colour,Size\nred,large\nblue,small\n"  # two named columns, no identifiers, no prose
+
+    lenient = TestClient(
+        create_app(
+            migrated_instance.config,
+            engine=migrated_instance.engine,
+            seams=migrated_instance.seams,
+        )
+    )
+    csrf = _signup(lenient, "calib-a@app.example")
+    store_id = _connect(lenient, csrf)
+    assert _ingest_bytes(lenient, store_id, csrf, sheet, "a.csv")["outcome"] == "ingested"
+
+    config_path = migrated_instance.config.config_dir / USABILITY_CONFIG_FILE
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text('{"min_named_columns": 9}', encoding="utf-8")
+    try:
+        strict = TestClient(
+            create_app(
+                migrated_instance.config,
+                engine=migrated_instance.engine,
+                seams=migrated_instance.seams,
+            )
+        )
+        csrf2 = _signup(strict, "calib-b@app.example")
+        store2 = _connect(strict, csrf2)
+        out = _ingest_bytes(strict, store2, csrf2, sheet, "b.csv")
+        assert out["outcome"] == "needs_review"
+    finally:
+        config_path.unlink(missing_ok=True)

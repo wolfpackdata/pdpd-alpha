@@ -33,6 +33,7 @@ from pdpd.db.models.sources import ExternalSource
 from pdpd.seams.model_gateway import ModelGateway
 from pdpd.sources.attestation import Attestation, require_attestation
 from pdpd.sources.blocklist import blocklist_outcome
+from pdpd.sources.config import DEFAULT_USABILITY_THRESHOLDS, UsabilityThresholds
 from pdpd.sources.fetcher import SourceFetcher
 from pdpd.sources.interface import (
     IngestError,
@@ -179,12 +180,18 @@ def ingest_source(
     url: str | None = None,
     raw: bytes | None = None,
     filename: str | None = None,
+    thresholds: UsabilityThresholds = DEFAULT_USABILITY_THRESHOLDS,
 ) -> PersistedIngest:
     """Ingest one external source end to end (ADR 0004). Returns a machine-readable outcome.
 
     The order is load-bearing (see the module docstring): attestation → pre-fetch legal checks (URL
     only) → parse (one fetch for a URL) → usability judge → persist. A refusal or rejection stores
     nothing. The caller owns the transaction.
+
+    ``thresholds`` is the judge's calibration seam (issue #97). The app passes the instance's own
+    thresholds — read from ``<data-dir>/config/source-usability.json`` by
+    :func:`~pdpd.sources.config.load_usability_thresholds` — so retuning the floors is a config
+    change on that instance, not a code change.
     """
     try:
         checked = require_attestation(attestation)
@@ -200,7 +207,7 @@ def ingest_source(
     except IngestError as exc:
         return PersistedIngest(result=exc.as_result())
 
-    verdict = judge_usability(source, gateway)
+    verdict = judge_usability(source, gateway, thresholds)
 
     if verdict.verdict is Verdict.UNUSABLE:
         return PersistedIngest(

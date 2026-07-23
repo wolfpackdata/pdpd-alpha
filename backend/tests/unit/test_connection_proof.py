@@ -76,6 +76,7 @@ class _FakeAdapter:
             api_version="v1",
             kpi_set=self._kpi_set,
             metafield_semantics="none",
+            native_addresses=frozenset(),
             rate_limit_model=RateLimitModel.UNKNOWN,
             supports_proof_query=self._supports_proof_query,
             supports_theme_css_read=False,

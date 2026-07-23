@@ -64,4 +64,39 @@ class SourceFieldBinding(Base):
     )
 
 
-__all__ = ["SourceFieldBinding"]
+class BindingAskCache(Base):
+    """One cached model-tier answer to a binding "ask" (issue #97, ADR 0003's cascade discipline).
+
+    The proposal path escalates to the model tier only for the **ambiguous middle** — facts the
+    deterministic heuristic did not recognize — and caches the answer on a fingerprint of the
+    source's content address plus the exact question asked. Re-opening or refreshing the proposals
+    screen therefore costs **no** model call, mirroring ``entity_triage`` for tier-2 triage: the
+    cache is what keeps a model tier economically viable rather than a per-page-refresh spend.
+
+    Store-scoped (ADR 0002): one merchant's cached answer never serves another's store.
+    ``answer`` is the raw reply text, kept so a cache hit is interpreted by exactly the same parser
+    a live reply is — a cached answer can never be trusted more than a fresh one.
+    """
+
+    __tablename__ = "binding_ask_cache"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    store_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("store.id"), nullable=False, index=True
+    )
+    #: sha256 of ``(source content_hash, the exact prompt)`` — the question's identity.
+    fingerprint: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    #: The exact prompt sent (fact keys + allowed fields — never the source's own values).
+    prompt: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    #: The model's raw reply text, re-parsed on every hit (never a pre-trusted verdict).
+    answer: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    #: Which model produced it (the stub until go-live) — provenance, not a claim of quality.
+    model: Mapped[str | None] = mapped_column(sa.Text)
+    created_at: Mapped[dt.datetime] = created_at()
+
+    __table_args__ = (
+        sa.UniqueConstraint("store_id", "fingerprint", name="uq_binding_ask_store_fingerprint"),
+    )
+
+
+__all__ = ["BindingAskCache", "SourceFieldBinding"]

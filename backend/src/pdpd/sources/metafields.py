@@ -20,6 +20,19 @@ may I read into the comparison?"* Its answer is the **admission**:
   a designated address** (a mapping the user actually created), so it can never widen what pdpd
   reads beyond the explicit designations.
 
+**Metafield-ness is declared by the adapter, never guessed from the address's shape.** Every entry
+point here takes the platform's ``native_addresses``
+(:attr:`~pdpd.adapters.normalized.Capabilities.native_addresses`) as a *required* argument, because
+a shape heuristic is provably wrong: Shopify's ``seo.title`` and ``seo.description`` are dotted
+**native** fields, so "contains a dot ⇒ metafield" would report a store that mapped only native
+fields as having designated a metafield, and would admit a metafield sitting at a native address
+with **zero** designation. The set is required (not defaulted) so a caller cannot silently fall back
+to the broken heuristic.
+
+:func:`bindable_target_fields` is where this gate becomes load-bearing for binding: it is the set of
+pdpd fields :func:`pdpd.sources.binding.propose_bindings` is allowed to target, and a metafield-
+addressed field only enters it by way of :func:`admit_metafields`.
+
 Nothing here renders to a merchant (D-023): addresses and machine codes cross the boundary.
 """
 
@@ -32,17 +45,16 @@ from pdpd.adapters.normalized import DiscoveredMetafield
 from pdpd.db.models.catalog import FieldMapping
 
 
-def is_metafield_address(address: str) -> bool:
-    """Whether ``address`` looks like a metafield/custom-field handle rather than a native field.
+def is_metafield_address(address: str, *, native_addresses: frozenset[str]) -> bool:
+    """Whether ``address`` is a metafield/custom-field handle rather than a native platform field.
 
-    A native field is a bare platform token (``title``, ``descriptionHtml``, ``body_html``). A
-    metafield carries a namespace: ``namespace.key`` (Shopify / BigCommerce) or a WooCommerce
-    ``_``-protected meta key (``_wholesale_price``). This is used only for the *gap-fallback* path,
-    where a designated address is not present in discovery and must be recognized as a metafield
-    before its manual value is admitted; the primary admission path matches discovered addresses
-    exactly and needs no classifier.
+    ``native_addresses`` is the platform's own declaration
+    (:attr:`~pdpd.adapters.normalized.Capabilities.native_addresses`) — the authority. An address in
+    that set is native, full stop; anything else is treated as a metafield/custom field. The shape
+    of the address (a dot, a leading underscore) is **not** consulted, because dotted native
+    addresses exist (Shopify ``seo.description``) and a shape heuristic mislabels them.
     """
-    return "." in address or address.startswith("_")
+    return address not in native_addresses
 
 
 @dataclass(frozen=True)
@@ -61,42 +73,50 @@ class AdmittedMetafield:
     via_fallback: bool = False
 
 
-def designated_addresses(mappings: Iterable[FieldMapping]) -> frozenset[str]:
+def designated_addresses(
+    mappings: Iterable[FieldMapping], *, native_addresses: frozenset[str]
+) -> frozenset[str]:
     """The set of metafield addresses the user has designated (mapped). Default: empty.
 
-    A field-mapping to a *native* field (``title``, ``descriptionHtml``) designates no metafield —
-    only mappings whose address is metafield-shaped count. With no mappings, this is empty, which is
-    exactly the no-metafields-by-default posture.
+    A field-mapping to a *native* field designates no metafield — including a **dotted** native
+    field like ``seo.description``. With no mappings this is empty, which is exactly the
+    no-metafields-by-default posture.
     """
     return frozenset(
-        m.platform_address for m in mappings if is_metafield_address(m.platform_address)
+        m.platform_address
+        for m in mappings
+        if is_metafield_address(m.platform_address, native_addresses=native_addresses)
     )
 
 
 def admit_metafields(
     discovered: Sequence[DiscoveredMetafield],
     mappings: Sequence[FieldMapping],
+    *,
+    native_addresses: frozenset[str],
 ) -> tuple[AdmittedMetafield, ...]:
     """The metafields the binding/comparison path may read — **only the user-designated ones**.
 
     This is the function the acceptance asserts on: it is *what the binding actually consumes*, not
-    the picker. Two admission paths, both keyed on an explicit designation:
+    the picker (:func:`bindable_target_fields` is the consumer, on the proposal path). Two admission
+    paths, both keyed on an explicit designation:
 
     1. **Discovered + designated** — a metafield the platform surfaced *and* the user mapped.
     2. **Designated + platform-gapped** — a metafield the user mapped that discovery did *not*
        surface (a WooCommerce ``_``-protected / BigCommerce cross-app field), admitted from the
        mapping's ``manual_value`` (the narrow fallback), only because it is designated.
 
-    An undesignated discovered metafield is admitted by neither path — it is never read. Ordering is
-    deterministic (discovered order first, then gapped-designated in mapping order) so callers and
-    tests see a stable set.
+    An undesignated discovered metafield is admitted by neither path — it is never read. A metafield
+    sitting at an address the platform declares **native** is not a metafield at all here, so it is
+    never admitted and never fires the fallback. Ordering is deterministic (discovered order first,
+    then gapped-designated in mapping order) so callers and tests see a stable set.
     """
-    designated = designated_addresses(mappings)
+    designated = designated_addresses(mappings, native_addresses=native_addresses)
     # A metafield may be designated for more than one aspect only in theory (field_mapping is
     # one-row-per-field); map address -> the pdp_field that designated it, first designation wins.
     aspect_by_address: dict[str, str] = {}
     for m in mappings:
-        if is_metafield_address(m.platform_address):
+        if is_metafield_address(m.platform_address, native_addresses=native_addresses):
             aspect_by_address.setdefault(m.platform_address, m.pdp_field)
 
     admitted: list[AdmittedMetafield] = []
@@ -113,7 +133,7 @@ def admit_metafields(
     for m in mappings:
         addr = m.platform_address
         if (
-            is_metafield_address(addr)
+            is_metafield_address(addr, native_addresses=native_addresses)
             and addr not in surfaced
             and m.manual_value is not None
             and m.manual_value.strip()
@@ -129,9 +149,39 @@ def admit_metafields(
     return tuple(admitted)
 
 
+def bindable_target_fields(
+    mappings: Sequence[FieldMapping],
+    admitted: Sequence[AdmittedMetafield],
+    *,
+    native_addresses: frozenset[str],
+) -> frozenset[str]:
+    """The pdpd fields binding may propose a target for — the admission gate's *consumer*.
+
+    A mapped field is bindable when its ``platform_address`` is either
+
+    * a **native** platform field (nothing to admit — no metafield is read), or
+    * a metafield address that :func:`admit_metafields` **admitted**, i.e. the user designated it
+      *and* it is actually readable (the platform surfaced it, or the mapping carries a
+      ``manual_value``).
+
+    A mapped field pointing at an **undesignated or unreadable** metafield is therefore not
+    proposable — pdpd never proposes relating a source fact into a metafield it may not read. With
+    no designation at all, the bindable set is exactly the natively-addressed mappings, and the
+    number of metafields consumed is **zero** however many the store discovered.
+    """
+    admitted_addresses = {a.address for a in admitted}
+    return frozenset(
+        m.pdp_field
+        for m in mappings
+        if not is_metafield_address(m.platform_address, native_addresses=native_addresses)
+        or m.platform_address in admitted_addresses
+    )
+
+
 __all__ = [
     "AdmittedMetafield",
     "is_metafield_address",
     "designated_addresses",
     "admit_metafields",
+    "bindable_target_fields",
 ]

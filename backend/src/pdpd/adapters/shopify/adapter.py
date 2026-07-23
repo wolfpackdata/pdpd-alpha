@@ -39,7 +39,7 @@ from pdpd.adapters.normalized import (
 from pdpd.adapters.rate_budget import RateBudget
 from pdpd.adapters.shopify import mapping
 from pdpd.adapters.shopify.api_version import SHOPIFY_API_VERSION
-from pdpd.adapters.shopify.transport import MockShopifyTransport
+from pdpd.adapters.shopify.transport import NATIVE_ADDRESSES, MockShopifyTransport
 
 #: The exact write scopes pdpd requests at the Shopify write authorization (spec 04 §2/§49).
 #: Products/metafields/media all write through ``write_products`` on the pinned Admin API; there
@@ -207,6 +207,8 @@ class MockShopifyAdapter(PlatformAdapter):
             api_version=SHOPIFY_API_VERSION,
             kpi_set=kpi_set,
             metafield_semantics="namespaced_metafields_with_definitions",
+            # Declared, not guessed: `seo.title` / `seo.description` are dotted *native* fields.
+            native_addresses=NATIVE_ADDRESSES,
             rate_limit_model=RateLimitModel.LEAKY_BUCKET,
             supports_proof_query="revenue" in kpi_set,  # 90-day revenue-by-SKU (spec 04 §2)
             supports_theme_css_read=True,

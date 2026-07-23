@@ -14,14 +14,24 @@ three guarantees the issue names all land on one path:
   pipeline gates on, not a second copy. The run this takes carries the human sign-off; without it,
   nothing publishes.
 
-* **Relevance decides membership per page, and billing never doubles.** Each group member is judged
-  by the heuristics-first cascade (:mod:`pdpd.sources.relevance`) — an identifier or lexical match
-  resolves for free, only the ambiguous middle costs a stub call, and an uncertain verdict lands in
-  the needs-review queue rather than being published blind. An **accepted** member is published
-  through the ordinary paid pipeline (:func:`pdpd.stores.publish.publish_pdp`) with the run's
-  ``bulk_run_id`` set, so it writes **exactly one** ``meter_debit`` — the M6 invariant, reused, not
-  re-implemented. The membership resolution and the relevance judging that precede it write **no**
-  debit at all: a detection is not a publish, so a single page is never billed twice.
+* **The approved-snapshot boundary.** Membership is re-resolved so the *current* group is
+  discovered (auto-inherit), but the run only ever publishes to pages the human actually signed off
+  on: a member outside ``run.approved_snapshot`` is a page nobody approved — the evidence exemplar
+  says nothing about it — so it is **reported and skipped, never published and never billed**
+  (:class:`MemberOutcome.OUTSIDE_APPROVED_SCOPE`). This is the standing invariant *(d)*: nothing
+  publishes outside a run's approved snapshot, and the re-resolution never widens a running run. A
+  newly-inherited member is surfaced so the merchant can open a fresh run over it; it does not ride
+  into this one.
+
+* **Relevance decides membership per page, and billing never doubles.** Each member *inside the
+  approved snapshot* is judged by the heuristics-first cascade (:mod:`pdpd.sources.relevance`) — an
+  identifier or lexical match resolves for free, only the ambiguous middle costs a stub call, and an
+  uncertain verdict lands in the needs-review queue rather than being published blind. An
+  **accepted** member is published through the ordinary paid pipeline
+  (:func:`pdpd.stores.publish.publish_pdp`) with the run's ``bulk_run_id`` set, so it writes
+  **exactly one** ``meter_debit`` — the M6 invariant, reused, not re-implemented. The membership
+  resolution and the relevance judging that precede it write **no** debit at all: a detection is not
+  a publish, so a single page is never billed twice.
 
 The candidate a member is published with is the source's confirmed **bound facts** rendered onto the
 live body (:mod:`pdpd.sources.fleshout`) — pdpd writes only fields the user mapped and bound, never
@@ -50,6 +60,7 @@ from pdpd.sources import group_rule as group_rule_service
 from pdpd.sources import relevance as relevance_service
 from pdpd.stores import publish as publish_service
 from pdpd.stores.bulk_evidence import assert_fan_out_allowed
+from pdpd.stores.bulk_setup import approved_scope
 from pdpd.stores.publish import PublishIntent
 
 __all__ = [
@@ -70,16 +81,22 @@ class MemberOutcome(StrEnum):
     NOT_RELEVANT = "not_relevant"  # the cascade rejected the pair — skipped, no publish
     NOTHING_TO_APPLY = "nothing_to_apply"  # relevant, but the source added no bound facts
     NOT_PUBLISHED = "not_published"  # relevant, but the publish pipeline refused/re-presented
+    OUTSIDE_APPROVED_SCOPE = "outside_approved_scope"  # a member the run's snapshot never approved
 
 
 @dataclass(frozen=True)
 class MemberResult:
-    """One member's outcome — ids and codes only (D-023)."""
+    """One member's outcome — ids and codes only (D-023).
+
+    ``relevance_outcome``/``relevance_stage`` default to *not judged* (``""`` / ``-1``): a member
+    skipped **before** the cascade — one outside the run's approved snapshot — was never judged, and
+    the result must not fabricate a verdict for it.
+    """
 
     pdp_id: uuid.UUID
     outcome: MemberOutcome
-    relevance_outcome: str
-    relevance_stage: int
+    relevance_outcome: str = ""
+    relevance_stage: int = -1
     published_version_id: uuid.UUID | None = None
     publish_status: str | None = None
 
@@ -120,10 +137,13 @@ def apply_source_to_group(
 
     Order is load-bearing: the **add-on** gate and the **evidence** gate are asserted *first*, so a
     store that may not use the feature, or a run no human signed off on, never reads a product or
-    writes a row. Then membership is re-resolved (a newly-added matching product is in scope), each
-    member is judged by the relevance cascade, and an accepted member is published through the paid
-    pipeline under this run — one meter debit apiece, never both a detection and a publish debit on
-    one page.
+    writes a row. Then membership is re-resolved to discover the *current* group (auto-inherit), but
+    the run publishes only to pages inside its own ``approved_snapshot`` — a member the human never
+    signed off on is reported and skipped (``OUTSIDE_APPROVED_SCOPE``), never published and never
+    billed, which is the standing invariant *(d)*: the re-resolution surfaces a new member, it does
+    not widen this run onto it. Each in-scope member is judged by the relevance cascade, and an
+    accepted one is published through the paid pipeline under this run — one meter debit apiece,
+    never both a detection and a publish debit on one page.
     """
     # 1. The add-on gate — the whole feature is a per-store subscription.
     assert_addon(db, store_id=store_id)
@@ -140,6 +160,10 @@ def apply_source_to_group(
     membership = group_rule_service.resolve_group_membership(
         db, store_id=store_id, rule=rule, adapter=adapter
     )
+    # The human signed off on a *set* (the run's approved snapshot), not on "whatever the group
+    # grows into". Publishing is bounded by that set: an auto-inherited member outside it is a page
+    # nobody approved, so it is surfaced and skipped — never published, never billed (invariant d).
+    approved = set(approved_scope(run))
 
     bound = fleshout_service.bound_facts(db, store_id=store_id, source_id=rule.source_id)
 
@@ -154,9 +178,18 @@ def apply_source_to_group(
         pdp = db.get(Pdp, pdp_id)
         if pdp is None or pdp.store_id != store_id:  # pragma: no cover
             continue
+
+        # 4. The approved-snapshot boundary — before any judging or publishing. A member the run's
+        # human sign-off never covered is reported and skipped, not judged and not published.
+        if pdp_id not in approved:
+            members.append(
+                MemberResult(pdp_id=pdp_id, outcome=MemberOutcome.OUTSIDE_APPROVED_SCOPE)
+            )
+            continue
+
         product = adapter.read_product(pdp.platform_product_id)
 
-        # 4. Relevance — cached, heuristics-first. Only the ambiguous middle costs a call.
+        # 5. Relevance — cached, heuristics-first. Only the ambiguous middle costs a call.
         assessment = relevance_service.judge_pair(
             db,
             store_id=store_id,
@@ -189,7 +222,7 @@ def apply_source_to_group(
             )
             continue
 
-        # 5. Accepted → apply the bound facts and publish, metered under this run.
+        # 6. Accepted → apply the bound facts and publish, metered under this run.
         candidate = _candidate_body(db, blobs, store_id=store_id, pdp=pdp, bound=bound)
         if candidate is None:
             members.append(

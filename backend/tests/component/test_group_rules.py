@@ -562,3 +562,209 @@ def test_detection_writes_no_debit_and_group_apply_publish_writes_exactly_one(mi
         # The published version is a real live row under the run.
         version = db.get(PdpVersion, published_ids[0])
         assert version.kind == "published" and version.bulk_run_id == run_id
+
+
+# ============================================================================================
+# 6. The approved-snapshot boundary: an auto-inherited member OUTSIDE the run's approved
+#    snapshot is never published and never billed — invariant (d), pinned (D-025).
+# ============================================================================================
+def test_group_apply_never_publishes_a_member_outside_the_approved_snapshot(migrated_instance):
+    """A group member the human sign-off never covered is skipped, not published or billed.
+
+    The run re-resolves group membership (auto-inherit), so a member can be *in the current group*
+    yet *outside* the set the human approved (``approved_snapshot``). Both members here are group
+    members and both would relevance-accept, so absent the boundary the apply would publish and bill
+    **both**. The run's approved snapshot covers only the first, so the apply publishes exactly one
+    and writes exactly one debit; the second is reported ``OUTSIDE_APPROVED_SCOPE`` — never
+    published, never billed, and never even judged (the gate is *before* the relevance cascade).
+
+    Mutation this pins: drop the ``if pdp_id not in approved`` gate in ``apply_source_to_group`` and
+    the out-of-scope member publishes to the live store under this run and writes a second meter
+    debit — this test then fails on the published count, the debit count, and the member outcome.
+    """
+    engine = migrated_instance.engine
+    seams = migrated_instance.seams
+    transport = MockShopifyTransport()
+    adapter = MockShopifyAdapter(transport=transport)
+    seeded = seed_connected_store(engine, email=STORE_ACCOUNT_EMAIL)
+
+    # The Bosch group: fixture products 0/10/20/30. Two of them are the members; both are "Bosch
+    # Brake Pads NN", so they carry the same relevance tokens and both accept at stage 1 (lexical).
+    bosch_gids = transport.resolve("brand", "Bosch")
+    assert len(bosch_gids) >= 2
+    in_scope_gid, out_scope_gid = bosch_gids[0], bosch_gids[1]
+    exemplar_gid = "gid://shopify/Product/1003"  # K&N air filter — NOT Bosch, not a group member
+    assert exemplar_gid not in bosch_gids
+
+    in_prod = adapter.read_product(in_scope_gid)
+    out_prod = adapter.read_product(out_scope_gid)
+    exemplar_prod = adapter.read_product(exemplar_gid)
+    # Source text carries the members' identity tokens → lexical coverage 1.0 → both ACCEPT.
+    relevant_text = f"{in_prod.vendor} {in_prod.product_type} spec document"
+
+    with build_sessionmaker(engine)() as db:
+        db.get(Store, seeded.store_id).tier = "tier_1"  # a paid store (bulk is a paid capability)
+        _seed_write_connection(db, seeded.store_id, seeded.user_id)
+        db.add(
+            FieldMapping(
+                store_id=seeded.store_id,
+                pdp_field="description",
+                platform_address="descriptionHtml",
+                mapped_by=seeded.user_id,
+            )
+        )
+        addon_service.subscribe_addon(db, store_id=seeded.store_id, user_id=seeded.user_id)
+
+        in_member = _seed_pdp(
+            db,
+            seeded.store_id,
+            in_scope_gid,
+            url=in_prod.identifiers.url,
+            live_body=in_prod.description_html or "",
+        )
+        out_member = _seed_pdp(
+            db,
+            seeded.store_id,
+            out_scope_gid,
+            url=out_prod.identifiers.url,
+            live_body=out_prod.description_html or "",
+        )
+        exemplar = _seed_pdp(
+            db,
+            seeded.store_id,
+            exemplar_gid,
+            url=exemplar_prod.identifiers.url,
+            live_body=exemplar_prod.description_html or "",
+        )
+
+        # A source with a bound description fact (something to publish) and the members' tokens.
+        source = _make_source(
+            db,
+            seeded.store_id,
+            seeded.user_id,
+            _source_payload(
+                fields={"spec": "OEM brake pad torque and fitment detail"}, text=relevant_text
+            ),
+        )
+        from pdpd.sources.binding import confirm_binding
+
+        confirm_binding(
+            db,
+            store_id=seeded.store_id,
+            source_id=source.id,
+            source_key="spec",
+            pdp_field="description",
+            user_id=seeded.user_id,
+        )
+        rule = group_rule.create_group_rule(
+            db,
+            store_id=seeded.store_id,
+            source_id=source.id,
+            user_id=seeded.user_id,
+            predicate_kind="brand",
+            predicate_value="Bosch",
+        )
+        db.commit()
+        in_member_id, out_member_id, exemplar_id = in_member.id, out_member.id, exemplar.id
+        rule_id = rule.id
+
+    # Publish the exemplar by hand (no bulk_run_id → no debit) — the run's hand-verified evidence.
+    with build_sessionmaker(engine)() as db:
+        outcome = publish_service.publish_pdp(
+            db,
+            store_id=seeded.store_id,
+            pdp_id=exemplar_id,
+            user_id=seeded.user_id,
+            adapter=adapter,
+            blobs=seams.blobs,
+            gateway=seams.model,
+            candidate_fields={
+                "description": (exemplar_prod.description_html or "") + "<p>hand edit</p>"
+            },
+        )
+        assert outcome.committed, outcome.status
+        exemplar_version_id, exemplar_hash = outcome.version.id, outcome.version.content_hash
+        db.commit()
+
+    # The approved run covers ONLY the in-scope member (+ the exemplar) — the out-scope member,
+    # though it is in the group, was never signed off on.
+    with build_sessionmaker(engine)() as db:
+        saved = SavedBulkAction(
+            store_id=seeded.store_id,
+            created_by=seeded.user_id,
+            status="run_snapshot",
+            selection_rule_kind="catalog",
+            selection_rule_params={},
+            resolved_snapshot={"pdp_ids": [str(in_member_id)], "size": 1},
+        )
+        db.add(saved)
+        db.flush()
+        run = BulkRun(
+            store_id=seeded.store_id,
+            saved_bulk_action_id=saved.id,
+            state=APPROVED,
+            selection_rule_kind="catalog",
+            selection_rule_params={},
+            approved_snapshot={
+                "pdp_ids": [str(in_member_id), str(exemplar_id)],
+                "size": 2,
+                "resolved_at": dt.datetime.now(dt.UTC).isoformat(),
+            },
+            exemplar_version_id=exemplar_version_id,
+            exemplar_pdp_id=exemplar_id,
+            evidence_content_hash=exemplar_hash,
+            approved_by=seeded.user_id,
+            verified_at=dt.datetime.now(dt.UTC),
+            created_by=seeded.user_id,
+        )
+        db.add(run)
+        db.commit()
+        run_id = run.id
+
+    with build_sessionmaker(engine)() as db:
+        rule = db.get(SourceGroupRule, rule_id)
+        run = db.get(BulkRun, run_id)
+        result = group_apply.apply_source_to_group(
+            db,
+            store_id=seeded.store_id,
+            rule=rule,
+            run=run,
+            adapter=adapter,
+            blobs=seams.blobs,
+            gateway=seams.model,
+            user_id=seeded.user_id,
+        )
+        db.commit()
+        by_pdp = {m.pdp_id: m for m in result.members}
+        published_ids = result.published_version_ids
+
+    # BOTH members were resolved into the apply (non-vacuous: the out-scope member is a real group
+    # member the re-resolution returned) — the boundary, not membership, is what excluded it.
+    assert in_member_id in by_pdp and out_member_id in by_pdp
+    assert by_pdp[in_member_id].outcome is group_apply.MemberOutcome.PUBLISHED
+    assert by_pdp[out_member_id].outcome is group_apply.MemberOutcome.OUTSIDE_APPROVED_SCOPE
+    assert by_pdp[out_member_id].published_version_id is None
+    assert len(published_ids) == 1  # exactly the one in-scope member
+
+    with build_sessionmaker(engine)() as db:
+        # Exactly one debit — the in-scope publish. The out-scope member cost nothing.
+        debits = _meter_debits(db, seeded.store_id)
+        assert len(debits) == 1
+        assert debits[0].bulk_run_id == run_id
+
+        # The out-scope member has NO published version at all — it never reached the live store.
+        out_published = db.scalar(
+            select(func.count())
+            .select_from(PdpVersion)
+            .where(PdpVersion.pdp_id == out_member_id, PdpVersion.kind == "published")
+        )
+        assert out_published == 0
+
+        # And it was never even judged — the gate sits before the relevance cascade, so only the
+        # in-scope member wrote a verdict row.
+        verdicts = db.scalar(
+            select(func.count())
+            .select_from(RelevanceVerdict)
+            .where(RelevanceVerdict.store_id == seeded.store_id)
+        )
+        assert verdicts == 1

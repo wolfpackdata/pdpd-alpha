@@ -7,7 +7,7 @@ break if the stage boundary moved, and the spy gateway proves the model-call cou
 asserted.
 
 The DB-backed cache and the needs-review persistence are exercised over a real Postgres in
-``tests/component/test_relevance_cache.py``; this file proves the arithmetic they ride on.
+``tests/component/test_group_rules.py``; this file proves the arithmetic they ride on.
 """
 
 from __future__ import annotations

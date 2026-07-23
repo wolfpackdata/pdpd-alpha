@@ -34,10 +34,16 @@ the scannable one.
   human resolves it accept/reject. The verdict is **cached on `(source content_hash, product
   content_hash)`**, so a growing catalog **re-judges nothing** on an unchanged pair (asserted: zero
   new gateway calls and no second verdict row on the second pass).
-  **The group apply is gated like any bulk action** — the M6 evidence gate (`assert_fan_out_allowed`,
-  reused, not re-implemented) requires a hand-verified live exemplar before fan-out — and it is
-  gated on the **per-store add-on subscription** first of all. An accepted member is published
-  through the ordinary paid pipeline under the run's `bulk_run_id`, so it writes **exactly one**
+  **The group apply is gated, and bounded by what the human approved.** It is gated on the
+  **per-store add-on subscription** first of all, then on the **M6 evidence gate**
+  (`assert_fan_out_allowed`, reused not re-implemented) — a hand-verified live exemplar before
+  fan-out. And it publishes **only inside the run's `approved_snapshot`**: membership is re-resolved
+  so the *current* group is discovered (auto-inherit), but a member outside the set the human signed
+  off on is reported `OUTSIDE_APPROVED_SCOPE` and **skipped — never published, never billed, never
+  even judged** (invariant *(d)*: the re-resolution surfaces a new member, it does not widen a
+  running run onto it; a component test approves a run over one of two group members and asserts the
+  other publishes nothing and writes no debit). An accepted, in-scope member is published through
+  the ordinary paid pipeline under the run's `bulk_run_id`, so it writes **exactly one**
   `meter_debit`; the membership resolution and relevance judging that precede it write **none**. A
   **detection is not a publish**: a single page is never billed twice, asserted on `credit_ledger`
   rows.

@@ -20,6 +20,17 @@ watching the named test fail):
 * Emitting a notification when ``entries`` is empty makes the same test fail on the digest count.
 * Writing one notification per digest entry instead of one per run makes
   ``test_a_changed_source_drafts_and_digests_without_publishing`` fail on the one-digest assertion.
+* Drafting from the PDP's ``WipState.current_fields`` when one exists, instead of from
+  ``loadable_version``, makes
+  ``test_a_watch_drafts_from_the_live_version_and_never_reads_or_writes_an_open_wip``
+  fail — the draft comes out carrying the merchant's half-written sentence.
+* Deleting ``watch.last_checked_at = now`` from the not-``CHANGED`` branch of ``run_watches`` makes
+  both ``..._advances_the_schedule_...`` tests fail with **31** checks and 31 outbound re-reads over
+  44 daily ticks, against the correct **1** — the monthly watch had become a daily crawl.
+* Removing the ``judge_service.persist_verdict(...)`` call from ``_draft_for_pdp`` (leaving the
+  verdict computed and ``judge_report_ref`` stamped) makes
+  ``test_the_watch_drafts_judge_report_is_a_row_not_just_a_reference`` fail — and **nothing else in
+  this file** notices, because the ref is minted before the row is written and carries no FK.
 """
 
 from __future__ import annotations
@@ -38,7 +49,9 @@ from pdpd.adapters.shopify.fixtures.generate import STORE_ACCOUNT_EMAIL
 from pdpd.catalog import css as css_mod
 from pdpd.db.models.binding import SourceFieldBinding
 from pdpd.db.models.catalog import FieldMapping, Pdp
+from pdpd.db.models.editing import WipState
 from pdpd.db.models.identity import StoreConnection
+from pdpd.db.models.judge import JudgeReport
 from pdpd.db.models.money import CreditLedgerEntry
 from pdpd.db.models.notifications import Notification
 from pdpd.db.models.sources import ExternalSource
@@ -257,6 +270,41 @@ def _restage(fx: Fixture, *, mpn: str, material: str) -> None:
     fx.fetcher.register(_SOURCE_URL, _page(mpn=mpn, material=material))
 
 
+def _watch_runs(engine, store_id: uuid.UUID) -> list[WatchRun]:
+    with build_sessionmaker(engine)() as db:
+        return list(
+            db.scalars(
+                select(WatchRun)
+                .where(WatchRun.store_id == store_id)
+                .order_by(WatchRun.ran_at.asc())
+            )
+        )
+
+
+def _run_check_outcomes(engine, store_id: uuid.UUID) -> list[str]:
+    """Every per-watch check code every run recorded, in run order — one entry per re-read."""
+    return [c["outcome"] for run in _watch_runs(engine, store_id) for c in run.payload["checks"]]
+
+
+def _daily_ticks(engine, seams, fx: Fixture, *, start: dt.datetime, days: int) -> list:
+    """One scheduler tick a day for ``days`` days — the scheduler really does run daily."""
+    return [_tick(engine, seams, fx, now=start + dt.timedelta(days=n)) for n in range(days)]
+
+
+def _wip_row(engine, fx: Fixture) -> dict:
+    """Every column of the merchant's WIP row as plain values — the byte-identity snapshot."""
+    with build_sessionmaker(engine)() as db:
+        wip = db.scalar(
+            select(WipState).where(
+                WipState.store_id == fx.store_id,
+                WipState.pdp_id == fx.pdp_id,
+                WipState.user_id == fx.user_id,
+            )
+        )
+        assert wip is not None, "the merchant's editing session should exist"
+        return {c.name: getattr(wip, c.name) for c in WipState.__table__.columns}
+
+
 # --- unchanged: silence ---------------------------------------------------------------------
 def test_an_unchanged_source_drafts_nothing_and_notifies_nobody(migrated_instance):
     engine, seams = migrated_instance.engine, migrated_instance.seams
@@ -284,6 +332,93 @@ def test_a_watch_is_not_checked_before_its_placed_day(migrated_instance):
     assert outcome.checked == 0, "the 15th has not arrived"
     # No fetch was made at all — the second entry in the log would be this tick's.
     assert fx.fetcher.request_log == (_SOURCE_URL,)
+
+
+# --- the schedule advances on EVERY re-read, or a monthly watch becomes a daily crawl ----------
+#: A URL the fetch seam has no response for — the re-read reaches the seam and fails there.
+_MOVED_URL = "https://acme-manufacturing.example/products/widget-3000-moved"
+
+
+def test_an_unchanged_re_read_advances_the_schedule_so_a_monthly_watch_stays_monthly(
+    migrated_instance,
+):
+    """A tick that finds nothing still records the check — the daily scheduler must not re-fire it.
+
+    The scheduler enqueues a tick **every day** for every store; what keeps a *monthly* watch
+    monthly is ``last_checked_at`` advancing on the unchanged branch too. Without it the watch
+    stays permanently due and the courtesy posture of ADR 0004 collapses into a daily re-fetch of
+    a manufacturer's page pdpd was invited to read once a month.
+
+    Counterfactual (run): deleting ``watch.last_checked_at = now`` from the not-``CHANGED`` branch
+    of :func:`~pdpd.sources.watch.run_watches` fails this test at ``sum(o.checked ...) == 1`` with
+    **31 checks and 31 outbound re-reads** over the same 44 days (a 32-entry fetch log against the
+    correct code's 2, the ingest's included) — a monthly watch turned into a daily crawl.
+    """
+    engine, seams = migrated_instance.engine, migrated_instance.seams
+    fx = _seed(engine, seams)
+    log_before = fx.fetcher.request_log  # the ingest's one fetch
+
+    # 2026-03-02 → 2026-04-14: the watch is placed on the 15th, so exactly one firing (03-15)
+    # falls inside this window, and the next (04-15) falls just outside it.
+    outcomes = _daily_ticks(
+        engine, seams, fx, start=dt.datetime(2026, 3, 2, tzinfo=dt.UTC), days=44
+    )
+
+    assert sum(o.checked for o in outcomes) == 1, "44 daily ticks, one monthly placement"
+    assert _run_check_outcomes(engine, fx.store_id) == ["unchanged"]
+    assert fx.fetcher.request_log == (*log_before, _SOURCE_URL), "exactly one outbound re-read"
+    assert sum(o.detections for o in outcomes) == 0
+    assert _notifications(engine, fx.store_id) == []
+
+    with build_sessionmaker(engine)() as db:
+        watch = db.get(SourceWatch, fx.watch_id)
+        assert watch.last_checked_at == dt.datetime(2026, 3, 15, tzinfo=dt.UTC)
+
+    # …and the advance suppresses the *interval*, not the watch: the next placement still fires.
+    next_month = _tick(engine, seams, fx, now=dt.datetime(2026, 4, 15, tzinfo=dt.UTC))
+    assert next_month.checked == 1, "the April placement is checked, so nothing was silenced"
+    assert fx.fetcher.request_log == (*log_before, _SOURCE_URL, _SOURCE_URL)
+
+
+def test_a_failed_re_read_advances_the_schedule_rather_than_retrying_every_day(migrated_instance):
+    """A re-read that *fails* also advances the schedule — ADR 0004's courtesy posture.
+
+    A site that would not serve pdpd today is not asked again tomorrow: the failure is recorded as
+    ``recheck_failed`` in the run's payload (nothing is assumed about the content) and the watch
+    waits for its next placement. Retrying a failing host on every daily tick would be exactly the
+    hammering the no-crawl rule exists to prevent, and it would come from the *error* path where a
+    merchant would never see it.
+
+    Counterfactual (run): deleting ``watch.last_checked_at = now`` from the not-``CHANGED`` branch
+    of :func:`~pdpd.sources.watch.run_watches` fails this test at ``sum(o.checked ...) == 1`` with
+    **31 checks and 31 failed outbound attempts** against the same unreachable URL over 44 days.
+    """
+    engine, seams = migrated_instance.engine, migrated_instance.seams
+    fx = _seed(engine, seams)
+    with build_sessionmaker(engine)() as db:
+        # The manufacturer moved the page: the URL still clears the ADR 0004 gates, and the fetch
+        # seam has nothing staged for it, so the re-read fails at the seam.
+        db.get(ExternalSource, fx.source_id).origin = _MOVED_URL
+        db.commit()
+    log_before = fx.fetcher.request_log
+
+    outcomes = _daily_ticks(
+        engine, seams, fx, start=dt.datetime(2026, 3, 2, tzinfo=dt.UTC), days=44
+    )
+
+    assert sum(o.checked for o in outcomes) == 1, "one placement, one attempt — not one a day"
+    assert _run_check_outcomes(engine, fx.store_id) == [
+        watch_service.CheckOutcome.RECHECK_FAILED.value
+    ]
+    assert fx.fetcher.request_log == (*log_before, _MOVED_URL), "one attempt at the moved page"
+    assert sum(o.detections for o in outcomes) == 0
+    assert _notifications(engine, fx.store_id) == [], "a failed re-read is not a detection"
+    assert [v for v in _versions(engine, fx.pdp_id) if v.kind == "draft"] == []
+
+    with build_sessionmaker(engine)() as db:
+        watch = db.get(SourceWatch, fx.watch_id)
+        assert watch.last_checked_at == dt.datetime(2026, 3, 15, tzinfo=dt.UTC)
+        assert watch.last_content_hash is not None, "nothing was assumed about the content"
 
 
 # --- changed: draft + digest, never publish ---------------------------------------------------
@@ -338,6 +473,102 @@ def test_a_changed_source_drafts_and_digests_without_publishing(migrated_instanc
         assert run is not None
         assert run.notification_id == notes[0].id
         assert run.detections == 1
+
+
+def test_the_watch_drafts_judge_report_is_a_row_not_just_a_reference(migrated_instance):
+    """M3's verdict on a watch draft is **persisted**, not merely pointed at.
+
+    ``pdp_version`` is append-only, so the draft's ``judge_report_ref`` is a UUID minted *before*
+    the report row is written — and the column carries no foreign key. A non-null ref therefore
+    proves nothing at all: the id exists whether or not ``persist_verdict`` ever ran. What the
+    Preservation Report reads is the **row**, so the row is what this asserts — that it exists,
+    that it is scoped to this store, that it names this exact draft, and that its outcome is the
+    same one the digest told the merchant.
+
+    Counterfactual (run): removing the ``judge_service.persist_verdict(...)`` call from
+    :func:`~pdpd.sources.watch._draft_for_pdp` — leaving ``judge_tier1`` computed and the ref
+    stamped exactly as now — fails this test at ``report is not None``.
+    """
+    engine, seams = migrated_instance.engine, migrated_instance.seams
+    fx = _seed(engine, seams)
+    _restage(fx, mpn="AW-3000", material="316 stainless")
+    outcome = _tick(engine, seams, fx, now=dt.datetime(2026, 3, 15, tzinfo=dt.UTC))
+    assert outcome.drafts == 1
+
+    draft = [v for v in _versions(engine, fx.pdp_id) if v.kind == "draft"][0]
+    entry = _notifications(engine, fx.store_id)[0].payload["entries"][0]
+    assert entry["draft_version_id"] == str(draft.id)
+    assert entry["judge_outcome"] is not None, "the digest reported a verdict"
+
+    with build_sessionmaker(engine)() as db:
+        report = db.get(JudgeReport, draft.judge_report_ref)
+        assert report is not None, "the judge report the draft points at was never written"
+        assert report.store_id == fx.store_id, "store is the tenant boundary on the report too"
+        assert report.version_id == draft.id, "the report names this draft"
+        assert report.outcome == entry["judge_outcome"], "digest and report agree on the verdict"
+        assert report.tier_reached == 1, "the deterministic judge is what ran"
+        # And exactly one report — the draft's, not a report per candidate considered.
+        reports = list(db.scalars(select(JudgeReport).where(JudgeReport.store_id == fx.store_id)))
+        assert [r.id for r in reports] == [draft.judge_report_ref]
+
+
+#: What a merchant's half-finished session holds — copy that is live nowhere and must stay that way.
+_WIP_MARKER = "HALF-WRITTEN WIP — do not ship"
+_WIP_BODY = (
+    f'<p class="prose">{_WIP_MARKER}. Acme Widget AW-3000 rewritten by hand. Part AW-3000.</p>'
+    '[size_chart id="7"]'
+    '<div class="jdgm-widget"></div>'
+)
+
+
+def test_a_watch_drafts_from_the_live_version_and_never_reads_or_writes_an_open_wip(
+    migrated_instance,
+):
+    """A watch that fires mid-edit cannot clobber — or borrow from — the merchant's open session.
+
+    The WIP PDP is the merchant's unsaved work; it is not a version and it is not what the page
+    says. A watch drafts from the base :func:`pdpd.stores.editing.loadable_version` gives the
+    editor, so a detection that lands while someone is halfway through a rewrite produces a draft
+    of the **live** copy and leaves the session exactly as they left it.
+
+    Both halves are asserted because they fail independently: drafting *from* the WIP silently
+    launders unsaved copy into version history, and writing *to* it destroys work in progress.
+
+    Counterfactual (run): making ``_draft_for_pdp`` prefer the PDP's ``WipState.current_fields``
+    over ``rehydrate_fields(base, blobs)`` fails this test on ``_WIP_MARKER not in body`` — the
+    draft came out carrying the merchant's half-written sentence.
+    """
+    engine, seams = migrated_instance.engine, migrated_instance.seams
+    fx = _seed(engine, seams)
+
+    # A person is mid-edit: a real session, dirtied through the one path a WIP body ever changes.
+    with build_sessionmaker(engine)() as db:
+        editing_service.load_pdp(
+            db, store_id=fx.store_id, pdp_id=fx.pdp_id, user_id=fx.user_id, blobs=seams.blobs
+        )
+        wip = editing_service.current_wip(
+            db, store_id=fx.store_id, pdp_id=fx.pdp_id, user_id=fx.user_id
+        )
+        editing_service.overwrite_wip(
+            db, wip=wip, new_body=_WIP_BODY, prompt="rewrite the opening line"
+        )
+        db.commit()
+    wip_before = _wip_row(engine, fx)
+    assert wip_before["current_fields"]["description"] == _WIP_BODY
+
+    _restage(fx, mpn="AW-3000", material="316 stainless")
+    outcome = _tick(engine, seams, fx, now=dt.datetime(2026, 3, 15, tzinfo=dt.UTC))
+    assert outcome.drafts == 1
+
+    # (a) The draft carries the live copy — not one word of the open session.
+    draft = [v for v in _versions(engine, fx.pdp_id) if v.kind == "draft"][0]
+    body = draft.fields["description"]
+    assert _WIP_MARKER not in body, "the draft was built from the merchant's unsaved WIP"
+    assert "rewritten by hand" not in body
+    assert body.startswith(_LIVE_BODY), "the draft is the live body plus the flesh-out block"
+
+    # (b) The session row is byte-identical — the watch has no write path to a WIP at all.
+    assert _wip_row(engine, fx) == wip_before, "the merchant's in-progress session was touched"
 
 
 def test_a_detection_writes_no_meter_debit(migrated_instance):

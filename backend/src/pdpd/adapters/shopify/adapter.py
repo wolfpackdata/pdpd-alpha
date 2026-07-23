@@ -41,6 +41,15 @@ from pdpd.adapters.shopify import mapping
 from pdpd.adapters.shopify.api_version import SHOPIFY_API_VERSION
 from pdpd.adapters.shopify.transport import MockShopifyTransport
 
+#: The exact write scopes pdpd requests at the Shopify write authorization (spec 04 §2/§49).
+#: Products/metafields/media all write through ``write_products`` on the pinned Admin API; there
+#: is **no theme-write scope here, and there never is one** (hard constraint 3). This is the one
+#: place the list is written: both :meth:`MockShopifyAdapter.required_write_scopes` and the
+#: ``write_scopes`` field of :meth:`MockShopifyAdapter.capabilities` read it, so the request pdpd
+#: makes and the capability it declares can never disagree. Adding a scope here is the single edit
+#: a reviewer audits — and the build-time scope test fails the moment a theme scope appears.
+SHOPIFY_WRITE_SCOPES: tuple[str, ...] = ("write_products",)
+
 
 class MockShopifyWebhookChannel(WebhookChannel):
     """The mock's subscribe/verify/handle webhook surface (spec 04 §1)."""
@@ -101,6 +110,11 @@ class MockShopifyAdapter(PlatformAdapter):
 
     def _connect_write(self, oauth: OAuthGrant) -> ConnectionGrant:
         return self._connect(oauth)
+
+    @classmethod
+    def required_write_scopes(cls) -> tuple[str, ...]:
+        # The designated write surfaces, from the single source above — never a theme scope.
+        return SHOPIFY_WRITE_SCOPES
 
     # --- reads -----------------------------------------------------------------------------
 
@@ -196,9 +210,9 @@ class MockShopifyAdapter(PlatformAdapter):
             rate_limit_model=RateLimitModel.LEAKY_BUCKET,
             supports_proof_query="revenue" in kpi_set,  # 90-day revenue-by-SKU (spec 04 §2)
             supports_theme_css_read=True,
-            write_scopes=("write_products",),  # never a theme-write scope (hard constraint 3)
+            write_scopes=SHOPIFY_WRITE_SCOPES,  # the one source; never a theme-write scope (#3)
             media_append_only=True,
         )
 
 
-__all__ = ["MockShopifyAdapter", "MockShopifyWebhookChannel"]
+__all__ = ["MockShopifyAdapter", "MockShopifyWebhookChannel", "SHOPIFY_WRITE_SCOPES"]

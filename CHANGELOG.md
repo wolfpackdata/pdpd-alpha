@@ -12,6 +12,28 @@ the scannable one.
 
 ### Added
 
+- **The second write authorization, scoped and theme-free (M7 unit 2):** the write connection made
+  real and put in the ladder. It is a *separate, later act* — requested only when a merchant first
+  publishes (the D-013 gate returns a **402**, never bundled into connect), authenticating as the
+  **same store-email identity** the read connection did; a different identity is refused at the
+  second gate and **stores nothing**, proved over the API. Scopes are now **structurally limited to
+  the designated write surfaces**: each adapter declares the exact list it *requests*
+  (`required_write_scopes` — Shopify's is `("write_products",)` and only that), a grant carrying any
+  scope pdpd did not request is refused before the platform is touched, and **no theme-write scope
+  is ever requested on any platform** — a build-time test sweeps the whole registry and fails the
+  moment a theme scope appears, so hard constraint 3 is enforced by construction rather than by
+  comment. The free **clipboard path is untouched** — it needs no write scope and a read-only store
+  still renders, judges, and copies. A revoked or expired authorization **degrades honestly**:
+  publish refuses with a *distinct, satisfiable* reason (`write_authorization_revoked`, not the same
+  sentence as "never authorized"), the live page is proven byte-identical because the gate refuses
+  before any adapter call, and re-authorizing restores publishing (the withdrawn row is refreshed in
+  place, never doubled). Revocation is a real merchant capability (`DELETE …/publish/consent`),
+  allowed even after a downgrade removed the publish entitlement — you can always take back what you
+  granted. Per D-023 the payload carries reason **codes**; the client authors the words — and the
+  402 branch of both `publishPdp` and `revertPdp` is now pinned by frontend tests that feed the
+  **real** server strings and assert the merchant copy is client-authored, distinct for
+  revoked-vs-first-time, and never the server sentence rendered verbatim. Refs #88.
+
 - **Tiers, store-scoped seats, and the entitlement boundary (M7 unit 1):** what a tier *is*, what
   it *entitles*, and one place that decides. The tier lives on the **store**, never the account
   (spec 01 §19), so two stores under one account sit on different tiers at once and neither leaks

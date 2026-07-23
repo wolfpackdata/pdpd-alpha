@@ -157,11 +157,13 @@ def revert_pdp(
     except revert_service.RevertTargetError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except WriteConnectionRequired as exc:
-        # The same actionable write-consent moment publish surfaces, in the same shape (D-013):
-        # reverting writes to the live store, so it needs the same authorization.
+        # The same actionable write-authorization moment publish surfaces, in the same shape
+        # (D-013): reverting writes to the live store, so it needs the same authorization — and it
+        # degrades the same way, distinguishing a revoked authorization from a never-granted one
+        # via ``reason_code`` (issue #88). The client authors the sentence from the code (D-023).
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail={"reason": "write_consent_required", "message": str(exc)},
+            detail={"reason": exc.reason_code, "message": str(exc)},
         ) from exc
     except publish_service.PublishError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc

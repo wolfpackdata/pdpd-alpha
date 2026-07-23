@@ -282,12 +282,16 @@ export async function revertPdp(
   });
 
   if (res.status === 402) {
-    const body = (await res.json().catch(() => null)) as { detail?: { message?: string } } | null;
+    // The server ships a machine-readable `reason`; the client authors the sentence (D-023). A
+    // revoked/expired authorization reads differently than a first-time one; the remedy — re-
+    // authorize — is the same, so both surface as `write_consent_required`.
+    const body = (await res.json().catch(() => null)) as { detail?: { reason?: string } } | null;
+    const revoked = body?.detail?.reason === "write_authorization_revoked";
     return {
       status: "write_consent_required",
-      message:
-        body?.detail?.message ??
-        "Putting a version back on your store needs a one-time authorization from you.",
+      message: revoked
+        ? "Your write authorization is no longer valid — re-authorize to put a version back. Nothing on your live store has changed."
+        : "Putting a version back on your store needs a one-time authorization from you.",
       pdp_id: pdpId,
       target_version_id: versionId,
       version_id: null,

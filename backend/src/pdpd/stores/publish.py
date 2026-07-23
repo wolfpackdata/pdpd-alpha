@@ -84,7 +84,12 @@ from pdpd.stores import media as media_service
 from pdpd.stores import metrics_baseline as metrics_baseline_service
 from pdpd.stores import tracked_sku as tracked_sku_service
 from pdpd.stores.judge_tier2 import escalate_and_classify
-from pdpd.stores.publish_consent import WriteConnectionRequired, get_write_connection
+from pdpd.stores.publish_consent import (
+    WriteAuthorizationRevoked,
+    WriteConnectionRequired,
+    get_inactive_write_connection,
+    get_write_connection,
+)
 from pdpd.stores.usage import record_usage_event
 
 __all__ = [
@@ -575,8 +580,16 @@ def publish_pdp(
     if pdp is None or pdp.store_id != store_id:
         raise PdpNotFoundError(f"no PDP {pdp_id} in this store")
 
-    # Write consent gate (D-013): the second, explicit authorization must exist.
+    # Write consent gate (D-013): the second, explicit authorization must exist *and* be in force.
+    # A revoked or expired authorization degrades honestly (issue #88) — a distinct, satisfiable
+    # reason, not the same sentence as "never authorized" — and the live page is untouched: this
+    # gate raises before a single adapter call.
     if get_write_connection(db, store_id) is None:
+        if get_inactive_write_connection(db, store_id) is not None:
+            raise WriteAuthorizationRevoked(
+                "Your write authorization is no longer valid. Re-authorize to publish to your "
+                "live store — nothing has changed on your page."
+            )
         raise WriteConnectionRequired(
             "Publishing to your live store needs a one-time write authorization."
         )

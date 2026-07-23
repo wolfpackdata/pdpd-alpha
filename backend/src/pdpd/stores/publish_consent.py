@@ -39,9 +39,20 @@ from pdpd.stores.connect import token_ref_key
 __all__ = [
     "WriteConsentRefused",
     "WriteConnectionRequired",
+    "WriteAuthorizationRevoked",
+    "WRITE_CONSENT_REQUIRED",
+    "WRITE_AUTHORIZATION_REVOKED",
     "get_write_connection",
+    "get_inactive_write_connection",
     "grant_write_connection",
+    "revoke_write_connection",
 ]
+
+#: Machine-readable reason codes the publish gate carries (D-023: the server ships a code, the
+#: client authors the merchant sentence). ``required`` = write was never authorized; ``revoked`` =
+#: it was authorized and is no longer valid. Two distinct, satisfiable states — never conflated.
+WRITE_CONSENT_REQUIRED = "write_consent_required"
+WRITE_AUTHORIZATION_REVOKED = "write_authorization_revoked"
 
 
 class WriteConsentRefused(Exception):
@@ -61,8 +72,25 @@ class WriteConnectionRequired(Exception):
     """A publish was attempted before write consent was granted (the D-013 gate).
 
     Not an error the user did wrong — the *your-write-consent-is-needed* moment. The publish
-    path raises it so the caller can present the write-consent prompt (spec 01 §8a).
+    path raises it so the caller can present the write-consent prompt (spec 01 §8a). Carries a
+    machine-readable ``reason_code`` the router surfaces verbatim in the payload — the merchant
+    sentence is authored client-side (D-023), never here.
     """
+
+    reason_code = WRITE_CONSENT_REQUIRED
+
+
+class WriteAuthorizationRevoked(WriteConnectionRequired):
+    """A publish was attempted after the write authorization was revoked or expired (issue #88).
+
+    A subclass of :class:`WriteConnectionRequired` so every existing caller still catches it, but
+    it carries its **own** reason code: this store *did* authorize writes and the authorization is
+    no longer valid, which is a different sentence — and a different remedy — than "never
+    authorized". The live page is untouched: the gate raises before any adapter call. Re-authorize
+    to publish; the degrade is honest and satisfiable, never a dead end.
+    """
+
+    reason_code = WRITE_AUTHORIZATION_REVOKED
 
 
 def _now() -> dt.datetime:
@@ -80,12 +108,33 @@ def get_read_connection(db: DbSession, store_id: uuid.UUID) -> StoreConnection |
 
 
 def get_write_connection(db: DbSession, store_id: uuid.UUID) -> StoreConnection | None:
-    """The store's write connection (the second consent), if one has been granted."""
+    """The store's **active** write connection (the second consent), if one is in force.
+
+    Active only: a revoked or expired write row is deliberately not returned here, so the publish
+    gate and the preflight both read a revoked authorization as "not authorized to write" — the
+    honest state — and :func:`get_inactive_write_connection` is what distinguishes *why*.
+    """
     return db.scalar(
         select(StoreConnection).where(
             StoreConnection.store_id == store_id,
             StoreConnection.scope == ConnectionScope.WRITE.value,
             StoreConnection.status == "active",
+        )
+    )
+
+
+def get_inactive_write_connection(db: DbSession, store_id: uuid.UUID) -> StoreConnection | None:
+    """A write row that exists but is **no longer active** (revoked / expired), if any.
+
+    The single ``(store_id, scope)`` write row means this is the *same* row a re-grant would
+    refresh in place. Its presence is what lets the gate tell "authorization was revoked" apart
+    from "never authorized" (issue #88) — two states that must not degrade to the same sentence.
+    """
+    return db.scalar(
+        select(StoreConnection).where(
+            StoreConnection.store_id == store_id,
+            StoreConnection.scope == ConnectionScope.WRITE.value,
+            StoreConnection.status != "active",
         )
     )
 
@@ -148,7 +197,16 @@ def grant_write_connection(
     ref = token_ref_key(store_id, ConnectionScope.WRITE)
     secrets.set(ref, grant.token)
 
-    existing = get_write_connection(db, store_id)
+    # The upsert keys on the *write row*, active or not — the ``(store_id, scope)`` unique
+    # constraint permits exactly one, so a re-grant after a revoke must refresh that same row back
+    # to ``active`` rather than insert a second one (this is the satisfiable half of the honest
+    # revoke degrade: "re-authorize to publish"). ``created`` reports a genuinely first grant.
+    existing = db.scalar(
+        select(StoreConnection).where(
+            StoreConnection.store_id == store_id,
+            StoreConnection.scope == ConnectionScope.WRITE.value,
+        )
+    )
     created = existing is None
     if existing is None:
         connection = StoreConnection(
@@ -181,3 +239,40 @@ def grant_write_connection(
     )
     db.flush()
     return WriteConnectionResult(connection=connection, created=created)
+
+
+def revoke_write_connection(
+    db: DbSession,
+    *,
+    store_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> StoreConnection | None:
+    """Withdraw the store's write authorization (issue #88). Returns the row, or ``None`` if none.
+
+    A merchant can take back the write consent they granted — the second authorization is theirs
+    to revoke, exactly as it was theirs to grant. This flips the active write row to ``revoked``
+    (the append-only-elsewhere rule does not apply to a mutable connection's status) and audits it.
+    After this, :func:`get_write_connection` reports no active write connection, so the next
+    publish refuses with the honest *revoked* reason (:class:`WriteAuthorizationRevoked`) while the
+    live page stays untouched. Idempotent: revoking an already-revoked (or never-granted) store is
+    a no-op that returns the current state.
+
+    The token reference is intentionally left in place: a re-grant refreshes it, and pdpd holds a
+    reference — not the token — so a revoked row carries no usable secret regardless.
+    """
+    active = get_write_connection(db, store_id)
+    if active is None:
+        return get_inactive_write_connection(db, store_id)
+    active.status = "revoked"
+    db.flush()
+    db.add(
+        AuditLog(
+            store_id=store_id,
+            user_id=user_id,
+            action="store.revoke_write",
+            subject_type="store_connection",
+            subject_id=str(active.id),
+        )
+    )
+    db.flush()
+    return active

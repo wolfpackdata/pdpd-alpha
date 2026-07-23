@@ -12,6 +12,57 @@ the scannable one.
 
 ### Added
 
+- **Group rules, the heuristics-first relevance cascade, add-on billing, and the M8 acceptance
+  flow (M8 unit 4):** the scale-and-money half of the external-source add-on (spec 01 §16.6–16.7,
+  ADR 0003 decisions 1 & 3, issue #99).
+  **The group apply is a platform-neutral dynamic rule pdpd owns** — a predicate (brand/vendor, tag,
+  title/URL contains, product type, identifier) plus a per-platform resolver that pdpd re-evaluates
+  against the platform's **own filter API** (the mock Shopify resolver here; two of three platforms
+  have no server-side dynamic set, so pdpd stores the *rule*, never a frozen membership list).
+  Membership is therefore a **query, not a snapshot**: a **newly-added matching product
+  auto-inherits** the source on re-resolution, and the webhook-kept-fresh seam re-resolves every
+  rule on a catalog-change event (a component test grows the mock's catalog and asserts the new
+  PDP is linked). Auto-inherit reuses the unit-3 link service, so the ADR-0004 cap of 1–2 sources
+  per PDP and the store-tenancy checks are the *same* ones the manual attach enforces.
+  **Relevance is a heuristics-first cascade with a cached verdict.** Stage 0 — a normalized
+  MPN/UPC/GTIN/SKU **identifier match** — short-circuits to accept with **zero** model calls; stage 1
+  — cheap **lexical overlap** (coverage of the product's specificity tokens) — accepts a strong
+  overlap and rejects a weak one, both for free; **only the ambiguous middle** reaches the **stub**
+  model tier, exactly once, **fed the computed features, never the raw source text** (the same
+  discipline the field binder and usability judge keep). An **uncertain** verdict (the stub's
+  non-JSON digest reads as uncertain) **flags to a needs-review queue** — never a silent skip — and a
+  human resolves it accept/reject. The verdict is **cached on `(source content_hash, product
+  content_hash)`**, so a growing catalog **re-judges nothing** on an unchanged pair (asserted: zero
+  new gateway calls and no second verdict row on the second pass).
+  **The group apply is gated, and bounded by what the human approved.** It is gated on the
+  **per-store add-on subscription** first of all, then on the **M6 evidence gate**
+  (`assert_fan_out_allowed`, reused not re-implemented) — a hand-verified live exemplar before
+  fan-out. And it publishes **only inside the run's `approved_snapshot`**: membership is re-resolved
+  so the *current* group is discovered (auto-inherit), but a member outside the set the human signed
+  off on is reported `OUTSIDE_APPROVED_SCOPE` and **skipped — never published, never billed, never
+  even judged** (invariant *(d)*: the re-resolution surfaces a new member, it does not widen a
+  running run onto it; a component test approves a run over one of two group members and asserts the
+  other publishes nothing and writes no debit). An accepted, in-scope member is published through
+  the ordinary paid pipeline under the run's `bulk_run_id`, so it writes **exactly one**
+  `meter_debit`; the membership resolution and relevance judging that precede it write **none**. A
+  **detection is not a publish**: a single page is never billed twice, asserted on `credit_ledger`
+  rows.
+  **Billing** adds a **per-store add-on** entitlement (orthogonal to tier) that gates the whole
+  feature — held when the effective tier **bundles** it (tier 3 / trial, resolved through the same
+  expiry-aware `resolve_tier` every gate reads) **or** a store carries an active subscription row;
+  a refusal is a code with satisfiable remedies (subscribe / upgrade). The **$10/store/mo price is a
+  placeholder** carried behind an `is_placeholder` flag (like the Terms attestation), so no surface
+  renders it as decided (D-024). **Merchant surfaces:** group-rule setup + resolve, the needs-review
+  queue + resolve, and the add-on view/subscribe/cancel, all store-scoped, CSRF-guarded, and
+  machine-code only (D-023). **Store is the tenant boundary on the new entity routes** (invariant
+  *(e)*): membership in the path store is not permission to name another store's `rule_id` /
+  `review_id`, and a component test with a real second tenant asserts a store-A member gets a `404`
+  (and mutates nothing) deleting/resolving store-B's group rule or resolving store-B's review — the
+  store-scoped lookup, not `require_membership`, is what refuses. The **M8 acceptance test** drives
+  the add-on gate, the group rule, the
+  catalog-growth auto-inherit, the relevance cascade call-counts + cache + needs-review, and the
+  one-debit-never-both billing over HTTP against the mock adapter and the stub — asserting on
+  database rows throughout.
 - **Live flesh-out, scheduled watch, supersession, and the change digest (M8 unit 3):** the
   recurring half of the external-source add-on (spec 01 §16.4–16.5, ADR 0003/0004, issue #98).
   **"Flesh out my description with the manufacturer's details"** drafts through the **normal loop** —

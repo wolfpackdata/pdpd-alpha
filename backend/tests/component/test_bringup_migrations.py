@@ -33,7 +33,7 @@ def test_bringup_applies_migrations_and_schema_is_usable(temp_config):
         assert "alembic_version" in tables
         with runtime.engine.connect() as conn:
             version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert version == "0024_source_watch"
+        assert version == "0025_group_rules_relevance_addon"
 
         # Core tables exist (they would be absent on the unmigrated cluster of the bug).
         assert {"account", "user", "session"} <= tables
@@ -62,7 +62,7 @@ def test_bringup_migration_is_idempotent_across_reboots(temp_config):
     try:
         with runtime.engine.connect() as conn:
             version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert version == "0024_source_watch"
+        assert version == "0025_group_rules_relevance_addon"
 
         app = create_app(temp_config, engine=runtime.engine, seams=runtime.seams)
         with TestClient(app) as client:

@@ -84,14 +84,18 @@ EXPECTED_TABLES = {
     "source_watch",
     "watch_run",
     "notification",
-}
-
-# Later-milestone tables that later migrations own — none may appear yet. The relevance cascade
-# and the group rule land with M8 unit 4 (issue #99).
-FORBIDDEN_TABLES = {
+    # M8 unit 4 (group rules, relevance cascade, add-on billing): the platform-neutral group
+    # predicate, the cached relevance verdicts, the needs-review queue, and the per-store add-on
+    # subscription (spec 01 §16.6, ADR 0003).
     "source_group_rule",
     "relevance_verdict",
+    "relevance_review",
+    "store_addon_subscription",
 }
+
+# Later-milestone tables that later migrations own — none may appear yet. Empty at the current
+# head: every table the spec has reached is in EXPECTED_TABLES above.
+FORBIDDEN_TABLES: set[str] = set()
 
 
 def test_migration_applies_and_schema_matches_metadata(migrated_instance):
@@ -109,7 +113,7 @@ def test_migration_applies_and_schema_matches_metadata(migrated_instance):
     # The version is stamped at head.
     with migrated_instance.engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0024_source_watch"
+    assert version == "0025_group_rules_relevance_addon"
 
 
 def test_append_only_triggers_installed(migrated_instance):

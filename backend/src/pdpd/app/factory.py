@@ -33,6 +33,7 @@ from .routers.connect import router as connect_router
 from .routers.context import router as context_router
 from .routers.editor import router as editor_router
 from .routers.free_publish import router as free_publish_router
+from .routers.group_rules import router as group_rules_router
 from .routers.mappings import router as mappings_router
 from .routers.media import router as media_router
 from .routers.metrics import router as metrics_router
@@ -125,6 +126,7 @@ def create_app(
     app.include_router(sources_router)
     app.include_router(binding_router)
     app.include_router(watch_router)
+    app.include_router(group_rules_router)
     app.include_router(metrics_router)
     app.include_router(bulk_router)
     app.include_router(billing_router)

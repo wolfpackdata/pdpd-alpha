@@ -71,11 +71,13 @@ EXPECTED_TABLES = {
     "credit_ledger",
     "spend_cap",
     "credit_purchase",
+    # M8 unit 1 (external-source ingest): the content-addressed, attested source record
+    # (spec 01 §16, ADR 0004).
+    "external_source",
 }
 
 # Later-milestone tables that later migrations own — none may appear yet.
 FORBIDDEN_TABLES = {
-    "external_source",
     "source_binding",
     "source_group_rule",
     "relevance_verdict",
@@ -100,7 +102,7 @@ def test_migration_applies_and_schema_matches_metadata(migrated_instance):
     # The version is stamped at head.
     with migrated_instance.engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0020_monthly_rebate_idempotency"
+    assert version == "0021_external_source"
 
 
 def test_append_only_triggers_installed(migrated_instance):

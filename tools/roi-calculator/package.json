@@ -1,0 +1,12 @@
+{
+  "name": "pdpd-roi-calculator",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Customer-facing ROI calculator (tools/roi-calculator). The page itself has NO dependencies and opens by double-clicking index.html; jsdom is a TEST-ONLY dependency used to drive the rendered DOM in dom.test.js.",
+  "scripts": {
+    "test": "node calc.test.js && node dom.test.js"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.1"
+  }
+}

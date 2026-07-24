@@ -55,6 +55,20 @@ the scannable one.
 
 ### Added
 
+- **The ROI-calculator page — the GTM wedge as a tool (issue #113, M11 unit 2; PLAN §D5c):**
+  a **customer-facing** standalone page at [`tools/roi-calculator/`](tools/roi-calculator/) that
+  turns a prospect's own PDP workload into a dollar figure. Five inputs, one prominent
+  productivity-multiplier slider, two framings — it **leads with capacity gain** ("the pages you
+  were never going to get to"), with a toggle to cost avoidance ("$272k/yr"). Ry's worked case is
+  the default page state **and** the regression test, reproducing exactly: $38,700/mo PDP wages →
+  $15,977/mo with pdpd (subscription $3,000 + meter $77), a saving of **$22,723/mo · $272,676/yr**.
+  The meter line is shown even at $77 (the honest number is the reassuring one); pricing renders as
+  an **editable placeholder**, never as decided (M8 rule); state lives in the URL as a shareable
+  leave-behind. It shares **no code** with the internal financial simulator and carries no app
+  dependencies — one page, no build step, opens by double-clicking. A vocabulary sweep over the
+  rendered DOM (`dom.test.js`, jsdom) proves no simulator vocabulary or overpromising language
+  reaches a merchant (D-023/D-024); `calc.test.js` pins every advertised behaviour (D-025). Both
+  suites are standalone (`node calc.test.js`; `npm test`) and outside the backend/frontend CI gates.
 - **Per-PDP collection membership, and `collection` as a real bucket candidate (issue #80):**
   ingestion now captures each product's collection/category membership, so bucket derivation can
   use collections — on Shopify the natural break a merchant thinks in — instead of always falling

@@ -103,14 +103,21 @@ class InstanceConfig(BaseModel):
         return self.data_dir / LOCK_NAME
 
     # --- derived connection info ------------------------------------------------------
-    def database_url(self, password: str, *, database: str | None = None) -> str:
-        """SQLAlchemy URL for this instance's cluster (psycopg v3 driver, loopback TCP)."""
+    def database_url(
+        self, password: str, *, database: str | None = None, user: str | None = None
+    ) -> str:
+        """SQLAlchemy URL for this instance's cluster (psycopg v3 driver, loopback TCP).
+
+        ``user`` overrides the connecting role — the migrations/bootstrap path uses the bootstrap
+        superuser (:attr:`db_user`, the default), while request-serving connects as the
+        least-privilege runtime role (:data:`pdpd.db.roles.APP_ROLE`, D-008).
+        """
         from urllib.parse import quote
 
         db = database if database is not None else self.db_name
+        role = user if user is not None else self.db_user
         return (
-            f"postgresql+psycopg://{quote(self.db_user)}:{quote(password)}"
-            f"@{self.host}:{self.db_port}/{db}"
+            f"postgresql+psycopg://{quote(role)}:{quote(password)}@{self.host}:{self.db_port}/{db}"
         )
 
     def identity(self) -> dict[str, object]:

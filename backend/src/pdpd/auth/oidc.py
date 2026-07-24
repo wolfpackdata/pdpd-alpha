@@ -17,12 +17,22 @@ from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 from urllib.parse import urlencode
 
-from pdpd.config import InstanceConfig
+from pdpd.config import InstanceConfig, is_production_default
 from pdpd.seams.secrets import SecretStore
 
 # Secret keys under the data-dir keyring (Key Vault in the cloud) that carry real Google creds.
 GOOGLE_CLIENT_ID_KEY = "google_oidc_client_id"
 GOOGLE_CLIENT_SECRET_KEY = "google_oidc_client_secret"
+
+
+class OidcConfigurationError(RuntimeError):
+    """A production-shaped instance was brought up without real Google OIDC credentials.
+
+    The stub authenticates anyone who names an email in the authorization code — safe for a
+    test/dev instance, catastrophic on a real deployment. This is raised (fail-closed) rather than
+    silently serving the stub, so the "before any real deployment, configure real creds" condition
+    (D-009) is enforced by construction, not by a runbook step someone can forget.
+    """
 
 
 @dataclass(frozen=True)
@@ -127,15 +137,36 @@ def _digest(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def build_oidc_provider(config: InstanceConfig, secrets: SecretStore) -> OidcProvider:
-    """Select the OIDC provider for ``config``: real Google if creds exist, else the stub.
+def stub_oidc_permitted(config: InstanceConfig) -> bool:
+    """Whether this instance may fall back to the offline stub (D-009).
 
-    v1.0.0 has no configured Google credentials, so this returns :class:`StubOidcProvider`.
-    Dropping real creds into the keyring (or Key Vault) flips it to :class:`GoogleOidcProvider`
-    with no other change — the model-gateway pattern, applied to auth.
+    Keyed off instance configuration and **on by default**: the stub is permitted on any instance
+    that is *not* the platform production default — i.e. every test/dev instance (which runs on a
+    throwaway data directory). A production-default instance is refused the stub, so it must carry
+    real credentials. This is the same production signal the destructive-reset rail uses
+    (:func:`pdpd.config.is_production_default`), so "which instance is production" has one answer.
+    """
+    return not is_production_default(config)
+
+
+def build_oidc_provider(config: InstanceConfig, secrets: SecretStore) -> OidcProvider:
+    """Select the OIDC provider for ``config``: real Google if creds exist, else the guarded stub.
+
+    Dropping real creds into the keyring (or Key Vault) selects :class:`GoogleOidcProvider` — the
+    model-gateway pattern, applied to auth. With **no** creds the stub is served *only* on a
+    non-production instance (:func:`stub_oidc_permitted`); a production-shaped instance with no
+    creds raises :class:`OidcConfigurationError` instead of silently serving a provider that would
+    authenticate anyone (D-009). The guard is on by default and cannot be reached past by a
+    production config.
     """
     client_id = secrets.get(GOOGLE_CLIENT_ID_KEY)
     client_secret = secrets.get(GOOGLE_CLIENT_SECRET_KEY)
     if client_id and client_secret:
         return GoogleOidcProvider(client_id, client_secret)
+    if not stub_oidc_permitted(config):
+        raise OidcConfigurationError(
+            "refusing to serve the offline OIDC stub on a production-default instance: configure "
+            f"real Google credentials ({GOOGLE_CLIENT_ID_KEY!r}/{GOOGLE_CLIENT_SECRET_KEY!r}) in "
+            "the keyring (Key Vault in the cloud) before deploying"
+        )
     return StubOidcProvider()

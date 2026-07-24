@@ -473,6 +473,11 @@ def test_a_changed_source_drafts_and_digests_without_publishing(migrated_instanc
         assert run is not None
         assert run.notification_id == notes[0].id
         assert run.detections == 1
+        # The digest quotes the *measured* checked/detections counts (issue #112, D-024) — the
+        # mobile inbox renders them, so a placeholder zero would be a rendered untruth. Pinned to
+        # the run's own tallies rather than a literal, so it can never drift from what was measured.
+        assert notes[0].payload["checked"] == run.checked
+        assert notes[0].payload["detections"] == run.detections
 
 
 def test_the_watch_drafts_judge_report_is_a_row_not_just_a_reference(migrated_instance):

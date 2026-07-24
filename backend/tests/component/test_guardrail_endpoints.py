@@ -97,3 +97,44 @@ def test_past_the_threshold_the_route_pauses_honestly(wired_app, store_admin):
     assert detail["limit"] == 1
     # The honesty line: nothing in the pause looks like the merchant's own spend cap.
     assert not ({"cap", "cap_micros", "spent", "spent_micros", "balance"} & set(detail))
+
+
+def test_a_non_member_cannot_inflate_a_victim_stores_counter(wired_app, store_admin):
+    """Issue #95, the verifier's own reproduction: a **non-member** hitting a victim store's
+    bulk-open route is refused *without* touching the store's fair-use counter — so the store's own
+    legitimate open still goes through.
+
+    The counter is keyed by the path ``store_id``; before the fix, ``require_fair_use`` counted
+    before the membership check, so a stranger could push a victim's counter to the pause threshold
+    and stall the victim's real work (a cross-tenant effect on the store boundary). The fix gates
+    membership first.
+
+    **Counterfactual (D-025):** drop the ``require_membership`` dependency from ``require_fair_use``
+    and the non-member's refused call increments the victim's counter to the limit of 1 — the
+    member's own open below then 429s instead of reaching the handler, and this fails.
+    """
+    client, csrf, store_id = store_admin
+
+    # A second, authenticated user who is NOT a member of the victim store.
+    stranger = TestClient(wired_app)
+    r = stranger.post(
+        "/auth/signup", json={"email": "stranger@example.com", "password": "hunter2pw"}
+    )
+    assert r.status_code == 201, r.text
+    stranger_csrf = r.json()["csrf_token"]
+
+    # Tighten the victim store's guardrail so a single counted event would pause the next open.
+    wired_app.state.guardrails = FairUseLimiter(
+        GuardrailConfig(
+            rules={BULK_RUN_OPEN: GuardrailRule(limit=1, window_seconds=60, scope="store")}
+        )
+    )
+
+    # The non-member is refused — 403, not 429 — and must not have moved the counter.
+    refused = _open_run(stranger, stranger_csrf, store_id)
+    assert refused.status_code == 403, refused.text
+
+    # The victim's own (member) open still reaches the handler: the counter was never touched, so
+    # this is NOT paused. A 429 here would mean the stranger's refused request had counted.
+    member_open = _open_run(client, csrf, store_id)
+    assert member_open.status_code == 404, member_open.text

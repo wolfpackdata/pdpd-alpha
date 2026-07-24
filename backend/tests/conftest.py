@@ -70,7 +70,17 @@ def set_store_tier(engine, store_id, tier: str) -> None:
 
 
 def free_port() -> int:
-    """Grab a currently-free localhost TCP port (races are vanishingly unlikely in tests)."""
+    """Grab a currently-free localhost TCP port.
+
+    This is a bind-close-rebind allocation (issue #108): the socket is closed before the port is
+    handed to Postgres, so the OS may re-hand it in the gap — to ``make_config``'s own second call,
+    another fixture, or a concurrent pytest instance. The gap is *not* closed here (keeping the
+    socket open would only move the race, and this is the seam every launcher uses); it is absorbed
+    by :func:`bring_up_free_ports`, which retries cluster start-up on a fresh port when a bind loses
+    the race. **Test infra only** — production port resolution (:func:`pdpd.config.resolve_config`,
+    spec 07) is deterministic and untouched: a launcher wants the exact port it was given, not a
+    silently different one.
+    """
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
@@ -83,10 +93,84 @@ def make_config(data_dir: Path) -> InstanceConfig:
     return resolve_config(data_dir=data_dir, port=app_port, db_port=db_port)
 
 
+#: Substrings that mark a cluster start-up failure as a *port collision* (the #108 race), across
+#: platforms — POSIX ``Address already in use`` and the Windows Winsock phrasing — plus Postgres'
+#: own roll-up when it could bind no socket at all. Matched case-insensitively against the
+#: ``ClusterError`` text (which carries the postmaster's stderr). Anything else is a real failure
+#: and is re-raised immediately, never retried away.
+_PORT_CONFLICT_SIGNATURES = (
+    "address already in use",
+    "could not bind",
+    "could not create any tcp/ip sockets",
+    "only one usage of each socket address",
+)
+
+
+def _text_shows_port_conflict(text: str) -> bool:
+    low = text.lower()
+    return any(sig in low for sig in _PORT_CONFLICT_SIGNATURES)
+
+
+def is_port_conflict(exc: Exception, config: InstanceConfig | None = None) -> bool:
+    """Whether a cluster start-up failure was caused by a taken port (issue #108).
+
+    Postgres reports ``Address already in use`` to its **log file**, and ``pg_ctl start`` only tells
+    you to go read it — so the ``ClusterError`` text alone can miss the collision. When a ``config``
+    is given this also reads the tail of that instance's ``postgres.log``, which is where the real
+    signal lands. The exception-text branch stays a first-class check so a caller (and the unit
+    test) can classify a message on its own.
+    """
+    if _text_shows_port_conflict(str(exc)):
+        return True
+    if config is not None:
+        logfile = config.logs_dir / "postgres.log"
+        try:
+            return _text_shows_port_conflict(logfile.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            return False
+    return False
+
+
+def bring_up_free_ports(config: InstanceConfig, *, attempts: int = 6):
+    """:func:`pdpd.runtime.bring_up`, retried on a fresh port when the port is taken (issue #108).
+
+    ``free_port`` allocates a port and closes the socket before Postgres binds it, so on a busy box
+    (a second pytest instance, a dev's live pdpd, any unrelated process) the port can be gone by the
+    time the cluster starts. Rather than change the production seam to eliminate a race that only
+    bites tests, the *test harness* absorbs it: a start-up failure whose signature is a port
+    collision (:func:`is_port_conflict`) re-resolves fresh ports on the **same data directory** and
+    retries, up to ``attempts`` times. The data dir is unchanged, so ``initdb`` (already run) is a
+    no-op on the retry and only the runtime ``-p`` port moves — exactly the bounded retry the issue
+    recommends. Any non-port failure, or exhausting the attempts, re-raises the original error.
+    """
+    from pdpd.db.cluster import ClusterError
+    from pdpd.runtime import bring_up
+
+    current = config
+    for attempt in range(attempts):
+        try:
+            return bring_up(current)
+        except ClusterError as exc:
+            if attempt == attempts - 1 or not is_port_conflict(exc, current):
+                raise
+            current = make_config(current.data_dir)
+    raise AssertionError("unreachable: bring_up_free_ports exhausted without raising")
+
+
 @pytest.fixture
 def config_factory():
     """Return the :func:`make_config` helper for tests that need several configs."""
     return make_config
+
+
+@pytest.fixture
+def instance_factory():
+    """Return :func:`bring_up_free_ports` for tests that stand up instances directly (issue #108).
+
+    A test that brings up more than one instance (the two-instances acceptance test) uses this
+    instead of a bare ``bring_up`` so it inherits the port-collision retry — the exact resilience
+    the flaky-under-concurrency report (#108) asks for."""
+    return bring_up_free_ports
 
 
 @pytest.fixture
@@ -105,9 +189,9 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def live_instance(temp_config: InstanceConfig) -> Iterator:
     """Bring up a real instance (cluster + engine) and tear it down after the test."""
-    from pdpd.runtime import bring_up, tear_down
+    from pdpd.runtime import tear_down
 
-    runtime = bring_up(temp_config)
+    runtime = bring_up_free_ports(temp_config)
     try:
         yield runtime
     finally:
@@ -117,9 +201,9 @@ def live_instance(temp_config: InstanceConfig) -> Iterator:
 @pytest.fixture
 def migrated_instance(temp_config: InstanceConfig) -> Iterator:
     """A live instance with ``alembic upgrade head`` already applied to its fresh cluster."""
-    from pdpd.runtime import bring_up, tear_down
+    from pdpd.runtime import tear_down
 
-    runtime = bring_up(temp_config)
+    runtime = bring_up_free_ports(temp_config)
     try:
         password = runtime.seams.secrets.get_or_create("pg_superuser_password")
         apply_migrations(temp_config, password)

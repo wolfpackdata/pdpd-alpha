@@ -249,8 +249,9 @@ def attach(config: InstanceConfig) -> WorkerAttachment:
     """Attach to an already-running instance's cluster — no lock, no cluster start.
 
     Worker mode does not own the instance (the API process does); it only needs a connection to
-    the same Postgres. The superuser password is read from the instance's keyring (under the
-    data dir), the same seam the owner uses.
+    the same Postgres. It connects as the same least-privilege runtime role the API serves under
+    (:data:`pdpd.db.roles.APP_ROLE`, D-008) — the role and its keyring password are provisioned by
+    the owning API process's :func:`pdpd.runtime.bring_up`, so the worker only reads them.
     """
     from pdpd.runtime import make_engine
     from pdpd.seams import build_seams

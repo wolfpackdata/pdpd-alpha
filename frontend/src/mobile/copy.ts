@@ -76,6 +76,44 @@ export function versionKindCopy(kind: string, provenance: string): string {
   return "Published by pdpd";
 }
 
+/**
+ * A team seat's `role` code → the merchant's label (D-023). The server sends `admin` / `regular`;
+ * the roster and the role picker render these words, never the raw token. Kept distinct enough from
+ * the code that a raw leak is detectable ("Member" shares no substring with "regular").
+ */
+export function seatRoleCopy(role: string): string {
+  switch (role) {
+    case "admin":
+      return "Admin";
+    case "regular":
+      return "Member";
+    default:
+      return "Member";
+  }
+}
+
+/**
+ * A notification's summary line, authored from its machine payload (D-023/D-024). Only kind is
+ * `watch_digest` in this build: it carries a measured `detections` count and a `checked` count (how
+ * many sources the run re-read), so the summary quotes real numbers — never a placeholder zero and
+ * never the raw `kind` token. An unrecognised kind gets a neutral authored word, not its code.
+ */
+export function notificationSummaryCopy(
+  kind: string,
+  payload: { detections?: number; checked?: number },
+): string {
+  if (kind === "watch_digest") {
+    const detections = typeof payload.detections === "number" ? payload.detections : 0;
+    const changes = `${detections} change${detections === 1 ? "" : "s"} found`;
+    // `checked` is a measured count when present; if it ever isn't, drop the clause rather than
+    // render an unmeasured "across 0 checked" (D-024).
+    return typeof payload.checked === "number"
+      ? `${changes} across ${payload.checked} checked`
+      : changes;
+  }
+  return "Update";
+}
+
 /** A job kind code → a human label. */
 export function jobKindCopy(kind: string): string {
   switch (kind) {

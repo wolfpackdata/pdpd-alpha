@@ -208,11 +208,13 @@ def test_connect_is_desktop_only(wired_app):
 
 
 def test_unsupported_platform_is_rejected(wired_app):
+    # WooCommerce is specced (spec 04 §4) but its adapter lands in a later build (ADR 0007);
+    # BigCommerce became supported in M9, so it can no longer serve as the unsupported example.
     c = TestClient(wired_app)
-    csrf = _signup(c, "bigc@app.example")
+    csrf = _signup(c, "woo@app.example")
     r = c.post(
         "/connect/read",
-        json=_read_body(platform="bigcommerce"),
+        json=_read_body(platform="woocommerce"),
         headers={"X-CSRF-Token": csrf},
     )
     assert r.status_code == 400

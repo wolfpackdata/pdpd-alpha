@@ -12,6 +12,54 @@ the scannable one.
 
 ### Added
 
+- **The BigCommerce adapter, the F2 connection-proof ladder on platform two, and conformance on
+  both platforms (M9):** the second platform through the *same* interface the Shopify adapter
+  implements, proving ADR 0001's binding claim that a platform is a plugin — measured by how little
+  of M1–M8 changes (spec 04 §1/§3/§5, ADRs 0001/0003/0007/0008, issue #106).
+  **A new adapter package** (`pdpd/adapters/bigcommerce/`) mirrors the Shopify package shape
+  (transport / mapping / adapter / fixtures) over BigCommerce **REST v3** shapes via a mock
+  transport and a representative recorded fixture store (34 products / 40 SKUs), implementing every
+  capability in `adapters/interface.py`. The storefront serves from a **subdomain** (ADR 0008), so
+  public-page reads are representative; the `*.mybigcommerce.com` control-plane host lives only in
+  the transport, so the architectural-boundary grep now enforces *both* platforms' API markers.
+  **The F2 connection-proof ladder is honest per platform.** BigCommerce's `capabilities()` declares
+  its genuinely-thinner reporting (units + visits, **no** native best-seller-by-revenue proof query),
+  so the onboarding proof degrades **best-seller-by-90-day-revenue → by-units → a-catalog-signal** on
+  the declared capability, never the platform name — and the fixture is drivable into each of the
+  three ladder states (each asserted). The wizard's proof card already renders the machine-readable
+  `kind` code that ran; the client authors the copy (D-023).
+  **ADR 0003 holds on platform two.** The BigCommerce `resolve_rule` resolver evaluates the
+  platform-neutral group predicate (all six kinds, re-query not snapshot), and the cross-app
+  metafield **`permission_set` gap** is real: another app's `app_only` metafield is hidden from
+  discovery, so a **user-designated** field behind it takes the narrow manual/whitelist fallback
+  (`admit_metafields`, reused unchanged) — the gap matters *only* for a designated field, never
+  widening what pdpd reads.
+  **The adapter conformance suite runs against BOTH adapters and is green on both** in the same run
+  (`tests/conformance/base.py` unchanged; a second file supplies only the probe surface).
+  **Registry wiring** makes a store connect as `platform="bigcommerce"` and the M1–M8 machinery
+  (connect → proof → ingest → edit → judge → publish → **read-back with auto-revert** → append-only
+  version → metering) run **unchanged** — including the spec 04 §5 write-back sequence, pinned on the
+  new adapter by an end-to-end M9 acceptance drive asserted on database rows (append-only versions,
+  exactly one credit event per published page, store tenancy).
+  **The plugin claim, measured (D-024):** outside `adapters/bigcommerce/`, the conformance suite,
+  and the registry wiring, the only M1–M8 production change is a small, platform-neutralizing edit to
+  the publish pipeline's auto-revert (below); everything else touched is `registry.py` (registry
+  wiring) and *platform-agnostic* test files that iterate every connectable platform (extended to
+  cover the second one). Command in the round report / PR body.
+
+### Fixed
+
+- **Auto-revert now restores *every* native field pdpd wrote, on every platform (spec 04 §5):** the
+  publish pipeline's rollback capture (`pdpd/stores/publish.py`) was keyed off hardcoded Shopify
+  address strings, so on a read-back failure it restored only fields whose address strings a second
+  platform happened to share (`description`). A BigCommerce `seo_description` → `meta_description` or
+  `tags` → `search_keywords` write was left on the live store while the publish recorded
+  `auto_reverted` and committed no version — the live store diverging from pdpd's record, the exact
+  failure §5 exists to prevent. Capture is now driven off the write's **normalized field** and the
+  adapter's **declared** `native_addresses`, so every adapter's native writes roll back the same way
+  and a new platform cannot silently reintroduce the gap. Pinned by unit tests over both platforms'
+  address vocabularies and by an M9-acceptance rung that mangles a BigCommerce publish and asserts
+  `meta_description` **and** `search_keywords` are restored to their pre-read originals (issue #106).
 - **Group rules, the heuristics-first relevance cascade, add-on billing, and the M8 acceptance
   flow (M8 unit 4):** the scale-and-money half of the external-source add-on (spec 01 §16.6–16.7,
   ADR 0003 decisions 1 & 3, issue #99).

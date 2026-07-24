@@ -7,21 +7,26 @@ ADR 0001). This module is the sole exception: it maps the name to the plugin exa
 
 Until go-live there are **no real platform credentials** — the mock adapter *is* the platform
 (standing ruling). So ``build_adapter("shopify")`` returns the fixture-backed
-:class:`~pdpd.adapters.shopify.MockShopifyAdapter`. BigCommerce/WooCommerce are specced
-(spec 04 §3/§4) but their adapters land in later units; asking for one now is an explicit,
-honest :class:`UnsupportedPlatformError`, never a silent wrong-platform fallback.
+:class:`~pdpd.adapters.shopify.MockShopifyAdapter` and ``build_adapter("bigcommerce")`` returns the
+fixture-backed :class:`~pdpd.adapters.bigcommerce.MockBigCommerceAdapter` — v1.0.0's two platforms
+(ADR 0007). Both implement the same interface and pass the same conformance suite, which is the
+whole measure of ADR 0001's "a platform is a plugin" claim: this registry is the *only* place a
+platform name becomes a concrete adapter, and adding the second platform is one line here.
+WooCommerce is specced (spec 04 §4) but its adapter lands in a later build; asking for it now is an
+explicit, honest :class:`UnsupportedPlatformError`, never a silent wrong-platform fallback.
 """
 
 from __future__ import annotations
 
+from pdpd.adapters.bigcommerce import MockBigCommerceAdapter
 from pdpd.adapters.errors import AdapterError
 from pdpd.adapters.interface import PlatformAdapter
 from pdpd.adapters.rate_budget import RateBudget
 from pdpd.adapters.shopify import MockShopifyAdapter
 
 #: Platforms this build can actually connect. A member of the ``platform`` enum absent here is
-#: specced-but-not-yet-implemented (spec 04 §3/§4), and is refused honestly at connect time.
-SUPPORTED_PLATFORMS: frozenset[str] = frozenset({"shopify"})
+#: specced-but-not-yet-implemented (spec 04 §4), and is refused honestly at connect time.
+SUPPORTED_PLATFORMS: frozenset[str] = frozenset({"shopify", "bigcommerce"})
 
 
 class UnsupportedPlatformError(AdapterError):
@@ -37,6 +42,8 @@ def build_adapter(platform: str, *, budget: RateBudget | None = None) -> Platfor
     """
     if platform == "shopify":
         return MockShopifyAdapter(budget)
+    if platform == "bigcommerce":
+        return MockBigCommerceAdapter(budget)
     raise UnsupportedPlatformError(
         f"platform {platform!r} is not connectable in this build "
         f"(supported: {sorted(SUPPORTED_PLATFORMS)})"

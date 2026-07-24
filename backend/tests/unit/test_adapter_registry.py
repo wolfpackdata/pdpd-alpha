@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from pdpd.adapters.bigcommerce import MockBigCommerceAdapter
 from pdpd.adapters.registry import (
     SUPPORTED_PLATFORMS,
     UnsupportedPlatformError,
@@ -20,10 +21,18 @@ def test_shopify_resolves_to_the_mock_adapter() -> None:
     assert "shopify" in SUPPORTED_PLATFORMS
 
 
+def test_bigcommerce_resolves_to_the_mock_adapter() -> None:
+    # M9 (ADR 0007): v1.0.0's second platform is connectable — one line in the registry, and the
+    # M1-M8 machinery runs against it unchanged.
+    adapter = build_adapter("bigcommerce")
+    assert isinstance(adapter, MockBigCommerceAdapter)
+    assert "bigcommerce" in SUPPORTED_PLATFORMS
+
+
 def test_unsupported_platform_is_refused_honestly() -> None:
-    # BigCommerce is specced (spec 04 §3) but its adapter lands in a later unit.
+    # WooCommerce is specced (spec 04 §4) but its adapter lands in a later build (ADR 0007).
     with pytest.raises(UnsupportedPlatformError):
-        build_adapter("bigcommerce")
+        build_adapter("woocommerce")
 
 
 def test_a_budget_is_passed_through() -> None:

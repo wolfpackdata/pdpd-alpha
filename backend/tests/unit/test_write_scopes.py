@@ -14,14 +14,27 @@ from __future__ import annotations
 
 import pytest
 
+from pdpd.adapters.bigcommerce.fixtures.generate import (
+    STORE_ACCOUNT_EMAIL as BIGCOMMERCE_STORE_EMAIL,
+)
 from pdpd.adapters.errors import ForbiddenScopeError
 from pdpd.adapters.interface import CAPABILITIES
 from pdpd.adapters.normalized import ConnectionScope, OAuthGrant
 from pdpd.adapters.registry import SUPPORTED_PLATFORMS, build_adapter
 from pdpd.adapters.shopify.adapter import SHOPIFY_WRITE_SCOPES
-from pdpd.adapters.shopify.fixtures.generate import STORE_ACCOUNT_EMAIL
+from pdpd.adapters.shopify.fixtures.generate import (
+    STORE_ACCOUNT_EMAIL as SHOPIFY_STORE_EMAIL,
+)
 
 pytestmark = pytest.mark.unit
+
+#: Each connectable platform's fixture store-account email — the identity ``connect_write`` checks.
+#: Kept beside the registry iteration so a platform added to the registry is covered here the day it
+#: lands (a platform absent from this map trips a KeyError rather than passing on a wrong identity).
+_STORE_EMAIL_BY_PLATFORM = {
+    "shopify": SHOPIFY_STORE_EMAIL,
+    "bigcommerce": BIGCOMMERCE_STORE_EMAIL,
+}
 
 
 def test_no_adapter_requests_a_theme_scope_on_any_platform() -> None:
@@ -72,7 +85,7 @@ def test_connect_write_refuses_a_theme_write_grant() -> None:
             adapter.connect_write(
                 OAuthGrant(
                     scope=ConnectionScope.WRITE,
-                    consenting_email=STORE_ACCOUNT_EMAIL,
+                    consenting_email=_STORE_EMAIL_BY_PLATFORM[platform],
                     granted_scopes=(*adapter.required_write_scopes(), "write_themes"),
                 )
             )
@@ -90,7 +103,7 @@ def test_connect_write_refuses_a_scope_outside_the_designated_surfaces() -> None
             adapter.connect_write(
                 OAuthGrant(
                     scope=ConnectionScope.WRITE,
-                    consenting_email=STORE_ACCOUNT_EMAIL,
+                    consenting_email=_STORE_EMAIL_BY_PLATFORM[platform],
                     granted_scopes=(*adapter.required_write_scopes(), "write_orders"),
                 )
             )
@@ -104,12 +117,13 @@ def test_connect_write_accepts_exactly_the_designated_surfaces() -> None:
     """
     for platform in sorted(SUPPORTED_PLATFORMS):
         adapter = build_adapter(platform)
+        email = _STORE_EMAIL_BY_PLATFORM[platform]
         grant = adapter.connect_write(
             OAuthGrant(
                 scope=ConnectionScope.WRITE,
-                consenting_email=STORE_ACCOUNT_EMAIL,
+                consenting_email=email,
                 granted_scopes=adapter.required_write_scopes(),
             )
         )
         assert grant.scope is ConnectionScope.WRITE
-        assert grant.identity_email == STORE_ACCOUNT_EMAIL
+        assert grant.identity_email == email

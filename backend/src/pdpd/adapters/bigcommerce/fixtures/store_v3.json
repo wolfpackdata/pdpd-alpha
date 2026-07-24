@@ -1,0 +1,3896 @@
+{
+  "api_version": "v3",
+  "store": {
+    "store_hash": "fixture01",
+    "domain": "store-fixture01.mybigcommerce.com",
+    "admin_email": "owner@aicoaching.wolfpackfixture.example",
+    "storefront_host": "shop.aicoaching.wolfpackfixture.example",
+    "control_panel_base_url": "https://store-fixture01.mybigcommerce.com/manage",
+    "app_client_id": 100
+  },
+  "products": [
+    {
+      "id": 1000,
+      "name": "Bosch Brake Pads 01",
+      "type": "physical",
+      "sku": "BC-000-0",
+      "description": "<p>The Bosch Brake Pads 01 fits a wide range of vehicles.</p><ul><li>OEM-grade brake pads</li><li>Backed by Bosch</li></ul>",
+      "brand_id": 10,
+      "brand_name": "Bosch",
+      "categories": [
+        100
+      ],
+      "category_names": [
+        "Brake Pads"
+      ],
+      "page_title": "Bosch Brake Pads 01 | Fixture Auto Parts",
+      "meta_description": "Buy the Bosch Brake Pads 01 \u2014 genuine Bosch quality.",
+      "meta_keywords": [
+        "brakes",
+        "ceramic"
+      ],
+      "search_keywords": "brakes,ceramic",
+      "layout_file": "custom-product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/bosch-brake-pads-01/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5000,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5001,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4000,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1000,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3000,
+          "product_id": 1000,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 0 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p000_0.jpg"
+        },
+        {
+          "id": 3001,
+          "product_id": 1000,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 0 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p000_1.jpg"
+        },
+        {
+          "id": 3002,
+          "product_id": 1000,
+          "is_thumbnail": false,
+          "sort_order": 2,
+          "description": "Product 0 image 3",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p000_2.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2000,
+          "product_id": 1000,
+          "sku": "BC-000-0",
+          "upc": "0800000000000",
+          "price": "19.99",
+          "inventory_level": 50,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1001,
+      "name": "Brembo Brake Rotors 01",
+      "type": "physical",
+      "sku": "BC-001-0",
+      "description": "<p>The Brembo Brake Rotors 01 fits a wide range of vehicles.</p><ul><li>OEM-grade brake rotors</li><li>Backed by Brembo</li></ul>",
+      "brand_id": 11,
+      "brand_name": "Brembo",
+      "categories": [
+        101
+      ],
+      "category_names": [
+        "Brake Rotors"
+      ],
+      "page_title": "Brembo Brake Rotors 01 | Fixture Auto Parts",
+      "meta_description": "Buy the Brembo Brake Rotors 01 \u2014 genuine Brembo quality.",
+      "meta_keywords": [
+        "brakes",
+        "rotor"
+      ],
+      "search_keywords": "brakes,rotor",
+      "layout_file": "product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/brembo-brake-rotors-01/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5010,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5011,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4010,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1001,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        },
+        {
+          "id": 4910,
+          "namespace": "partner_specs",
+          "key": "torque_nm",
+          "value": "95",
+          "permission_set": "app_only",
+          "resource_type": "product",
+          "resource_id": 1001,
+          "owner_client_id": 999,
+          "description": "Torque spec maintained by a partner integration."
+        }
+      ],
+      "images": [
+        {
+          "id": 3010,
+          "product_id": 1001,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 1 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p001_0.jpg"
+        },
+        {
+          "id": 3011,
+          "product_id": 1001,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 1 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p001_1.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2010,
+          "product_id": 1001,
+          "sku": "BC-001-0",
+          "upc": "0800000000010",
+          "price": "27.99",
+          "inventory_level": 40,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        },
+        {
+          "id": 2011,
+          "product_id": 1001,
+          "sku": "BC-001-1",
+          "upc": "0800000000011",
+          "price": "32.99",
+          "inventory_level": 39,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "V2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1002,
+      "name": "Fram Oil Filters 01",
+      "type": "physical",
+      "sku": "BC-002-0",
+      "description": "<p>The Fram Oil Filters 01 fits a wide range of vehicles.</p><ul><li>OEM-grade oil filters</li><li>Backed by Fram</li></ul>",
+      "brand_id": 12,
+      "brand_name": "Fram",
+      "categories": [
+        102
+      ],
+      "category_names": [
+        "Oil Filters"
+      ],
+      "page_title": "Fram Oil Filters 01 | Fixture Auto Parts",
+      "meta_description": "Buy the Fram Oil Filters 01 \u2014 genuine Fram quality.",
+      "meta_keywords": [
+        "filters",
+        "oil",
+        "maintenance"
+      ],
+      "search_keywords": "filters,oil,maintenance",
+      "layout_file": "custom-product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/fram-oil-filters-01/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5020,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5021,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4020,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1002,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3020,
+          "product_id": 1002,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 2 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p002_0.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2020,
+          "product_id": 1002,
+          "sku": "BC-002-0",
+          "upc": "0800000000020",
+          "price": "35.99",
+          "inventory_level": 30,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1003,
+      "name": "K&N Air Filters 01",
+      "type": "physical",
+      "sku": "BC-003-0",
+      "description": "<p>The K&N Air Filters 01 fits a wide range of vehicles.</p><ul><li>OEM-grade air filters</li><li>Backed by K&N</li></ul>",
+      "brand_id": 13,
+      "brand_name": "K&N",
+      "categories": [
+        103
+      ],
+      "category_names": [
+        "Air Filters"
+      ],
+      "page_title": "K&N Air Filters 01 | Fixture Auto Parts",
+      "meta_description": "Buy the K&N Air Filters 01 \u2014 genuine K&N quality.",
+      "meta_keywords": [
+        "filters",
+        "air",
+        "performance"
+      ],
+      "search_keywords": "filters,air,performance",
+      "layout_file": "product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/kandn-air-filters-01/",
+        "is_customized": false
+      },
+      "custom_fields": [],
+      "metafields": [],
+      "images": [
+        {
+          "id": 3030,
+          "product_id": 1003,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 3 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p003_0.jpg"
+        },
+        {
+          "id": 3031,
+          "product_id": 1003,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 3 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p003_1.jpg"
+        },
+        {
+          "id": 3032,
+          "product_id": 1003,
+          "is_thumbnail": false,
+          "sort_order": 2,
+          "description": "Product 3 image 3",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p003_2.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2030,
+          "product_id": 1003,
+          "sku": "BC-003-0",
+          "upc": "0800000000030",
+          "price": "43.99",
+          "inventory_level": 20,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1004,
+      "name": "NGK Spark Plugs 01",
+      "type": "physical",
+      "sku": "BC-004-0",
+      "description": "<p>The NGK Spark Plugs 01 fits a wide range of vehicles.</p><ul><li>OEM-grade spark plugs</li><li>Backed by NGK</li></ul>",
+      "brand_id": 14,
+      "brand_name": "NGK",
+      "categories": [
+        104
+      ],
+      "category_names": [
+        "Spark Plugs"
+      ],
+      "page_title": "NGK Spark Plugs 01 | Fixture Auto Parts",
+      "meta_description": "Buy the NGK Spark Plugs 01 \u2014 genuine NGK quality.",
+      "meta_keywords": [
+        "ignition",
+        "spark-plug"
+      ],
+      "search_keywords": "ignition,spark-plug",
+      "layout_file": "custom-product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/ngk-spark-plugs-01/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5040,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5041,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4040,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1004,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3040,
+          "product_id": 1004,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 4 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p004_0.jpg"
+        },
+        {
+          "id": 3041,
+          "product_id": 1004,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 4 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p004_1.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2040,
+          "product_id": 1004,
+          "sku": "BC-004-0",
+          "upc": "0800000000040",
+          "price": "51.99",
+          "inventory_level": 50,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1005,
+      "name": "Optima Batteries 01",
+      "type": "physical",
+      "sku": "BC-005-0",
+      "description": "<p>The Optima Batteries 01 fits a wide range of vehicles.</p><ul><li>OEM-grade batteries</li><li>Backed by Optima</li></ul>",
+      "brand_id": 15,
+      "brand_name": "Optima",
+      "categories": [
+        105
+      ],
+      "category_names": [
+        "Batteries"
+      ],
+      "page_title": "Optima Batteries 01 | Fixture Auto Parts",
+      "meta_description": "Buy the Optima Batteries 01 \u2014 genuine Optima quality.",
+      "meta_keywords": [
+        "electrical",
+        "battery"
+      ],
+      "search_keywords": "electrical,battery",
+      "layout_file": "product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/optima-batteries-01/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5050,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5051,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4050,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1005,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3050,
+          "product_id": 1005,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 5 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p005_0.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2050,
+          "product_id": 1005,
+          "sku": "BC-005-0",
+          "upc": "0800000000050",
+          "price": "59.99",
+          "inventory_level": 40,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        },
+        {
+          "id": 2051,
+          "product_id": 1005,
+          "sku": "BC-005-1",
+          "upc": "0800000000051",
+          "price": "64.99",
+          "inventory_level": 39,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "V2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1006,
+      "name": "Rain-X Wiper Blades 01",
+      "type": "physical",
+      "sku": "BC-006-0",
+      "description": "<p>The Rain-X Wiper Blades 01 fits a wide range of vehicles.</p><ul><li>OEM-grade wiper blades</li><li>Backed by Rain-X</li></ul>",
+      "brand_id": 16,
+      "brand_name": "Rain-X",
+      "categories": [
+        106
+      ],
+      "category_names": [
+        "Wiper Blades"
+      ],
+      "page_title": "Rain-X Wiper Blades 01 | Fixture Auto Parts",
+      "meta_description": "Buy the Rain-X Wiper Blades 01 \u2014 genuine Rain-X quality.",
+      "meta_keywords": [
+        "exterior",
+        "wipers"
+      ],
+      "search_keywords": "exterior,wipers",
+      "layout_file": "custom-product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/rain-x-wiper-blades-01/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5060,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5061,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4060,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1006,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3060,
+          "product_id": 1006,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 6 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p006_0.jpg"
+        },
+        {
+          "id": 3061,
+          "product_id": 1006,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 6 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p006_1.jpg"
+        },
+        {
+          "id": 3062,
+          "product_id": 1006,
+          "is_thumbnail": false,
+          "sort_order": 2,
+          "description": "Product 6 image 3",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p006_2.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2060,
+          "product_id": 1006,
+          "sku": "BC-006-0",
+          "upc": "0800000000060",
+          "price": "67.99",
+          "inventory_level": 30,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1007,
+      "name": "Bilstein Shock Absorbers 01",
+      "type": "physical",
+      "sku": "BC-007-0",
+      "description": "<p>The Bilstein Shock Absorbers 01 fits a wide range of vehicles.</p><ul><li>OEM-grade shock absorbers</li><li>Backed by Bilstein</li></ul>",
+      "brand_id": 17,
+      "brand_name": "Bilstein",
+      "categories": [
+        107
+      ],
+      "category_names": [
+        "Shock Absorbers"
+      ],
+      "page_title": "Bilstein Shock Absorbers 01 | Fixture Auto Parts",
+      "meta_description": "Buy the Bilstein Shock Absorbers 01 \u2014 genuine Bilstein quality.",
+      "meta_keywords": [],
+      "search_keywords": "",
+      "layout_file": "product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/bilstein-shock-absorbers-01/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5070,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5071,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4070,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1007,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3070,
+          "product_id": 1007,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 7 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p007_0.jpg"
+        },
+        {
+          "id": 3071,
+          "product_id": 1007,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 7 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p007_1.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2070,
+          "product_id": 1007,
+          "sku": "BC-007-0",
+          "upc": "0800000000070",
+          "price": "75.99",
+          "inventory_level": 20,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1008,
+      "name": "Denso Alternators 01",
+      "type": "physical",
+      "sku": "BC-008-0",
+      "description": "<p>The Denso Alternators 01 fits a wide range of vehicles.</p><ul><li>OEM-grade alternators</li><li>Backed by Denso</li></ul>",
+      "brand_id": 18,
+      "brand_name": "Denso",
+      "categories": [
+        108
+      ],
+      "category_names": [
+        "Alternators"
+      ],
+      "page_title": "Denso Alternators 01 | Fixture Auto Parts",
+      "meta_description": "Buy the Denso Alternators 01 \u2014 genuine Denso quality.",
+      "meta_keywords": [
+        "electrical",
+        "charging"
+      ],
+      "search_keywords": "electrical,charging",
+      "layout_file": "custom-product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/denso-alternators-01/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5080,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5081,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4080,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1008,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3080,
+          "product_id": 1008,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 8 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p008_0.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2080,
+          "product_id": 1008,
+          "sku": "BC-008-0",
+          "upc": "0800000000080",
+          "price": "83.99",
+          "inventory_level": 50,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1009,
+      "name": "Spectra Radiators 01",
+      "type": "physical",
+      "sku": "BC-009-0",
+      "description": "<p>The Spectra Radiators 01 fits a wide range of vehicles.</p><ul><li>OEM-grade radiators</li><li>Backed by Spectra</li></ul>",
+      "brand_id": 19,
+      "brand_name": "Spectra",
+      "categories": [
+        109
+      ],
+      "category_names": [
+        "Radiators"
+      ],
+      "page_title": "Spectra Radiators 01 | Fixture Auto Parts",
+      "meta_description": "Buy the Spectra Radiators 01 \u2014 genuine Spectra quality.",
+      "meta_keywords": [
+        "cooling",
+        "radiator"
+      ],
+      "search_keywords": "cooling,radiator",
+      "layout_file": "product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/spectra-radiators-01/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5090,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5091,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4090,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1009,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3090,
+          "product_id": 1009,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 9 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p009_0.jpg"
+        },
+        {
+          "id": 3091,
+          "product_id": 1009,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 9 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p009_1.jpg"
+        },
+        {
+          "id": 3092,
+          "product_id": 1009,
+          "is_thumbnail": false,
+          "sort_order": 2,
+          "description": "Product 9 image 3",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p009_2.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2090,
+          "product_id": 1009,
+          "sku": "BC-009-0",
+          "upc": "0800000000090",
+          "price": "91.99",
+          "inventory_level": 40,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        },
+        {
+          "id": 2091,
+          "product_id": 1009,
+          "sku": "BC-009-1",
+          "upc": "0800000000091",
+          "price": "96.99",
+          "inventory_level": 39,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "V2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1010,
+      "name": "Bosch Brake Pads 02",
+      "type": "physical",
+      "sku": "BC-010-0",
+      "description": "<p>The Bosch Brake Pads 02 fits a wide range of vehicles.</p><ul><li>OEM-grade brake pads</li><li>Backed by Bosch</li></ul>",
+      "brand_id": 10,
+      "brand_name": "Bosch",
+      "categories": [
+        100
+      ],
+      "category_names": [
+        "Brake Pads"
+      ],
+      "page_title": "Bosch Brake Pads 02 | Fixture Auto Parts",
+      "meta_description": "Buy the Bosch Brake Pads 02 \u2014 genuine Bosch quality.",
+      "meta_keywords": [
+        "brakes",
+        "ceramic"
+      ],
+      "search_keywords": "brakes,ceramic",
+      "layout_file": "custom-product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/bosch-brake-pads-02/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5100,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5101,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4100,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1010,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3100,
+          "product_id": 1010,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 10 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p010_0.jpg"
+        },
+        {
+          "id": 3101,
+          "product_id": 1010,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 10 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p010_1.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2100,
+          "product_id": 1010,
+          "sku": "BC-010-0",
+          "upc": "0800000000100",
+          "price": "19.99",
+          "inventory_level": 30,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1011,
+      "name": "Brembo Brake Rotors 02",
+      "type": "physical",
+      "sku": "BC-011-0",
+      "description": "<p>The Brembo Brake Rotors 02 fits a wide range of vehicles.</p><ul><li>OEM-grade brake rotors</li><li>Backed by Brembo</li></ul>",
+      "brand_id": 11,
+      "brand_name": "Brembo",
+      "categories": [
+        101
+      ],
+      "category_names": [
+        "Brake Rotors"
+      ],
+      "page_title": "Brembo Brake Rotors 02 | Fixture Auto Parts",
+      "meta_description": "Buy the Brembo Brake Rotors 02 \u2014 genuine Brembo quality.",
+      "meta_keywords": [
+        "brakes",
+        "rotor"
+      ],
+      "search_keywords": "brakes,rotor",
+      "layout_file": "product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/brembo-brake-rotors-02/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5110,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5111,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4110,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1011,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3110,
+          "product_id": 1011,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 11 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p011_0.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2110,
+          "product_id": 1011,
+          "sku": "BC-011-0",
+          "upc": "0800000000110",
+          "price": "27.99",
+          "inventory_level": 20,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1012,
+      "name": "Fram Oil Filters 02",
+      "type": "physical",
+      "sku": "BC-012-0",
+      "description": "<p>The Fram Oil Filters 02 fits a wide range of vehicles.</p><ul><li>OEM-grade oil filters</li><li>Backed by Fram</li></ul>",
+      "brand_id": 12,
+      "brand_name": "Fram",
+      "categories": [
+        102
+      ],
+      "category_names": [
+        "Oil Filters"
+      ],
+      "page_title": "Fram Oil Filters 02 | Fixture Auto Parts",
+      "meta_description": "Buy the Fram Oil Filters 02 \u2014 genuine Fram quality.",
+      "meta_keywords": [
+        "filters",
+        "oil",
+        "maintenance"
+      ],
+      "search_keywords": "filters,oil,maintenance",
+      "layout_file": "custom-product.html",
+      "is_visible": false,
+      "custom_url": null,
+      "custom_fields": [],
+      "metafields": [],
+      "images": [
+        {
+          "id": 3120,
+          "product_id": 1012,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 12 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p012_0.jpg"
+        },
+        {
+          "id": 3121,
+          "product_id": 1012,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 12 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p012_1.jpg"
+        },
+        {
+          "id": 3122,
+          "product_id": 1012,
+          "is_thumbnail": false,
+          "sort_order": 2,
+          "description": "Product 12 image 3",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p012_2.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2120,
+          "product_id": 1012,
+          "sku": "BC-012-0",
+          "upc": "0800000000120",
+          "price": "35.99",
+          "inventory_level": 50,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1013,
+      "name": "K&N Air Filters 02",
+      "type": "physical",
+      "sku": "BC-013-0",
+      "description": "<p>The K&N Air Filters 02 fits a wide range of vehicles.</p><ul><li>OEM-grade air filters</li><li>Backed by K&N</li></ul>",
+      "brand_id": 13,
+      "brand_name": "K&N",
+      "categories": [
+        103
+      ],
+      "category_names": [
+        "Air Filters"
+      ],
+      "page_title": "K&N Air Filters 02 | Fixture Auto Parts",
+      "meta_description": "Buy the K&N Air Filters 02 \u2014 genuine K&N quality.",
+      "meta_keywords": [
+        "filters",
+        "air",
+        "performance"
+      ],
+      "search_keywords": "filters,air,performance",
+      "layout_file": "product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/kandn-air-filters-02/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5130,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5131,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4130,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1013,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3130,
+          "product_id": 1013,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 13 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p013_0.jpg"
+        },
+        {
+          "id": 3131,
+          "product_id": 1013,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 13 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p013_1.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2130,
+          "product_id": 1013,
+          "sku": "BC-013-0",
+          "upc": "0800000000130",
+          "price": "43.99",
+          "inventory_level": 40,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1014,
+      "name": "NGK Spark Plugs 02",
+      "type": "physical",
+      "sku": "BC-014-0",
+      "description": "<p>The NGK Spark Plugs 02 fits a wide range of vehicles.</p><ul><li>OEM-grade spark plugs</li><li>Backed by NGK</li></ul>",
+      "brand_id": 14,
+      "brand_name": "NGK",
+      "categories": [
+        104
+      ],
+      "category_names": [
+        "Spark Plugs"
+      ],
+      "page_title": "NGK Spark Plugs 02 | Fixture Auto Parts",
+      "meta_description": "Buy the NGK Spark Plugs 02 \u2014 genuine NGK quality.",
+      "meta_keywords": [
+        "ignition",
+        "spark-plug"
+      ],
+      "search_keywords": "ignition,spark-plug",
+      "layout_file": "custom-product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/ngk-spark-plugs-02/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5140,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5141,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4140,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1014,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3140,
+          "product_id": 1014,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 14 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p014_0.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2140,
+          "product_id": 1014,
+          "sku": "BC-014-0",
+          "upc": "0800000000140",
+          "price": "51.99",
+          "inventory_level": 30,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        },
+        {
+          "id": 2141,
+          "product_id": 1014,
+          "sku": "BC-014-1",
+          "upc": "0800000000141",
+          "price": "56.99",
+          "inventory_level": 29,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "V2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1015,
+      "name": "Optima Batteries 02",
+      "type": "physical",
+      "sku": "BC-015-0",
+      "description": "<p>The Optima Batteries 02 fits a wide range of vehicles.</p><ul><li>OEM-grade batteries</li><li>Backed by Optima</li></ul>",
+      "brand_id": 15,
+      "brand_name": "Optima",
+      "categories": [
+        105
+      ],
+      "category_names": [
+        "Batteries"
+      ],
+      "page_title": "Optima Batteries 02 | Fixture Auto Parts",
+      "meta_description": "Buy the Optima Batteries 02 \u2014 genuine Optima quality.",
+      "meta_keywords": [
+        "electrical",
+        "battery"
+      ],
+      "search_keywords": "electrical,battery",
+      "layout_file": "product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/optima-batteries-02/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5150,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5151,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4150,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1015,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3150,
+          "product_id": 1015,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 15 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p015_0.jpg"
+        },
+        {
+          "id": 3151,
+          "product_id": 1015,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 15 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p015_1.jpg"
+        },
+        {
+          "id": 3152,
+          "product_id": 1015,
+          "is_thumbnail": false,
+          "sort_order": 2,
+          "description": "Product 15 image 3",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p015_2.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2150,
+          "product_id": 1015,
+          "sku": "BC-015-0",
+          "upc": "0800000000150",
+          "price": "59.99",
+          "inventory_level": 20,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1016,
+      "name": "Rain-X Wiper Blades 02",
+      "type": "physical",
+      "sku": "BC-016-0",
+      "description": "<p>The Rain-X Wiper Blades 02 fits a wide range of vehicles.</p><ul><li>OEM-grade wiper blades</li><li>Backed by Rain-X</li></ul>",
+      "brand_id": 16,
+      "brand_name": "Rain-X",
+      "categories": [
+        106
+      ],
+      "category_names": [
+        "Wiper Blades"
+      ],
+      "page_title": "Rain-X Wiper Blades 02 | Fixture Auto Parts",
+      "meta_description": "Buy the Rain-X Wiper Blades 02 \u2014 genuine Rain-X quality.",
+      "meta_keywords": [
+        "exterior",
+        "wipers"
+      ],
+      "search_keywords": "exterior,wipers",
+      "layout_file": "custom-product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/rain-x-wiper-blades-02/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5160,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5161,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4160,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1016,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3160,
+          "product_id": 1016,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 16 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p016_0.jpg"
+        },
+        {
+          "id": 3161,
+          "product_id": 1016,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 16 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p016_1.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2160,
+          "product_id": 1016,
+          "sku": "BC-016-0",
+          "upc": "0800000000160",
+          "price": "67.99",
+          "inventory_level": 50,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1017,
+      "name": "Bilstein Shock Absorbers 02",
+      "type": "physical",
+      "sku": "BC-017-0",
+      "description": "<p>The Bilstein Shock Absorbers 02 fits a wide range of vehicles.</p><ul><li>OEM-grade shock absorbers</li><li>Backed by Bilstein</li></ul>",
+      "brand_id": 17,
+      "brand_name": "Bilstein",
+      "categories": [
+        107
+      ],
+      "category_names": [
+        "Shock Absorbers"
+      ],
+      "page_title": "Bilstein Shock Absorbers 02 | Fixture Auto Parts",
+      "meta_description": "Buy the Bilstein Shock Absorbers 02 \u2014 genuine Bilstein quality.",
+      "meta_keywords": [
+        "suspension",
+        "ride"
+      ],
+      "search_keywords": "suspension,ride",
+      "layout_file": "product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/bilstein-shock-absorbers-02/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5170,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5171,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4170,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1017,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3170,
+          "product_id": 1017,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 17 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p017_0.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2170,
+          "product_id": 1017,
+          "sku": "BC-017-0",
+          "upc": "0800000000170",
+          "price": "75.99",
+          "inventory_level": 40,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1018,
+      "name": "Denso Alternators 02",
+      "type": "physical",
+      "sku": "BC-018-0",
+      "description": "<p>The Denso Alternators 02 fits a wide range of vehicles.</p><ul><li>OEM-grade alternators</li><li>Backed by Denso</li></ul>",
+      "brand_id": 18,
+      "brand_name": "Denso",
+      "categories": [
+        108
+      ],
+      "category_names": [
+        "Alternators"
+      ],
+      "page_title": "Denso Alternators 02 | Fixture Auto Parts",
+      "meta_description": "Buy the Denso Alternators 02 \u2014 genuine Denso quality.",
+      "meta_keywords": [
+        "electrical",
+        "charging"
+      ],
+      "search_keywords": "electrical,charging",
+      "layout_file": "custom-product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/denso-alternators-02/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5180,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5181,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4180,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1018,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3180,
+          "product_id": 1018,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 18 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p018_0.jpg"
+        },
+        {
+          "id": 3181,
+          "product_id": 1018,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 18 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p018_1.jpg"
+        },
+        {
+          "id": 3182,
+          "product_id": 1018,
+          "is_thumbnail": false,
+          "sort_order": 2,
+          "description": "Product 18 image 3",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p018_2.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2180,
+          "product_id": 1018,
+          "sku": "BC-018-0",
+          "upc": "0800000000180",
+          "price": "83.99",
+          "inventory_level": 30,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1019,
+      "name": "Spectra Radiators 02",
+      "type": "physical",
+      "sku": "BC-019-0",
+      "description": "<p>The Spectra Radiators 02 fits a wide range of vehicles.</p><ul><li>OEM-grade radiators</li><li>Backed by Spectra</li></ul>",
+      "brand_id": 19,
+      "brand_name": "Spectra",
+      "categories": [
+        109
+      ],
+      "category_names": [
+        "Radiators"
+      ],
+      "page_title": "Spectra Radiators 02 | Fixture Auto Parts",
+      "meta_description": "Buy the Spectra Radiators 02 \u2014 genuine Spectra quality.",
+      "meta_keywords": [],
+      "search_keywords": "",
+      "layout_file": "product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/spectra-radiators-02/",
+        "is_customized": false
+      },
+      "custom_fields": [],
+      "metafields": [],
+      "images": [
+        {
+          "id": 3190,
+          "product_id": 1019,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 19 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p019_0.jpg"
+        },
+        {
+          "id": 3191,
+          "product_id": 1019,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 19 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p019_1.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2190,
+          "product_id": 1019,
+          "sku": "BC-019-0",
+          "upc": "0800000000190",
+          "price": "91.99",
+          "inventory_level": 20,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1020,
+      "name": "Bosch Brake Pads 03",
+      "type": "physical",
+      "sku": "BC-020-0",
+      "description": "<p>The Bosch Brake Pads 03 fits a wide range of vehicles.</p><ul><li>OEM-grade brake pads</li><li>Backed by Bosch</li></ul>",
+      "brand_id": 10,
+      "brand_name": "Bosch",
+      "categories": [
+        100
+      ],
+      "category_names": [
+        "Brake Pads"
+      ],
+      "page_title": "Bosch Brake Pads 03 | Fixture Auto Parts",
+      "meta_description": "Buy the Bosch Brake Pads 03 \u2014 genuine Bosch quality.",
+      "meta_keywords": [
+        "brakes",
+        "ceramic"
+      ],
+      "search_keywords": "brakes,ceramic",
+      "layout_file": "custom-product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/bosch-brake-pads-03/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5200,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5201,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4200,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1020,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3200,
+          "product_id": 1020,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 20 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p020_0.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2200,
+          "product_id": 1020,
+          "sku": "BC-020-0",
+          "upc": "0800000000200",
+          "price": "19.99",
+          "inventory_level": 50,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1021,
+      "name": "Brembo Brake Rotors 03",
+      "type": "physical",
+      "sku": "BC-021-0",
+      "description": "<p>The Brembo Brake Rotors 03 fits a wide range of vehicles.</p><ul><li>OEM-grade brake rotors</li><li>Backed by Brembo</li></ul>",
+      "brand_id": 11,
+      "brand_name": "Brembo",
+      "categories": [
+        101
+      ],
+      "category_names": [
+        "Brake Rotors"
+      ],
+      "page_title": "Brembo Brake Rotors 03 | Fixture Auto Parts",
+      "meta_description": "Buy the Brembo Brake Rotors 03 \u2014 genuine Brembo quality.",
+      "meta_keywords": [
+        "brakes",
+        "rotor"
+      ],
+      "search_keywords": "brakes,rotor",
+      "layout_file": "product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/brembo-brake-rotors-03/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5210,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5211,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4210,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1021,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3210,
+          "product_id": 1021,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 21 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p021_0.jpg"
+        },
+        {
+          "id": 3211,
+          "product_id": 1021,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 21 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p021_1.jpg"
+        },
+        {
+          "id": 3212,
+          "product_id": 1021,
+          "is_thumbnail": false,
+          "sort_order": 2,
+          "description": "Product 21 image 3",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p021_2.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2210,
+          "product_id": 1021,
+          "sku": "BC-021-0",
+          "upc": "0800000000210",
+          "price": "27.99",
+          "inventory_level": 40,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1022,
+      "name": "Fram Oil Filters 03",
+      "type": "physical",
+      "sku": "BC-022-0",
+      "description": "<p>The Fram Oil Filters 03 fits a wide range of vehicles.</p><ul><li>OEM-grade oil filters</li><li>Backed by Fram</li></ul>",
+      "brand_id": 12,
+      "brand_name": "Fram",
+      "categories": [
+        102
+      ],
+      "category_names": [
+        "Oil Filters"
+      ],
+      "page_title": "Fram Oil Filters 03 | Fixture Auto Parts",
+      "meta_description": "Buy the Fram Oil Filters 03 \u2014 genuine Fram quality.",
+      "meta_keywords": [
+        "filters",
+        "oil",
+        "maintenance"
+      ],
+      "search_keywords": "filters,oil,maintenance",
+      "layout_file": "custom-product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/fram-oil-filters-03/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5220,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5221,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4220,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1022,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3220,
+          "product_id": 1022,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 22 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p022_0.jpg"
+        },
+        {
+          "id": 3221,
+          "product_id": 1022,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 22 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p022_1.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2220,
+          "product_id": 1022,
+          "sku": "BC-022-0",
+          "upc": "0800000000220",
+          "price": "35.99",
+          "inventory_level": 30,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        },
+        {
+          "id": 2221,
+          "product_id": 1022,
+          "sku": "BC-022-1",
+          "upc": "0800000000221",
+          "price": "40.99",
+          "inventory_level": 29,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "V2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1023,
+      "name": "K&N Air Filters 03",
+      "type": "physical",
+      "sku": "BC-023-0",
+      "description": "<p>The K&N Air Filters 03 fits a wide range of vehicles.</p><ul><li>OEM-grade air filters</li><li>Backed by K&N</li></ul>",
+      "brand_id": 13,
+      "brand_name": "K&N",
+      "categories": [
+        103
+      ],
+      "category_names": [
+        "Air Filters"
+      ],
+      "page_title": "K&N Air Filters 03 | Fixture Auto Parts",
+      "meta_description": "Buy the K&N Air Filters 03 \u2014 genuine K&N quality.",
+      "meta_keywords": [
+        "filters",
+        "air",
+        "performance"
+      ],
+      "search_keywords": "filters,air,performance",
+      "layout_file": "product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/kandn-air-filters-03/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5230,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5231,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4230,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1023,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3230,
+          "product_id": 1023,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 23 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p023_0.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2230,
+          "product_id": 1023,
+          "sku": "BC-023-0",
+          "upc": "0800000000230",
+          "price": "43.99",
+          "inventory_level": 20,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1024,
+      "name": "NGK Spark Plugs 03",
+      "type": "physical",
+      "sku": "BC-024-0",
+      "description": "<p>The NGK Spark Plugs 03 fits a wide range of vehicles.</p><ul><li>OEM-grade spark plugs</li><li>Backed by NGK</li></ul>",
+      "brand_id": 14,
+      "brand_name": "NGK",
+      "categories": [
+        104
+      ],
+      "category_names": [
+        "Spark Plugs"
+      ],
+      "page_title": "NGK Spark Plugs 03 | Fixture Auto Parts",
+      "meta_description": "Buy the NGK Spark Plugs 03 \u2014 genuine NGK quality.",
+      "meta_keywords": [
+        "ignition",
+        "spark-plug"
+      ],
+      "search_keywords": "ignition,spark-plug",
+      "layout_file": "custom-product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/ngk-spark-plugs-03/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5240,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5241,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4240,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1024,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3240,
+          "product_id": 1024,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 24 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p024_0.jpg"
+        },
+        {
+          "id": 3241,
+          "product_id": 1024,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 24 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p024_1.jpg"
+        },
+        {
+          "id": 3242,
+          "product_id": 1024,
+          "is_thumbnail": false,
+          "sort_order": 2,
+          "description": "Product 24 image 3",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p024_2.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2240,
+          "product_id": 1024,
+          "sku": "BC-024-0",
+          "upc": "0800000000240",
+          "price": "51.99",
+          "inventory_level": 50,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1025,
+      "name": "Optima Batteries 03",
+      "type": "physical",
+      "sku": "BC-025-0",
+      "description": "<p>The Optima Batteries 03 fits a wide range of vehicles.</p><ul><li>OEM-grade batteries</li><li>Backed by Optima</li></ul>",
+      "brand_id": 15,
+      "brand_name": "Optima",
+      "categories": [
+        105
+      ],
+      "category_names": [
+        "Batteries"
+      ],
+      "page_title": "Optima Batteries 03 | Fixture Auto Parts",
+      "meta_description": "Buy the Optima Batteries 03 \u2014 genuine Optima quality.",
+      "meta_keywords": [
+        "electrical",
+        "battery"
+      ],
+      "search_keywords": "electrical,battery",
+      "layout_file": "product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/optima-batteries-03/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5250,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5251,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4250,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1025,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3250,
+          "product_id": 1025,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 25 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p025_0.jpg"
+        },
+        {
+          "id": 3251,
+          "product_id": 1025,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 25 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p025_1.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2250,
+          "product_id": 1025,
+          "sku": "BC-025-0",
+          "upc": "0800000000250",
+          "price": "59.99",
+          "inventory_level": 40,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1026,
+      "name": "Rain-X Wiper Blades 03",
+      "type": "physical",
+      "sku": "BC-026-0",
+      "description": "<p>The Rain-X Wiper Blades 03 fits a wide range of vehicles.</p><ul><li>OEM-grade wiper blades</li><li>Backed by Rain-X</li></ul>",
+      "brand_id": 16,
+      "brand_name": "Rain-X",
+      "categories": [
+        106
+      ],
+      "category_names": [
+        "Wiper Blades"
+      ],
+      "page_title": "Rain-X Wiper Blades 03 | Fixture Auto Parts",
+      "meta_description": "Buy the Rain-X Wiper Blades 03 \u2014 genuine Rain-X quality.",
+      "meta_keywords": [
+        "exterior",
+        "wipers"
+      ],
+      "search_keywords": "exterior,wipers",
+      "layout_file": "custom-product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/rain-x-wiper-blades-03/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5260,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5261,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4260,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1026,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3260,
+          "product_id": 1026,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 26 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p026_0.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2260,
+          "product_id": 1026,
+          "sku": "BC-026-0",
+          "upc": "0800000000260",
+          "price": "67.99",
+          "inventory_level": 30,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1027,
+      "name": "Bilstein Shock Absorbers 03",
+      "type": "physical",
+      "sku": "BC-027-0",
+      "description": "<p>The Bilstein Shock Absorbers 03 fits a wide range of vehicles.</p><ul><li>OEM-grade shock absorbers</li><li>Backed by Bilstein</li></ul>",
+      "brand_id": 17,
+      "brand_name": "Bilstein",
+      "categories": [
+        107
+      ],
+      "category_names": [
+        "Shock Absorbers"
+      ],
+      "page_title": "Bilstein Shock Absorbers 03 | Fixture Auto Parts",
+      "meta_description": "Buy the Bilstein Shock Absorbers 03 \u2014 genuine Bilstein quality.",
+      "meta_keywords": [
+        "suspension",
+        "ride"
+      ],
+      "search_keywords": "suspension,ride",
+      "layout_file": "product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/bilstein-shock-absorbers-03/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5270,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5271,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4270,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1027,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3270,
+          "product_id": 1027,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 27 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p027_0.jpg"
+        },
+        {
+          "id": 3271,
+          "product_id": 1027,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 27 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p027_1.jpg"
+        },
+        {
+          "id": 3272,
+          "product_id": 1027,
+          "is_thumbnail": false,
+          "sort_order": 2,
+          "description": "Product 27 image 3",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p027_2.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2270,
+          "product_id": 1027,
+          "sku": "BC-027-0",
+          "upc": "0800000000270",
+          "price": "75.99",
+          "inventory_level": 20,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        },
+        {
+          "id": 2271,
+          "product_id": 1027,
+          "sku": "BC-027-1",
+          "upc": "0800000000271",
+          "price": "80.99",
+          "inventory_level": 19,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "V2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1028,
+      "name": "Denso Alternators 03",
+      "type": "physical",
+      "sku": "BC-028-0",
+      "description": "<p>The Denso Alternators 03 fits a wide range of vehicles.</p><ul><li>OEM-grade alternators</li><li>Backed by Denso</li></ul>",
+      "brand_id": 18,
+      "brand_name": "Denso",
+      "categories": [
+        108
+      ],
+      "category_names": [
+        "Alternators"
+      ],
+      "page_title": "Denso Alternators 03 | Fixture Auto Parts",
+      "meta_description": "Buy the Denso Alternators 03 \u2014 genuine Denso quality.",
+      "meta_keywords": [
+        "electrical",
+        "charging"
+      ],
+      "search_keywords": "electrical,charging",
+      "layout_file": "custom-product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/denso-alternators-03/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5280,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5281,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4280,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1028,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3280,
+          "product_id": 1028,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 28 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p028_0.jpg"
+        },
+        {
+          "id": 3281,
+          "product_id": 1028,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 28 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p028_1.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2280,
+          "product_id": 1028,
+          "sku": "BC-028-0",
+          "upc": "0800000000280",
+          "price": "83.99",
+          "inventory_level": 50,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1029,
+      "name": "Spectra Radiators 03",
+      "type": "physical",
+      "sku": "BC-029-0",
+      "description": "<p>The Spectra Radiators 03 fits a wide range of vehicles.</p><ul><li>OEM-grade radiators</li><li>Backed by Spectra</li></ul>",
+      "brand_id": 19,
+      "brand_name": "Spectra",
+      "categories": [
+        109
+      ],
+      "category_names": [
+        "Radiators"
+      ],
+      "page_title": "Spectra Radiators 03 | Fixture Auto Parts",
+      "meta_description": "Buy the Spectra Radiators 03 \u2014 genuine Spectra quality.",
+      "meta_keywords": [
+        "cooling",
+        "radiator"
+      ],
+      "search_keywords": "cooling,radiator",
+      "layout_file": "product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/spectra-radiators-03/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5290,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5291,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4290,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1029,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3290,
+          "product_id": 1029,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 29 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p029_0.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2290,
+          "product_id": 1029,
+          "sku": "BC-029-0",
+          "upc": "0800000000290",
+          "price": "91.99",
+          "inventory_level": 40,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1030,
+      "name": "Bosch Brake Pads 04",
+      "type": "physical",
+      "sku": "BC-030-0",
+      "description": "<p>The Bosch Brake Pads 04 fits a wide range of vehicles.</p><ul><li>OEM-grade brake pads</li><li>Backed by Bosch</li></ul>",
+      "brand_id": 10,
+      "brand_name": "Bosch",
+      "categories": [
+        100
+      ],
+      "category_names": [
+        "Brake Pads"
+      ],
+      "page_title": "Bosch Brake Pads 04 | Fixture Auto Parts",
+      "meta_description": "Buy the Bosch Brake Pads 04 \u2014 genuine Bosch quality.",
+      "meta_keywords": [
+        "brakes",
+        "ceramic"
+      ],
+      "search_keywords": "brakes,ceramic",
+      "layout_file": "custom-product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/bosch-brake-pads-04/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5300,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5301,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4300,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1030,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3300,
+          "product_id": 1030,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 30 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p030_0.jpg"
+        },
+        {
+          "id": 3301,
+          "product_id": 1030,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 30 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p030_1.jpg"
+        },
+        {
+          "id": 3302,
+          "product_id": 1030,
+          "is_thumbnail": false,
+          "sort_order": 2,
+          "description": "Product 30 image 3",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p030_2.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2300,
+          "product_id": 1030,
+          "sku": "BC-030-0",
+          "upc": "0800000000300",
+          "price": "19.99",
+          "inventory_level": 30,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1031,
+      "name": "Brembo Brake Rotors 04",
+      "type": "physical",
+      "sku": "BC-031-0",
+      "description": "<p>The Brembo Brake Rotors 04 fits a wide range of vehicles.</p><ul><li>OEM-grade brake rotors</li><li>Backed by Brembo</li></ul>",
+      "brand_id": 11,
+      "brand_name": "Brembo",
+      "categories": [
+        101
+      ],
+      "category_names": [
+        "Brake Rotors"
+      ],
+      "page_title": "Brembo Brake Rotors 04 | Fixture Auto Parts",
+      "meta_description": "Buy the Brembo Brake Rotors 04 \u2014 genuine Brembo quality.",
+      "meta_keywords": [
+        "brakes",
+        "rotor"
+      ],
+      "search_keywords": "brakes,rotor",
+      "layout_file": "product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/brembo-brake-rotors-04/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5310,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5311,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4310,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1031,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3310,
+          "product_id": 1031,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 31 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p031_0.jpg"
+        },
+        {
+          "id": 3311,
+          "product_id": 1031,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 31 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p031_1.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2310,
+          "product_id": 1031,
+          "sku": "BC-031-0",
+          "upc": "0800000000310",
+          "price": "27.99",
+          "inventory_level": 20,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1032,
+      "name": "Fram Oil Filters 04",
+      "type": "physical",
+      "sku": "BC-032-0",
+      "description": "<p>The Fram Oil Filters 04 fits a wide range of vehicles.</p><ul><li>OEM-grade oil filters</li><li>Backed by Fram</li></ul>",
+      "brand_id": 12,
+      "brand_name": "Fram",
+      "categories": [
+        102
+      ],
+      "category_names": [
+        "Oil Filters"
+      ],
+      "page_title": "Fram Oil Filters 04 | Fixture Auto Parts",
+      "meta_description": "Buy the Fram Oil Filters 04 \u2014 genuine Fram quality.",
+      "meta_keywords": [
+        "filters",
+        "oil",
+        "maintenance"
+      ],
+      "search_keywords": "filters,oil,maintenance",
+      "layout_file": "custom-product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/fram-oil-filters-04/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5320,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5321,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4320,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1032,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3320,
+          "product_id": 1032,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 32 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p032_0.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2320,
+          "product_id": 1032,
+          "sku": "BC-032-0",
+          "upc": "0800000000320",
+          "price": "35.99",
+          "inventory_level": 50,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 1033,
+      "name": "K&N Air Filters 04",
+      "type": "physical",
+      "sku": "BC-033-0",
+      "description": "<p>The K&N Air Filters 04 fits a wide range of vehicles.</p><ul><li>OEM-grade air filters</li><li>Backed by K&N</li></ul>",
+      "brand_id": 13,
+      "brand_name": "K&N",
+      "categories": [
+        103
+      ],
+      "category_names": [
+        "Air Filters"
+      ],
+      "page_title": "K&N Air Filters 04 | Fixture Auto Parts",
+      "meta_description": "Buy the K&N Air Filters 04 \u2014 genuine K&N quality.",
+      "meta_keywords": [
+        "filters",
+        "air",
+        "performance"
+      ],
+      "search_keywords": "filters,air,performance",
+      "layout_file": "product.html",
+      "is_visible": true,
+      "custom_url": {
+        "url": "/kandn-air-filters-04/",
+        "is_customized": false
+      },
+      "custom_fields": [
+        {
+          "id": 5330,
+          "name": "Material",
+          "value": "Ceramic composite"
+        },
+        {
+          "id": 5331,
+          "name": "Warranty (months)",
+          "value": "24"
+        }
+      ],
+      "metafields": [
+        {
+          "id": 4330,
+          "namespace": "custom",
+          "key": "long_description",
+          "value": "<p>Extended manufacturer copy candidate for the description field.</p>",
+          "permission_set": "read",
+          "resource_type": "product",
+          "resource_id": 1033,
+          "owner_client_id": 100,
+          "description": "Extended manufacturer copy."
+        }
+      ],
+      "images": [
+        {
+          "id": 3330,
+          "product_id": 1033,
+          "is_thumbnail": true,
+          "sort_order": 0,
+          "description": "Product 33 image 1",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p033_0.jpg"
+        },
+        {
+          "id": 3331,
+          "product_id": 1033,
+          "is_thumbnail": false,
+          "sort_order": 1,
+          "description": "Product 33 image 2",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p033_1.jpg"
+        },
+        {
+          "id": 3332,
+          "product_id": 1033,
+          "is_thumbnail": false,
+          "sort_order": 2,
+          "description": "Product 33 image 3",
+          "url_standard": "https://shop.aicoaching.wolfpackfixture.example/product_images/p033_2.jpg"
+        }
+      ],
+      "variants": [
+        {
+          "id": 2330,
+          "product_id": 1033,
+          "sku": "BC-033-0",
+          "upc": "0800000000330",
+          "price": "43.99",
+          "inventory_level": 40,
+          "option_values": [
+            {
+              "option_display_name": "Title",
+              "label": "Default"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "theme_stylesheets": [
+    "/* fixture stencil theme base.css */\n.productView { font-family: system-ui, sans-serif; }\n.productView-title { font-size: 1.5rem; font-weight: 600; }\n.productView-description { line-height: 1.6; color: #222; }\n",
+    "/* fixture stencil theme components.css */\n.productView-image img { max-width: 100%; }\n.productView-description li { margin: 0.25rem 0; }\n"
+  ],
+  "reports": {
+    "30d": {
+      "BC-001-0": {
+        "revenue": {
+          "amount": "55.98",
+          "currencyCode": "USD"
+        },
+        "units": 2,
+        "visits": 42
+      },
+      "BC-001-1": {
+        "revenue": {
+          "amount": "98.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "visits": 53
+      },
+      "BC-002-0": {
+        "revenue": {
+          "amount": "143.96",
+          "currencyCode": "USD"
+        },
+        "units": 4,
+        "visits": 64
+      },
+      "BC-003-0": {
+        "revenue": {
+          "amount": "219.95",
+          "currencyCode": "USD"
+        },
+        "units": 5,
+        "visits": 75
+      },
+      "BC-004-0": {
+        "revenue": {
+          "amount": "311.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "visits": 86
+      },
+      "BC-005-0": {
+        "revenue": {
+          "amount": "419.93",
+          "currencyCode": "USD"
+        },
+        "units": 7,
+        "visits": 97
+      },
+      "BC-005-1": {
+        "revenue": {
+          "amount": "64.99",
+          "currencyCode": "USD"
+        },
+        "units": 1,
+        "visits": 31
+      },
+      "BC-006-0": {
+        "revenue": {
+          "amount": "135.98",
+          "currencyCode": "USD"
+        },
+        "units": 2,
+        "visits": 42
+      },
+      "BC-008-0": {
+        "revenue": {
+          "amount": "335.96",
+          "currencyCode": "USD"
+        },
+        "units": 4,
+        "visits": 64
+      },
+      "BC-009-0": {
+        "revenue": {
+          "amount": "459.95",
+          "currencyCode": "USD"
+        },
+        "units": 5,
+        "visits": 75
+      },
+      "BC-009-1": {
+        "revenue": {
+          "amount": "581.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "visits": 86
+      },
+      "BC-010-0": {
+        "revenue": {
+          "amount": "139.93",
+          "currencyCode": "USD"
+        },
+        "units": 7,
+        "visits": 97
+      },
+      "BC-011-0": {
+        "revenue": {
+          "amount": "27.99",
+          "currencyCode": "USD"
+        },
+        "units": 1,
+        "visits": 31
+      },
+      "BC-012-0": {
+        "revenue": {
+          "amount": "71.98",
+          "currencyCode": "USD"
+        },
+        "units": 2,
+        "visits": 42
+      },
+      "BC-013-0": {
+        "revenue": {
+          "amount": "131.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "visits": 53
+      },
+      "BC-014-0": {
+        "revenue": {
+          "amount": "207.96",
+          "currencyCode": "USD"
+        },
+        "units": 4,
+        "visits": 64
+      },
+      "BC-015-0": {
+        "revenue": {
+          "amount": "359.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "visits": 86
+      },
+      "BC-016-0": {
+        "revenue": {
+          "amount": "475.93",
+          "currencyCode": "USD"
+        },
+        "units": 7,
+        "visits": 97
+      },
+      "BC-017-0": {
+        "revenue": {
+          "amount": "75.99",
+          "currencyCode": "USD"
+        },
+        "units": 1,
+        "visits": 31
+      },
+      "BC-018-0": {
+        "revenue": {
+          "amount": "167.98",
+          "currencyCode": "USD"
+        },
+        "units": 2,
+        "visits": 42
+      },
+      "BC-019-0": {
+        "revenue": {
+          "amount": "275.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "visits": 53
+      },
+      "BC-020-0": {
+        "revenue": {
+          "amount": "79.96",
+          "currencyCode": "USD"
+        },
+        "units": 4,
+        "visits": 64
+      },
+      "BC-021-0": {
+        "revenue": {
+          "amount": "139.95",
+          "currencyCode": "USD"
+        },
+        "units": 5,
+        "visits": 75
+      },
+      "BC-022-0": {
+        "revenue": {
+          "amount": "215.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "visits": 86
+      },
+      "BC-023-0": {
+        "revenue": {
+          "amount": "43.99",
+          "currencyCode": "USD"
+        },
+        "units": 1,
+        "visits": 31
+      },
+      "BC-024-0": {
+        "revenue": {
+          "amount": "103.98",
+          "currencyCode": "USD"
+        },
+        "units": 2,
+        "visits": 42
+      },
+      "BC-025-0": {
+        "revenue": {
+          "amount": "179.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "visits": 53
+      },
+      "BC-026-0": {
+        "revenue": {
+          "amount": "271.96",
+          "currencyCode": "USD"
+        },
+        "units": 4,
+        "visits": 64
+      },
+      "BC-027-0": {
+        "revenue": {
+          "amount": "379.95",
+          "currencyCode": "USD"
+        },
+        "units": 5,
+        "visits": 75
+      },
+      "BC-027-1": {
+        "revenue": {
+          "amount": "485.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "visits": 86
+      },
+      "BC-028-0": {
+        "revenue": {
+          "amount": "587.93",
+          "currencyCode": "USD"
+        },
+        "units": 7,
+        "visits": 97
+      },
+      "BC-029-0": {
+        "revenue": {
+          "amount": "91.99",
+          "currencyCode": "USD"
+        },
+        "units": 1,
+        "visits": 31
+      },
+      "BC-031-0": {
+        "revenue": {
+          "amount": "83.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "visits": 53
+      },
+      "BC-032-0": {
+        "revenue": {
+          "amount": "143.96",
+          "currencyCode": "USD"
+        },
+        "units": 4,
+        "visits": 64
+      },
+      "BC-033-0": {
+        "revenue": {
+          "amount": "219.95",
+          "currencyCode": "USD"
+        },
+        "units": 5,
+        "visits": 75
+      }
+    },
+    "90d": {
+      "BC-001-0": {
+        "revenue": {
+          "amount": "167.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "visits": 86
+      },
+      "BC-001-1": {
+        "revenue": {
+          "amount": "296.91",
+          "currencyCode": "USD"
+        },
+        "units": 9,
+        "visits": 119
+      },
+      "BC-002-0": {
+        "revenue": {
+          "amount": "431.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "visits": 152
+      },
+      "BC-003-0": {
+        "revenue": {
+          "amount": "703.84",
+          "currencyCode": "USD"
+        },
+        "units": 16,
+        "visits": 196
+      },
+      "BC-004-0": {
+        "revenue": {
+          "amount": "987.81",
+          "currencyCode": "USD"
+        },
+        "units": 19,
+        "visits": 229
+      },
+      "BC-005-0": {
+        "revenue": {
+          "amount": "1319.78",
+          "currencyCode": "USD"
+        },
+        "units": 22,
+        "visits": 262
+      },
+      "BC-005-1": {
+        "revenue": {
+          "amount": "194.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "visits": 53
+      },
+      "BC-006-0": {
+        "revenue": {
+          "amount": "407.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "visits": 86
+      },
+      "BC-008-0": {
+        "revenue": {
+          "amount": "1007.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "visits": 152
+      },
+      "BC-009-0": {
+        "revenue": {
+          "amount": "1471.84",
+          "currencyCode": "USD"
+        },
+        "units": 16,
+        "visits": 196
+      },
+      "BC-009-1": {
+        "revenue": {
+          "amount": "1842.81",
+          "currencyCode": "USD"
+        },
+        "units": 19,
+        "visits": 229
+      },
+      "BC-010-0": {
+        "revenue": {
+          "amount": "439.78",
+          "currencyCode": "USD"
+        },
+        "units": 22,
+        "visits": 262
+      },
+      "BC-011-0": {
+        "revenue": {
+          "amount": "83.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "visits": 53
+      },
+      "BC-012-0": {
+        "revenue": {
+          "amount": "215.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "visits": 86
+      },
+      "BC-013-0": {
+        "revenue": {
+          "amount": "395.91",
+          "currencyCode": "USD"
+        },
+        "units": 9,
+        "visits": 119
+      },
+      "BC-014-0": {
+        "revenue": {
+          "amount": "623.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "visits": 152
+      },
+      "BC-015-0": {
+        "revenue": {
+          "amount": "1139.81",
+          "currencyCode": "USD"
+        },
+        "units": 19,
+        "visits": 229
+      },
+      "BC-016-0": {
+        "revenue": {
+          "amount": "1495.78",
+          "currencyCode": "USD"
+        },
+        "units": 22,
+        "visits": 262
+      },
+      "BC-017-0": {
+        "revenue": {
+          "amount": "227.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "visits": 53
+      },
+      "BC-018-0": {
+        "revenue": {
+          "amount": "503.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "visits": 86
+      },
+      "BC-019-0": {
+        "revenue": {
+          "amount": "827.91",
+          "currencyCode": "USD"
+        },
+        "units": 9,
+        "visits": 119
+      },
+      "BC-020-0": {
+        "revenue": {
+          "amount": "239.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "visits": 152
+      },
+      "BC-021-0": {
+        "revenue": {
+          "amount": "447.84",
+          "currencyCode": "USD"
+        },
+        "units": 16,
+        "visits": 196
+      },
+      "BC-022-0": {
+        "revenue": {
+          "amount": "683.81",
+          "currencyCode": "USD"
+        },
+        "units": 19,
+        "visits": 229
+      },
+      "BC-023-0": {
+        "revenue": {
+          "amount": "131.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "visits": 53
+      },
+      "BC-024-0": {
+        "revenue": {
+          "amount": "311.94",
+          "currencyCode": "USD"
+        },
+        "units": 6,
+        "visits": 86
+      },
+      "BC-025-0": {
+        "revenue": {
+          "amount": "539.91",
+          "currencyCode": "USD"
+        },
+        "units": 9,
+        "visits": 119
+      },
+      "BC-026-0": {
+        "revenue": {
+          "amount": "815.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "visits": 152
+      },
+      "BC-027-0": {
+        "revenue": {
+          "amount": "1215.84",
+          "currencyCode": "USD"
+        },
+        "units": 16,
+        "visits": 196
+      },
+      "BC-027-1": {
+        "revenue": {
+          "amount": "1538.81",
+          "currencyCode": "USD"
+        },
+        "units": 19,
+        "visits": 229
+      },
+      "BC-028-0": {
+        "revenue": {
+          "amount": "1847.78",
+          "currencyCode": "USD"
+        },
+        "units": 22,
+        "visits": 262
+      },
+      "BC-029-0": {
+        "revenue": {
+          "amount": "275.97",
+          "currencyCode": "USD"
+        },
+        "units": 3,
+        "visits": 53
+      },
+      "BC-031-0": {
+        "revenue": {
+          "amount": "251.91",
+          "currencyCode": "USD"
+        },
+        "units": 9,
+        "visits": 119
+      },
+      "BC-032-0": {
+        "revenue": {
+          "amount": "431.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "visits": 152
+      },
+      "BC-033-0": {
+        "revenue": {
+          "amount": "703.84",
+          "currencyCode": "USD"
+        },
+        "units": 16,
+        "visits": 196
+      }
+    },
+    "365d": {
+      "BC-000-0": {
+        "revenue": {
+          "amount": "239.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "visits": 152
+      },
+      "BC-001-0": {
+        "revenue": {
+          "amount": "699.75",
+          "currencyCode": "USD"
+        },
+        "units": 25,
+        "visits": 295
+      },
+      "BC-001-1": {
+        "revenue": {
+          "amount": "1220.63",
+          "currencyCode": "USD"
+        },
+        "units": 37,
+        "visits": 427
+      },
+      "BC-002-0": {
+        "revenue": {
+          "amount": "1799.50",
+          "currencyCode": "USD"
+        },
+        "units": 50,
+        "visits": 570
+      },
+      "BC-003-0": {
+        "revenue": {
+          "amount": "2727.38",
+          "currencyCode": "USD"
+        },
+        "units": 62,
+        "visits": 702
+      },
+      "BC-004-0": {
+        "revenue": {
+          "amount": "3899.25",
+          "currencyCode": "USD"
+        },
+        "units": 75,
+        "visits": 845
+      },
+      "BC-005-0": {
+        "revenue": {
+          "amount": "5219.13",
+          "currencyCode": "USD"
+        },
+        "units": 87,
+        "visits": 977
+      },
+      "BC-005-1": {
+        "revenue": {
+          "amount": "779.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "visits": 152
+      },
+      "BC-006-0": {
+        "revenue": {
+          "amount": "1699.75",
+          "currencyCode": "USD"
+        },
+        "units": 25,
+        "visits": 295
+      },
+      "BC-007-0": {
+        "revenue": {
+          "amount": "2811.63",
+          "currencyCode": "USD"
+        },
+        "units": 37,
+        "visits": 427
+      },
+      "BC-008-0": {
+        "revenue": {
+          "amount": "4199.50",
+          "currencyCode": "USD"
+        },
+        "units": 50,
+        "visits": 570
+      },
+      "BC-009-0": {
+        "revenue": {
+          "amount": "5703.38",
+          "currencyCode": "USD"
+        },
+        "units": 62,
+        "visits": 702
+      },
+      "BC-009-1": {
+        "revenue": {
+          "amount": "7274.25",
+          "currencyCode": "USD"
+        },
+        "units": 75,
+        "visits": 845
+      },
+      "BC-010-0": {
+        "revenue": {
+          "amount": "1739.13",
+          "currencyCode": "USD"
+        },
+        "units": 87,
+        "visits": 977
+      },
+      "BC-011-0": {
+        "revenue": {
+          "amount": "335.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "visits": 152
+      },
+      "BC-012-0": {
+        "revenue": {
+          "amount": "899.75",
+          "currencyCode": "USD"
+        },
+        "units": 25,
+        "visits": 295
+      },
+      "BC-013-0": {
+        "revenue": {
+          "amount": "1627.63",
+          "currencyCode": "USD"
+        },
+        "units": 37,
+        "visits": 427
+      },
+      "BC-014-0": {
+        "revenue": {
+          "amount": "2599.50",
+          "currencyCode": "USD"
+        },
+        "units": 50,
+        "visits": 570
+      },
+      "BC-014-1": {
+        "revenue": {
+          "amount": "3533.38",
+          "currencyCode": "USD"
+        },
+        "units": 62,
+        "visits": 702
+      },
+      "BC-015-0": {
+        "revenue": {
+          "amount": "4499.25",
+          "currencyCode": "USD"
+        },
+        "units": 75,
+        "visits": 845
+      },
+      "BC-016-0": {
+        "revenue": {
+          "amount": "5915.13",
+          "currencyCode": "USD"
+        },
+        "units": 87,
+        "visits": 977
+      },
+      "BC-017-0": {
+        "revenue": {
+          "amount": "911.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "visits": 152
+      },
+      "BC-018-0": {
+        "revenue": {
+          "amount": "2099.75",
+          "currencyCode": "USD"
+        },
+        "units": 25,
+        "visits": 295
+      },
+      "BC-019-0": {
+        "revenue": {
+          "amount": "3403.63",
+          "currencyCode": "USD"
+        },
+        "units": 37,
+        "visits": 427
+      },
+      "BC-020-0": {
+        "revenue": {
+          "amount": "999.50",
+          "currencyCode": "USD"
+        },
+        "units": 50,
+        "visits": 570
+      },
+      "BC-021-0": {
+        "revenue": {
+          "amount": "1735.38",
+          "currencyCode": "USD"
+        },
+        "units": 62,
+        "visits": 702
+      },
+      "BC-022-0": {
+        "revenue": {
+          "amount": "2699.25",
+          "currencyCode": "USD"
+        },
+        "units": 75,
+        "visits": 845
+      },
+      "BC-022-1": {
+        "revenue": {
+          "amount": "3566.13",
+          "currencyCode": "USD"
+        },
+        "units": 87,
+        "visits": 977
+      },
+      "BC-023-0": {
+        "revenue": {
+          "amount": "527.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "visits": 152
+      },
+      "BC-024-0": {
+        "revenue": {
+          "amount": "1299.75",
+          "currencyCode": "USD"
+        },
+        "units": 25,
+        "visits": 295
+      },
+      "BC-025-0": {
+        "revenue": {
+          "amount": "2219.63",
+          "currencyCode": "USD"
+        },
+        "units": 37,
+        "visits": 427
+      },
+      "BC-026-0": {
+        "revenue": {
+          "amount": "3399.50",
+          "currencyCode": "USD"
+        },
+        "units": 50,
+        "visits": 570
+      },
+      "BC-027-0": {
+        "revenue": {
+          "amount": "4711.38",
+          "currencyCode": "USD"
+        },
+        "units": 62,
+        "visits": 702
+      },
+      "BC-027-1": {
+        "revenue": {
+          "amount": "6074.25",
+          "currencyCode": "USD"
+        },
+        "units": 75,
+        "visits": 845
+      },
+      "BC-028-0": {
+        "revenue": {
+          "amount": "7307.13",
+          "currencyCode": "USD"
+        },
+        "units": 87,
+        "visits": 977
+      },
+      "BC-029-0": {
+        "revenue": {
+          "amount": "1103.88",
+          "currencyCode": "USD"
+        },
+        "units": 12,
+        "visits": 152
+      },
+      "BC-030-0": {
+        "revenue": {
+          "amount": "499.75",
+          "currencyCode": "USD"
+        },
+        "units": 25,
+        "visits": 295
+      },
+      "BC-031-0": {
+        "revenue": {
+          "amount": "1035.63",
+          "currencyCode": "USD"
+        },
+        "units": 37,
+        "visits": 427
+      },
+      "BC-032-0": {
+        "revenue": {
+          "amount": "1799.50",
+          "currencyCode": "USD"
+        },
+        "units": 50,
+        "visits": 570
+      },
+      "BC-033-0": {
+        "revenue": {
+          "amount": "2727.38",
+          "currencyCode": "USD"
+        },
+        "units": 62,
+        "visits": 702
+      }
+    }
+  }
+}

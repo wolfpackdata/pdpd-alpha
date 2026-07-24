@@ -480,38 +480,60 @@ def mapped_write_payloads(mapped: dict[str, str], candidate_fields: dict) -> lis
     return _write_payloads(mapped, candidate_fields)
 
 
-def _native_original(product: NormalizedProduct, address: str) -> str | None:
-    """The pre-read value of a native write address, or ``None`` if the read doesn't expose it.
+def _native_original(
+    product: NormalizedProduct,
+    field: PdpField,
+    address: str,
+    native_addresses: frozenset[str],
+) -> str | None:
+    """The pre-read value of a *native* write address, or ``None`` if the read can't expose it.
 
-    ``None`` is the honest answer for a metafield address — its current value is not carried on
-    the normalized read, so pdpd has nothing to restore it *to* (D-016). Returning ``None``
-    rather than ``""`` keeps "no original captured" distinguishable from "the original was
-    empty", which is what lets :func:`_restore` be driven off the capture alone.
+    Driven off the write's **normalized field** and the adapter's **declared** ``native_addresses``
+    — never off hardcoded per-platform address strings. The address vocabulary differs by platform
+    (Shopify's ``seo.description`` / ``tags`` vs BigCommerce's ``meta_description`` /
+    ``search_keywords``), but both normalize to the same pdpd fields, so capturing off the field
+    rolls every adapter's native writes back the same way and a new platform can't silently
+    reintroduce a partial-restore gap (the M9 regression this replaced: a BigCommerce
+    ``seo_description`` / ``tags`` write was left un-restored on auto-revert because only Shopify's
+    address strings were recognized).
+
+    ``None`` is the honest answer for a metafield address (D-016): it is absent from
+    ``native_addresses``, its current value is not carried on the normalized read, so pdpd has
+    nothing to restore it *to*. Returning ``None`` rather than ``""`` keeps "no original captured"
+    distinguishable from "the original was empty", which is what lets :func:`_restore` be driven
+    off the capture alone.
     """
-    if address in ("descriptionHtml", "description"):
+    if address not in native_addresses:
+        return None  # a metafield / non-native address — the normalized read doesn't carry it
+    if field is PdpField.DESCRIPTION:
         return product.description_html or ""
-    if address == "seo.title":
-        return product.seo_title or ""
-    if address == "seo.description":
+    if field is PdpField.SEO_DESCRIPTION:
         return product.seo_description or ""
-    if address == "tags":
+    if field is PdpField.TAGS:
         return ", ".join(product.tags)
     return None
 
 
 def _field_originals(
-    product: NormalizedProduct, payloads: list[MappedFieldWrite]
+    product: NormalizedProduct,
+    payloads: list[MappedFieldWrite],
+    native_addresses: frozenset[str],
 ) -> dict[str, str]:
     """Pre-read original values keyed by platform address, for rollback / auto-revert.
 
     **The single source of truth for what can be restored.** An address appears here if and only
-    if the normalized read exposed its pre-read value; :func:`_restore` restores exactly these
+    if it is a native field the normalized read exposed; :func:`_restore` restores exactly these
     and nothing else. Addresses the read cannot expose (metafields, D-016) are simply absent —
-    there is no second allowlist that could drift out of step with this one.
+    there is no second allowlist that could drift out of step with this one. ``native_addresses``
+    is the adapter's own declaration
+    (:attr:`~pdpd.adapters.normalized.Capabilities.native_addresses`), so this capture is
+    platform-neutral — it does not know or care which platform it is restoring.
     """
     originals: dict[str, str] = {}
     for payload in payloads:
-        original = _native_original(product, payload.platform_address)
+        original = _native_original(
+            product, payload.field, payload.platform_address, native_addresses
+        )
         if original is not None:
             originals[payload.platform_address] = original
     return originals
@@ -756,7 +778,7 @@ def publish_pdp(
         )
 
     # 5. Field-scoped write of mapped fields only — ordered with rollback (spec 01 §8a).
-    originals = _field_originals(product, payloads)
+    originals = _field_originals(product, payloads, adapter.capabilities().native_addresses)
     written: list[MappedFieldWrite] = []
     try:
         for payload in payloads:

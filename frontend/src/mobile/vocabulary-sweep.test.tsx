@@ -90,6 +90,13 @@ describe("mobile rendered-DOM vocabulary sweep (D-023)", () => {
       const url = typeof input === "string" ? input : (input as Request).url;
       if (url.includes("/changed-products")) return jsonResponse(CHANGED);
       if (url.endsWith("/versions")) return jsonResponse(VERSIONS);
+      // The single-version fetch (`/versions/{id}`) that backs the in-app viewer.
+      if (url.endsWith("/versions/v-base")) {
+        return jsonResponse({
+          ...VERSIONS[0],
+          fields: { description: "original body" },
+        });
+      }
       if (url.includes(`/bulk-runs/${RUN_ID}/revert`)) {
         return jsonResponse(
           {
@@ -115,6 +122,14 @@ describe("mobile rendered-DOM vocabulary sweep (D-023)", () => {
     // The history cards author the kind/provenance codes into words.
     await waitFor(() => expect(screen.getByText(/original \(before pdpd\)/i)).toBeInTheDocument());
     expect(screen.getByText(/put back an earlier version/i)).toBeInTheDocument();
+
+    // Open the baseline version in the in-app viewer — the viewer bar must author the kind too, not
+    // echo the raw code. Render `{viewing.kind}` raw again and this assertion (and the sweep) go red.
+    await userEvent.click(screen.getAllByRole("button", { name: /^view$/i })[0]);
+    await waitFor(() =>
+      expect(screen.getByRole("dialog", { name: /view only/i })).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/view only — original \(before pdpd\)/i)).toBeInTheDocument();
 
     // Drive the batch revert so the batch-state callout renders too.
     await userEvent.click(screen.getByRole("button", { name: /revert whole run/i }));

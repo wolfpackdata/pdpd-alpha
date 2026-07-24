@@ -218,7 +218,7 @@ function PdpDetail({
       {viewing && (
         <div className="m-viewer" role="dialog" aria-label="Version contents (view only)">
           <div className="m-viewer__bar">
-            <span>View only — {viewing.kind}</span>
+            <span>View only — {versionKindCopy(viewing.kind, viewing.provenance)}</span>
             <button type="button" className="m-back" onClick={() => setViewing(null)}>
               Close
             </button>

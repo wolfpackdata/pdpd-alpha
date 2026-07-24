@@ -56,8 +56,41 @@ def test_taxonomy_enumerates_native_fields_only() -> None:
     assert tax["tags"] == ["brakes", "ceramic"]
     assert tax["product_types"] == ["Brake Pads", "Brake Rotors", "Oil Filters"]
     assert tax["vendors"] == ["Bosch", "Brembo", "Fram"]
-    # Collections category is present but empty for platforms that do not surface membership.
+    # These facts carry no collection membership, so the enumerated list is empty — a measured
+    # absence, not a fabricated one (a platform that surfaces none, or products in no collection).
     assert tax["collections"] == []
+
+
+def test_taxonomy_enumerates_collections_when_products_carry_them() -> None:
+    """Issue #80: catalog_dimensions.taxonomy['collections'] is enumerated from the scan.
+
+    **Counterfactual:** revert ``compute_dimensions`` to the hard-coded ``collections: []`` and this
+    fails — the taxonomy no longer carries the membership the adapter surfaced.
+    """
+    facts = (
+        ProductFacts(
+            platform_product_id="p1",
+            template_ref="default",
+            tags=(),
+            product_type="Brake Pads",
+            vendor="Bosch",
+            url=None,
+            pdp_count=1,
+            collections=("Braking", "Sale"),
+        ),
+        ProductFacts(
+            platform_product_id="p2",
+            template_ref="default",
+            tags=(),
+            product_type="Oil Filters",
+            vendor="Fram",
+            url=None,
+            pdp_count=1,
+            collections=("Braking",),  # shared department → de-duplicated in the enumeration
+        ),
+    )
+    tax = compute_dimensions(facts, (TemplateVariant("default", 2),)).taxonomy
+    assert tax["collections"] == ["Braking", "Sale"]  # sorted, de-duplicated
 
 
 def test_buckets_are_weighted_by_pdp_count_and_ordered() -> None:

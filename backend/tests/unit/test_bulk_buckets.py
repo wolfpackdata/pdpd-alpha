@@ -227,8 +227,9 @@ def _assert_no_unmeasured_finding(plan) -> None:
 def test_the_fallback_announcement_names_only_dimensions_pdpd_measured():
     """A finding about a dimension pdpd never read is a fabrication, not a measurement.
 
-    Collection membership is the live case: pdpd ingests none (issue #80), so the announcement must
-    report it as unavailable rather than assert that collections do not split the catalog.
+    Collection membership is the live case here: these pages carry no collection membership, so the
+    announcement must report it as unavailable rather than assert that collections do not split the
+    catalog.
     """
     pages = [
         _page(url="https://s.example/products/a", template_ref="pagefly"),

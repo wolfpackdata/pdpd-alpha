@@ -32,6 +32,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from pdpd.adapters.errors import AdapterError, RateBudgetExceeded
+from pdpd.adapters.normalized import Capabilities, RateLimitModel
 from pdpd.db.models.bulk import BulkBucket, BulkBucketMember, BulkRun, SavedBulkAction
 from pdpd.db.models.catalog import CatalogDimensions, Pdp
 from pdpd.db.models.versions import PdpVersion
@@ -1172,14 +1173,21 @@ def test_collect_page_facts_reads_the_measured_index(gated_run):
 
 
 class _FakeProduct:
-    def __init__(self, *, tags=(), vendor=None, product_type=None):
+    def __init__(self, *, tags=(), vendor=None, product_type=None, collections=()):
         self.tags = tuple(tags)
         self.vendor = vendor
         self.product_type = product_type
+        self.collections = tuple(collections)
 
 
 class _FakeAdapter:
-    """Reads the recorded taxonomy, or raises whatever the test told it to for a given product."""
+    """Reads the recorded taxonomy, or raises whatever the test told it to for a given product.
+
+    Declares ``surfaces_collection_membership=False``: these taxonomy/failure tests exercise the
+    tags/vendor path and the read-failure semantics, not collection membership, so the double stays
+    on the "platform does not surface collections" branch of ``collect_page_facts`` (#80) — the
+    honest declaration for a double that carries no membership.
+    """
 
     def __init__(self, products, raises=None):
         self._products = products
@@ -1191,6 +1199,21 @@ class _FakeAdapter:
         if platform_product_id in self._raises:
             raise self._raises[platform_product_id]
         return self._products[platform_product_id]
+
+    def capabilities(self):
+        return Capabilities(
+            platform="fake",
+            api_version="v1",
+            kpi_set=frozenset(),
+            metafield_semantics="none",
+            native_addresses=frozenset(),
+            rate_limit_model=RateLimitModel.UNKNOWN,
+            supports_proof_query=False,
+            supports_theme_css_read=False,
+            write_scopes=(),
+            media_append_only=True,
+            surfaces_collection_membership=False,
+        )
 
 
 def test_a_deleted_product_contributes_no_taxonomy_and_disqualifies_its_dimension(gated_run):

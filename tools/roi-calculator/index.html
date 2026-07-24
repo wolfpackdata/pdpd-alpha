@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pdpd ROI calculator</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="app">
+      <h1>What pdpd is worth to you</h1>
+      <span class="sub">Your PDP workload, in your own numbers. Every figure below is your input or arithmetic on it.</span>
+    </header>
+
+    <div class="layout">
+      <!-- INPUTS -->
+      <aside class="panel inputs" aria-label="Your numbers">
+        <h2>Your numbers</h2>
+
+        <div class="field">
+          <label for="in-people">People doing PDP work</label>
+          <input id="in-people" type="number" min="0" step="1">
+        </div>
+        <div class="field">
+          <label for="in-hours">Hours per person per week on PDP work</label>
+          <input id="in-hours" type="number" min="0" step="1">
+        </div>
+        <div class="field">
+          <label for="in-cost">Fully-loaded hourly cost</label>
+          <input id="in-cost" type="number" min="0" step="1">
+          <span class="hint">Loaded — wages, taxes, benefits, overhead. Not salary.</span>
+        </div>
+        <div class="field">
+          <label for="in-stores">Number of stores</label>
+          <input id="in-stores" type="number" min="0" step="1">
+        </div>
+        <div class="field">
+          <label for="in-pdps">PDPs published per month</label>
+          <input id="in-pdps" type="number" min="0" step="100">
+          <span class="hint">Your real monthly volume. Defaults to the worked example.</span>
+        </div>
+
+        <div class="multiplier">
+          <div class="top">
+            <span class="name">Productivity multiplier</span>
+            <span class="val" id="mult-val">3×</span>
+          </div>
+          <input id="in-mult" type="range" min="1.5" max="6" step="0.1">
+          <div class="scale"><span>1.5×</span><span>6×</span></div>
+          <span class="hint">Drag it. The whole page rests on this one number.</span>
+        </div>
+
+        <div class="pricing">
+          <span class="tag">Placeholder pricing</span>
+          <div class="field">
+            <label for="in-tier">Subscription per store / month</label>
+            <input id="in-tier" type="number" min="0" step="10">
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label for="in-meter">Meter per published PDP</label>
+            <input id="in-meter" type="number" min="0" step="0.001">
+            <span class="hint">Not final pricing — edit both to your quote.</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- RESULTS -->
+      <section class="results" aria-label="Your result">
+        <div class="toggle" role="tablist" aria-label="Framing">
+          <button id="tab-capacity" role="tab">Capacity gain</button>
+          <button id="tab-cost" role="tab">Cost avoidance</button>
+        </div>
+
+        <div class="headline" id="headline">
+          <div class="claim" id="hl-claim"></div>
+          <div class="big" id="hl-big"></div>
+          <div class="unit" id="hl-unit"></div>
+          <div class="secondary" id="hl-secondary"></div>
+        </div>
+
+        <div class="panel breakdown">
+          <h3 id="bd-title"></h3>
+          <table class="grid"><tbody id="bd-body"></tbody></table>
+        </div>
+
+        <div class="notes">
+          <div class="note meter" id="note-meter"></div>
+          <div class="note" id="note-pricing"></div>
+        </div>
+
+        <div class="panel assumptions">
+          <h3>Assumptions, stated</h3>
+          <ul id="assumptions"></ul>
+        </div>
+
+        <div class="actions">
+          <button id="btn-share">Copy shareable link</button>
+          <button id="btn-print">Print / save as PDF</button>
+          <button id="btn-reset">Reset to example</button>
+          <span class="copied" id="copied" hidden>Link copied.</span>
+        </div>
+      </section>
+    </div>
+
+    <footer class="app">
+      A customer-facing sales tool. It shares nothing with pdpd's internal financial model —
+      no costs, no margins — only the published price, shown here as an editable placeholder.
+      Math lives in <code>calc.js</code>; this page reads it.
+    </footer>
+  </div>
+
+  <script src="calc.js"></script>
+  <script src="ui.js"></script>
+</body>
+</html>

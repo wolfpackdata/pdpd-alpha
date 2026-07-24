@@ -128,7 +128,9 @@ describe("MobilePdps — revert (the sole mobile write)", () => {
     await userEvent.click(await screen.findByText("Trail Runner 12"));
     await userEvent.click(await screen.findByRole("button", { name: /revert whole run/i }));
 
-    await waitFor(() => expect(screen.getByTestId("batch-status")).toHaveTextContent(/succeeded/i));
+    // The callout shows the merchant's word ("Done"), never the raw server state code (D-023).
+    await waitFor(() => expect(screen.getByTestId("batch-status")).toHaveTextContent(/done/i));
+    expect(screen.getByTestId("batch-status")).not.toHaveTextContent("succeeded");
     expect(calls.some((u) => u.includes(`/bulk-runs/${RUN_ID}/revert`))).toBe(true);
   });
 });

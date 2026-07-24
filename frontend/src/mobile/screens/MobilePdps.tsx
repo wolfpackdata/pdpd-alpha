@@ -13,7 +13,7 @@ import {
   type Version,
   type VersionContent,
 } from "../../api/versions";
-import { revertOutcomeCopy } from "../copy";
+import { jobStateCopy, revertOutcomeCopy, versionKindCopy } from "../copy";
 
 interface Props {
   storeId: string;
@@ -160,8 +160,8 @@ function PdpDetail({
       )}
       {batch && (
         <p className="m-callout" role="status" data-testid="batch-status">
-          Batch revert {batch.state}: {batch.reverted} reverted, {batch.already_reverted} already,{" "}
-          {batch.failed} need review.
+          Batch revert — {jobStateCopy(batch.state)}: {batch.reverted} reverted,{" "}
+          {batch.already_reverted} already, {batch.failed} need review.
         </p>
       )}
 
@@ -170,9 +170,8 @@ function PdpDetail({
           <li key={v.version_id} className="m-card">
             <div className="m-card__head m-card__head--static">
               <span className="m-card__title">
-                {v.kind}
+                {versionKindCopy(v.kind, v.provenance)}
                 {v.is_live ? " · live" : ""}
-                {v.provenance === "revert_of" ? " · revert" : ""}
               </span>
               <span className="m-tagline">{new Date(v.created_at).toLocaleString()}</span>
             </div>

@@ -42,6 +42,16 @@ the scannable one.
   existing M4/issue-#56 backend operation) are surfaced on the phone; both carry the full M4
   semantics (append-only, media stays, **no billable event** — asserted on `credit_ledger`) and are
   visible in the jobs/activity surface.
+  **Rendered-DOM vocabulary sweep + the headline acceptance flow (D-023/D-025):** the mobile
+  history card and the batch-revert callout now render every server code — a version `kind`, a job
+  `state`, a provenance — through client-authored copy (`versionKindCopy`/`jobStateCopy`), pinned by
+  a **rendered-DOM** vocabulary sweep (`frontend/src/mobile/vocabulary-sweep.test.tsx`) that goes red
+  if a raw code reaches the merchant; and issue #109's on-the-road headline journey — check catalog
+  revenue → open a teammate's metrics access (admin) → spot a bad batch → **revert the whole run from
+  the phone** — is driven to batch-revert **completion** over a real cluster in
+  `tests/acceptance/test_m10_mobile.py`, with the four guarantees (every page appended a `revert_of`
+  version, zero credit debits across the batch, media untouched, activity log carries it) measured
+  off the rows.
 - **The BigCommerce adapter, the F2 connection-proof ladder on platform two, and conformance on
   both platforms (M9):** the second platform through the *same* interface the Shopify adapter
   implements, proving ADR 0001's binding claim that a platform is a plugin — measured by how little

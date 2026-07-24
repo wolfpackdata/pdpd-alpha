@@ -1,7 +1,9 @@
 // The mobile client's copy — authored here from the server's machine-readable codes (D-023). The
 // server never sends a merchant a sentence; it sends a `reason` code and the numbers, and this
 // module turns a code into the words a person reads. A vocabulary sweep runs over the *rendered*
-// DOM (see MobileApp.test.tsx), so these strings are the ones under test, not server text.
+// DOM of the mobile screens (see vocabulary-sweep.test.tsx) and fails if a raw server code
+// (a version `kind`, a job `state`, a provenance) reaches the merchant — so these strings are the
+// ones under test, not server text.
 
 /** The coded refusal the server-side mobile scope returns for an out-of-scope request. */
 export const MOBILE_SCOPE_FORBIDDEN = "mobile_scope_forbidden";
@@ -59,6 +61,19 @@ export function jobStateCopy(state: string): string {
     default:
       return state;
   }
+}
+
+/**
+ * A version's `kind` + `provenance` code → the merchant's label for a history card. The mobile
+ * history renders this, never the raw code (D-023) — it mirrors the desktop version manager's
+ * `versionLabel`: the client owns the words the merchant reads.
+ */
+export function versionKindCopy(kind: string, provenance: string): string {
+  if (kind === "baseline") return "Original (before pdpd)";
+  if (kind === "draft") return "Saved draft";
+  if (provenance === "revert_of") return "Put back an earlier version";
+  if (provenance === "verified_paste") return "You pasted this";
+  return "Published by pdpd";
 }
 
 /** A job kind code → a human label. */

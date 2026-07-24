@@ -70,6 +70,26 @@ def test_capabilities_declare_bigcommerce_honestly() -> None:
     assert "store_themes_manage" not in caps.write_scopes
 
 
+def test_collection_membership_is_surfaced_but_static() -> None:
+    """BigCommerce surfaces membership through its categories, but statically — no dynamic set.
+
+    Counterfactual: BigCommerce categories are per-product assignments; only Shopify has
+    server-side dynamic (smart) collections (ADR 0003). If ``dynamic_collection_membership`` flipped
+    True here, a caller would trust BigCommerce to keep membership fresh from a rule it does not
+    maintain. And a product's categories map to the normalized ``collections`` — flipping
+    ``surfaces_collection_membership`` False would make the collection dimension unreachable on
+    BigCommerce, the pre-#80 regression this pins against.
+    """
+    adapter = _adapter()
+    caps = adapter.capabilities()
+    assert caps.surfaces_collection_membership is True
+    assert caps.dynamic_collection_membership is False
+    # The sample product's category is surfaced as its (normalized) collection membership.
+    product = adapter.read_product(_SAMPLE_PRODUCT_ID)
+    assert product.collections == (product.product_type,)
+    assert product.collections != ()
+
+
 def test_default_reporting_is_honestly_thinner_than_shopify() -> None:
     # Counterfactual: BigCommerce declares NO native best-seller proof query by default (spec 04
     # §3), unlike Shopify. If this flipped True the connection proof would claim the revenue rung it

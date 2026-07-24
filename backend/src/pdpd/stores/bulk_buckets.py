@@ -20,7 +20,9 @@ produces). This module turns a resolved page set into a bucket plan with three g
   (:attr:`BucketPlan.dimensions_without_data`) and gets no finding — telling a merchant their
   collections do not split their catalog, having never read their collections, is the same defect
   :class:`pdpd.stores.bulk_setup.SelectionRuleUnresolvable` exists to refuse. Collection membership
-  is unavailable on every path today (pdpd ingests none — issue #80).
+  is measured wherever the adapter surfaces it (issue #80): on a Shopify/BigCommerce ingest the
+  collection dimension carries real values and may be named, and it is reported *unavailable* only
+  for a platform that surfaces none — never as a break that failed.
   **And a finding says how much data it rests on.** "Examined" means *at least one page carried a
   value*, which can be one page in ten thousand — so the plan carries the counted coverage
   (:attr:`BucketPlan.coverage` over :attr:`BucketPlan.coverage_of` pages) and the announcement
@@ -266,10 +268,11 @@ def _coverage(pages: Sequence[PageFacts]) -> tuple[tuple[str, ...], tuple[str, .
     (:func:`_phrase`: "tags (3 of 480 pages)"). The finding is then exactly as strong as the data
     it rests on, and the merchant can see how strong that is instead of taking pdpd's word for it.
 
-    Collection membership is currently in the second group on every production path: pdpd ingests
-    none (the caller has no ``collections_by_pdp`` to pass), tracked as issue #80. Until that lands,
-    the announcement must say collections were *unavailable* — never that they do not split the
-    catalog, which for a Shopify store is exactly the wrong claim to guess at.
+    Collection membership is measured wherever the adapter surfaces it (issue #80): a page that
+    carries a collection puts it in the first group, and a finding may name it. It falls in the
+    second group only for a platform that surfaces no membership, or a selection whose pages are in
+    no collection — where the announcement says *unavailable*, never that collections do not split
+    the catalog, which for a store that has them is exactly the wrong claim to guess at.
     """
     coverage = _measured_coverage(pages)
     examined = tuple(d for d in CANDIDATE_DIMENSIONS if coverage[d] > 0)
@@ -519,12 +522,13 @@ def collect_page_facts(
     product* (variants share a product), through the adapter's rate budget. With no adapter the
     facts are index-only — honest, and usually enough for the URL/template dimensions.
 
-    ``collections_by_pdp`` is supplied only by platforms that surface collection membership; pdpd
-    ingests none of its own today (**issue #80**), so on every production path this argument is
-    absent, the collection dimension is not merely unusable but **unmeasured**, and the plan's
-    announcement must report it as unavailable rather than as a dimension that failed to split the
-    catalog. When #80 lands and this argument is populated, the same code path measures it for
-    real and the announcement changes by itself.
+    Collection membership (issue #80) is read from the *same* per-product adapter call, for a
+    platform whose ``capabilities().surfaces_collection_membership`` is declared — so on the
+    production path :attr:`PageFacts.collections` is populated and the collection dimension is
+    measured for real. A platform that surfaces none leaves it empty, and the plan's announcement
+    reports the dimension as *unavailable* rather than as one that failed to split the catalog.
+    ``collections_by_pdp`` is an explicit override for a caller that has already resolved
+    membership (or a test with no adapter); when given for a page it wins over the adapter read.
 
     A product the platform will not serve (deleted since ingest, for instance) contributes **no
     taxonomy** rather than blowing up the whole derivation — and, because a dimension is usable only
@@ -540,7 +544,15 @@ def collect_page_facts(
         .all()
     )
 
-    product_taxonomy: dict[str, tuple[tuple[str, ...], str | None, str | None]] = {}
+    # Collections are read from the same per-product adapter call — but only when the platform
+    # declares it surfaces membership (issue #80). A platform that does not leaves collections
+    # empty, and the plan reports the dimension as *unavailable* rather than as one that failed to
+    # split the catalog. An explicit ``collections_by_pdp`` still overrides, for a caller that has
+    # already resolved membership (or a test that has no adapter).
+    read_collections = adapter is not None and adapter.capabilities().surfaces_collection_membership
+    product_taxonomy: dict[
+        str, tuple[tuple[str, ...], str | None, str | None, tuple[str, ...]]
+    ] = {}
     if adapter is not None:
         for platform_product_id in sorted({r.platform_product_id for r in rows}):
             try:
@@ -552,11 +564,19 @@ def collect_page_facts(
                 tuple(product.tags),
                 product.vendor,
                 product.product_type,
+                tuple(product.collections) if read_collections else (),
             )
 
     facts: list[PageFacts] = []
     for row in rows:
-        tags, vendor, product_type = product_taxonomy.get(row.platform_product_id, ((), None, None))
+        tags, vendor, product_type, product_collections = product_taxonomy.get(
+            row.platform_product_id, ((), None, None, ())
+        )
+        # An explicit membership map wins; otherwise the adapter's per-product read supplies it.
+        if collections_by_pdp is not None and row.id in collections_by_pdp:
+            collections = tuple(collections_by_pdp[row.id])
+        else:
+            collections = product_collections
         facts.append(
             PageFacts(
                 pdp_id=row.id,
@@ -565,7 +585,7 @@ def collect_page_facts(
                 title=row.title,
                 sku=row.sku,
                 tags=tags,
-                collections=(collections_by_pdp or {}).get(row.id, ()),
+                collections=collections,
                 vendor=vendor,
                 product_type=product_type,
             )

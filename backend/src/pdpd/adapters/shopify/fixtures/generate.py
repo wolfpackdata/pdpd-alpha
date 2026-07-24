@@ -54,6 +54,99 @@ _UNPUBLISHED_PRODUCTS = frozenset({12})  # onlineStoreUrl null — not on the st
 _NO_METAFIELD_PRODUCTS = frozenset({3, 12, 19})  # nothing discoverable to offer
 _TWO_VARIANT_PRODUCTS = frozenset({1, 5, 9, 14, 22, 27})  # multi-variant → SKUs > products
 
+# --- collection membership (issue #80) -------------------------------------------------------
+# Shopify products belong to collections; on Shopify a collection is *the* natural break a
+# merchant thinks in (spec 01 §2.4, §12.5). The fixture models three realities of a real store:
+#
+#   * **Department collections** — a manual collection per department, keyed off the category
+#     spine, so a well-formed selection splits cleanly along a natural break (``_DEPARTMENTS``).
+#   * **Cross-cutting curated collections** — ``Sale`` and ``New Arrivals`` cut across departments,
+#     so some products are members of *several* collections (a multi-collection product, e.g.
+#     product 8, lands in three). ``Sale`` is a **smart collection** (rule-based, server-side
+#     dynamic membership — the capability only Shopify declares, ADR 0003); the rest are manual.
+#   * **Products in no collection** — the same no-taxonomy pathology as ``_NO_TAG_PRODUCTS``:
+#     products 7 and 19 are in nothing, so a selection that includes them has no full-coverage
+#     collection dimension and derivation must fall through to another break. That the fixture has
+#     both covered and uncovered products is what lets bucket derivation be exercised in *both*
+#     directions off one recorded store.
+_DEPARTMENTS: dict[int, str] = {
+    0: "Braking",
+    1: "Braking",
+    2: "Filters & Fluids",
+    3: "Filters & Fluids",
+    4: "Ignition",
+    5: "Electrical",
+    6: "Exterior",
+    7: "Suspension",
+    8: "Electrical",
+    9: "Cooling",
+}
+#: Products in no collection at all — the size-fallback pathology, mirroring ``_NO_TAG_PRODUCTS``.
+_NO_COLLECTION_PRODUCTS = frozenset({7, 19})
+#: The smart (rule-based, server-side dynamic) collection and its manual cross-cutting sibling.
+#: Deliberately disjoint from products 0-3 so a whole-catalog selection of *those four* still
+#: splits purely by department (their primary collection is unaffected by a cross-cutting one).
+_SALE_PRODUCTS = frozenset({4, 8, 10, 14, 20, 26, 30})  # smart collection "Sale"
+_NEW_ARRIVAL_PRODUCTS = frozenset({5, 8, 16, 22})  # manual "New Arrivals" — product 8 ∈ 3 sets
+#: Collections that are smart (server-side dynamic membership) rather than manual — the honest
+#: basis for ``capabilities().dynamic_collection_membership`` being ``True`` on Shopify.
+_SMART_COLLECTIONS = frozenset({"Sale"})
+
+#: Every collection title, in a stable order — the source of a **deterministic** collection id
+#: (its index here). ``hash()`` must never be used: the generator has to regenerate byte-identical
+#: JSON, and Python string hashing is randomized per process.
+_ALL_COLLECTION_TITLES: tuple[str, ...] = (
+    "Braking",
+    "Cooling",
+    "Electrical",
+    "Exterior",
+    "Filters & Fluids",
+    "Ignition",
+    "New Arrivals",
+    "Sale",
+    "Suspension",
+)
+
+
+def _handle(title: str) -> str:
+    return title.lower().replace(" ", "-").replace("&", "and").replace("/", "-")
+
+
+def _collection_gid(title: str) -> str:
+    return f"gid://shopify/Collection/{6000 + _ALL_COLLECTION_TITLES.index(title)}"
+
+
+def _product_collection_titles(product_idx: int) -> list[str]:
+    """The collection titles product ``product_idx`` is a member of (sorted, deterministic)."""
+    if product_idx in _NO_COLLECTION_PRODUCTS:
+        return []
+    titles: set[str] = set()
+    department = _DEPARTMENTS.get(product_idx % len(_CATEGORIES))
+    if department is not None:
+        titles.add(department)
+    if product_idx in _SALE_PRODUCTS:
+        titles.add("Sale")
+    if product_idx in _NEW_ARRIVAL_PRODUCTS:
+        titles.add("New Arrivals")
+    return sorted(titles)
+
+
+def _collection_edges(product_idx: int) -> list[dict]:
+    """The raw Shopify ``collections`` connection edges for a product (GraphQL Admin shape)."""
+    return [
+        {
+            "node": {
+                "id": _collection_gid(title),
+                "title": title,
+                "handle": _handle(title),
+                # A smart collection carries a ``ruleSet``; a manual one has ``null`` — the raw
+                # signal a real adapter would read to know membership is server-side dynamic.
+                "ruleSet": {"appliedDisjunctively": False} if title in _SMART_COLLECTIONS else None,
+            }
+        }
+        for title in _product_collection_titles(product_idx)
+    ]
+
 
 def _money(amount: float) -> dict[str, str]:
     return {"amount": f"{amount:.2f}", "currencyCode": "USD"}
@@ -173,6 +266,7 @@ def _product_node(product_idx: int) -> dict:
             ]
         },
         "metafields": {"edges": _metafield_edges(product_idx)},
+        "collections": {"edges": _collection_edges(product_idx)},
     }
 
 

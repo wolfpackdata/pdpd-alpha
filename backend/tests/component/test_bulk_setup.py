@@ -32,6 +32,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from pdpd.adapters.errors import AdapterError, RateBudgetExceeded
+from pdpd.adapters.normalized import Capabilities, RateLimitModel
 from pdpd.db.models.bulk import BulkBucket, BulkBucketMember, BulkRun, SavedBulkAction
 from pdpd.db.models.catalog import CatalogDimensions, Pdp
 from pdpd.db.models.versions import PdpVersion
@@ -1172,18 +1173,28 @@ def test_collect_page_facts_reads_the_measured_index(gated_run):
 
 
 class _FakeProduct:
-    def __init__(self, *, tags=(), vendor=None, product_type=None):
+    def __init__(self, *, tags=(), vendor=None, product_type=None, collections=()):
         self.tags = tuple(tags)
         self.vendor = vendor
         self.product_type = product_type
+        self.collections = tuple(collections)
 
 
 class _FakeAdapter:
-    """Reads the recorded taxonomy, or raises whatever the test told it to for a given product."""
+    """Reads the recorded taxonomy, or raises whatever the test told it to for a given product.
 
-    def __init__(self, products, raises=None):
+    Declares ``surfaces_collection_membership=False`` by default: the taxonomy/failure tests
+    exercise the tags/vendor path and the read-failure semantics, not collection membership, so the
+    double stays on the "platform does not surface collections" branch of ``collect_page_facts``
+    (#80) — the honest declaration for a double that carries no membership. A test that *does*
+    exercise the membership read (or the override precedence over it) constructs the double with
+    ``surfaces_collections=True`` so the capability matches the taxonomy it actually carries.
+    """
+
+    def __init__(self, products, raises=None, *, surfaces_collections=False):
         self._products = products
         self._raises = raises or {}
+        self._surfaces_collections = surfaces_collections
         self.calls = []
 
     def read_product(self, platform_product_id):
@@ -1191,6 +1202,21 @@ class _FakeAdapter:
         if platform_product_id in self._raises:
             raise self._raises[platform_product_id]
         return self._products[platform_product_id]
+
+    def capabilities(self):
+        return Capabilities(
+            platform="fake",
+            api_version="v1",
+            kpi_set=frozenset(),
+            metafield_semantics="none",
+            native_addresses=frozenset(),
+            rate_limit_model=RateLimitModel.UNKNOWN,
+            supports_proof_query=False,
+            supports_theme_css_read=False,
+            write_scopes=(),
+            media_append_only=True,
+            surfaces_collection_membership=self._surfaces_collections,
+        )
 
 
 def test_a_deleted_product_contributes_no_taxonomy_and_disqualifies_its_dimension(gated_run):
@@ -1254,3 +1280,42 @@ def test_a_throttled_or_broken_read_propagates_rather_than_bucketing_blind(gated
             buckets.collect_page_facts(
                 db, store_id=store_id, pdp_ids=[first.id, second.id], adapter=adapter
             )
+
+
+def test_an_explicit_membership_map_wins_over_the_adapter_read_for_the_pages_it_names(gated_run):
+    """``collections_by_pdp`` overrides the adapter read *per page* — the map wins for the pages it
+    names, and the adapter's per-product read still supplies membership for the pages it does not.
+
+    This pins the override precedence advertised on ``collect_page_facts`` (#80): a caller that has
+    already resolved membership can hand it in, and it takes precedence over the live read for
+    exactly those pages — without suppressing the read for the rest.
+
+    **Counterfactual:** drop the override branch (force ``product_collections``) and the overridden
+    page falls back to its adapter membership, so the first assertion fails.
+    """
+    with _session(gated_run["engine"]) as db:
+        store_id = gated_run["store_id"]
+        overridden = _add_pdp(db, store_id, gid="gid://shopify/Product/OVR", template="pagefly")
+        from_adapter = _add_pdp(db, store_id, gid="gid://shopify/Product/ADP", template="pagefly")
+        db.commit()
+
+        adapter = _FakeAdapter(
+            {
+                "gid://shopify/Product/OVR": _FakeProduct(collections=("Adapter-Only",)),
+                "gid://shopify/Product/ADP": _FakeProduct(collections=("Electrical", "Sale")),
+            },
+            surfaces_collections=True,
+        )
+        facts = buckets.collect_page_facts(
+            db,
+            store_id=store_id,
+            pdp_ids=[overridden.id, from_adapter.id],
+            adapter=adapter,
+            collections_by_pdp={overridden.id: ("Manual-Override",)},
+        )
+        by_id = {f.pdp_id: f for f in facts}
+
+        # The map wins for the page it names — not the adapter's "Adapter-Only".
+        assert by_id[overridden.id].collections == ("Manual-Override",)
+        # The page the map does not name still gets its live adapter membership.
+        assert by_id[from_adapter.id].collections == ("Electrical", "Sale")

@@ -50,12 +50,13 @@ Spec 01 §12.1–12.2, spec 03 §4 (issue #75). Three things live here:
 append-only ``pdp_version``; nothing here copies version content, so the saved action can neither
 drift from nor outlive the evidence it names.
 
-**``collection`` and honesty.** pdpd stores no per-page collection membership (the platform double
-surfaces none, so ``catalog_dimensions.taxonomy['collections']`` is empty). Rather than resolve a
-collection rule to an empty set — a fabricated *zero* dressed as a measurement — resolution
-**refuses**: :class:`SelectionRuleUnresolvable` says pdpd has not measured this store's collection
-membership. When a platform does surface it, the caller passes ``collection_members`` (the
-adapter-backed membership read) and the same code path resolves it for real.
+**``collection`` and honesty.** Ingest now enumerates the store's collections into
+``catalog_dimensions.taxonomy['collections']`` (issue #80), so a collection rule can name a
+collection pdpd has actually measured. Resolving *which pages* belong to it still needs a
+membership read, which the caller supplies as ``collection_members`` (the adapter-backed lookup):
+absent it — or for a collection not in the measured taxonomy — resolution **refuses** with
+:class:`SelectionRuleUnresolvable` rather than returning an empty set (a fabricated *zero* dressed
+as a measurement). The same code path resolves it for real once the membership read is passed in.
 """
 
 from __future__ import annotations

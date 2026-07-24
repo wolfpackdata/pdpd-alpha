@@ -214,6 +214,12 @@ class MockShopifyAdapter(PlatformAdapter):
             supports_theme_css_read=True,
             write_scopes=SHOPIFY_WRITE_SCOPES,  # the one source; never a theme-write scope (#3)
             media_append_only=True,
+            # Shopify surfaces per-product collection membership (the ``collections`` connection),
+            # and it is the one platform with **server-side dynamic** membership — smart collections
+            # whose membership the platform maintains from a rule (ADR 0003, issue #80). Both are
+            # declared honestly here; a caller branches on the capability, never the platform name.
+            surfaces_collection_membership=True,
+            dynamic_collection_membership=True,
         )
 
 

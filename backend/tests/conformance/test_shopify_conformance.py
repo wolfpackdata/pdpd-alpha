@@ -62,3 +62,11 @@ class TestMockShopifyConformance(AdapterConformanceSuite):
     def sign_webhook(self, adapter: PlatformAdapter, payload: bytes) -> str:
         assert isinstance(adapter, _MockShopifyAdapter)
         return adapter.transport.sign(payload)
+
+    def expects_dynamic_collections(self) -> bool:
+        # Shopify has smart collections — the one platform with server-side dynamic membership.
+        return True
+
+    def multi_collection_product_id(self) -> str:
+        # Fixture product 8 is in three collections (Electrical, New Arrivals, Sale) — issue #80.
+        return "gid://shopify/Product/1008"

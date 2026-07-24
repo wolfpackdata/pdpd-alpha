@@ -104,6 +104,75 @@ def test_multi_valued_tags_still_land_each_page_in_exactly_one_bucket():
     assert plan.notes, "the multi-value reduction is explained, not silent"
 
 
+def test_collection_is_the_first_candidate_and_wins_when_it_is_the_best_break():
+    """Issue #80: collection membership is a first-class candidate, tried before every other break.
+
+    Both collection and tag split this set, and collection is first in spec 01 §12.5's order — so
+    once pages carry collections it is the break pdpd chooses, which is the whole bucket-quality
+    point of #80 (a Shopify merchant thinks in collections; buckets should too).
+
+    **Counterfactual:** drop ``"collection"`` from ``CANDIDATE_DIMENSIONS`` (or from ``_value_for``)
+    and this fails — derivation falls through to ``tag`` and the collection buckets vanish.
+    """
+    pages = [
+        _page(collections=("Braking",), tags=("brakes",), template_ref="pf"),
+        _page(collections=("Braking",), tags=("rotor",), template_ref="pf"),
+        _page(collections=("Filters",), tags=("oil",), template_ref="pf"),
+    ]
+    plan = derive_buckets(pages)
+
+    assert plan.derivation == "collection"
+    assert "collection" in CANDIDATE_DIMENSIONS
+    assert CANDIDATE_DIMENSIONS[0] == "collection", "collection is the first natural break tried"
+    _assert_partition(plan, pages)
+    assert {b.value for b in plan.buckets} == {"Braking", "Filters"}
+    # Its finding names collection membership as the dimension it split by.
+    assert "pdpd split this selection by collection membership" in plan.announcement
+
+
+def test_a_multi_collection_page_lands_in_exactly_one_bucket_by_its_first_collection():
+    """A product in several collections is grouped by its first collection alphabetically — the
+    same single-primary reduction as multi-valued tags, so every page lands in one bucket.
+
+    **Counterfactual:** if the multi-value reduction stopped being deterministic (e.g. picked an
+    arbitrary collection) the partition and the recorded value would drift; here the page in
+    {Braking, Sale} is grouped under ``Braking`` and the plan says so in a note.
+    """
+    pages = [
+        _page(collections=("Sale", "Braking")),  # several collections; first alphabetically wins
+        _page(collections=("Braking",)),
+        _page(collections=("Filters",)),
+    ]
+    plan = derive_buckets(pages)
+
+    assert plan.derivation == "collection"
+    _assert_partition(plan, pages)
+    assert {b.value for b in plan.buckets} == {"Braking", "Filters"}
+    braking = next(b for b in plan.buckets if b.value == "Braking")
+    assert braking.size == 2, "the multi-collection page joined its first collection"
+    assert plan.notes, "the multi-collection reduction is explained, not silent"
+
+
+def test_a_collection_measured_but_not_covering_the_set_is_named_not_chosen():
+    """Collection is measured on the pages that carry it, but a page with none makes it unusable —
+    so it is named as *examined* (a finding may reference it) yet another dimension is chosen. This
+    is the acceptance-flow shape: a selection mixing collection-covered and pathology pages.
+
+    **Counterfactual:** revert ``collect_page_facts`` to never read collections and these pages
+    would carry none, putting collection in ``dimensions_without_data`` — the pre-#80 state.
+    """
+    pages = [
+        _page(collections=("Braking",), vendor="Bosch"),
+        _page(collections=(), vendor="Denso"),  # a page in no collection blocks full coverage
+    ]
+    plan = derive_buckets(pages)
+
+    assert plan.derivation == "vendor", "collection did not cover the set, so vendor is chosen"
+    assert "collection" in plan.dimensions_with_data, "collection was measured on the covered page"
+    assert "collection" not in plan.dimensions_without_data
+    _assert_no_unmeasured_finding(plan)
+
+
 def test_url_structure_is_a_natural_break():
     pages = [
         _page(url="https://s.example/products/a"),
@@ -158,8 +227,9 @@ def _assert_no_unmeasured_finding(plan) -> None:
 def test_the_fallback_announcement_names_only_dimensions_pdpd_measured():
     """A finding about a dimension pdpd never read is a fabrication, not a measurement.
 
-    Collection membership is the live case: pdpd ingests none (issue #80), so the announcement must
-    report it as unavailable rather than assert that collections do not split the catalog.
+    Collection membership is the live case here: these pages carry no collection membership, so the
+    announcement must report it as unavailable rather than assert that collections do not split the
+    catalog.
     """
     pages = [
         _page(url="https://s.example/products/a", template_ref="pagefly"),

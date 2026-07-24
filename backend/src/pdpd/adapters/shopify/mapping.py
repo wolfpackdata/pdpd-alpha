@@ -83,6 +83,20 @@ def _media(product: dict) -> tuple[NormalizedMedia, ...]:
     return tuple(out)
 
 
+def _collections(product: dict) -> tuple[str, ...]:
+    """The collection titles a product is a member of (issue #80), normalized off the raw
+    ``collections`` connection. Sorted and de-duplicated so membership is deterministic and a
+    downstream single-primary reduction (bucket derivation) is stable. Smart and manual
+    collections are both current membership from pdpd's view — the ``ruleSet`` distinction is a
+    freshness fact the adapter declares through ``capabilities``, not a per-product value."""
+    titles = {
+        edge["node"]["title"]
+        for edge in product.get("collections", {}).get("edges", [])
+        if edge.get("node", {}).get("title")
+    }
+    return tuple(sorted(titles))
+
+
 def _discovered_metafields(product: dict) -> tuple[DiscoveredMetafield, ...]:
     out: list[DiscoveredMetafield] = []
     for edge in product.get("metafields", {}).get("edges", []):
@@ -136,6 +150,7 @@ def product_to_normalized(product: dict) -> NormalizedProduct:
         template_signal=product.get("templateSuffix"),  # lossy edge: template_suffix → signal
         media=_media(product),
         discovered_metafields=_discovered_metafields(product),
+        collections=_collections(product),
     )
 
 

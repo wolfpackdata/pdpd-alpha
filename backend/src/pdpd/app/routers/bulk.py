@@ -236,8 +236,9 @@ class BucketPlanOut(BaseModel):
     #: a finding about. **Holding data for a dimension is not the same as weighing it**, which is
     #: why the two lists below exist (issue #82, NB-4).
     dimensions_with_data: list[str] = []
-    #: The dimensions pdpd holds no data for on these pages. Collection membership is always here
-    #: today: pdpd ingests none (issue #80).
+    #: The dimensions pdpd holds no data for on these pages — named as unavailable, never as a
+    #: break that failed. Collection membership is here only when the platform surfaces none, or
+    #: the selection's pages are in no collection (issue #80).
     dimensions_without_data: list[str] = []
     #: The dimensions pdpd actually weighed as a split for this plan.
     dimensions_considered: list[str] = []
@@ -1277,9 +1278,10 @@ def derive_run_buckets(
         facts = buckets_service.collect_page_facts(
             db,
             store_id=store_id,
-            # No `collections_by_pdp`: pdpd ingests no collection membership yet (issue #80), which
-            # is why the plan's announcement reports collections as unavailable rather than as a
-            # break that failed.
+            # Collection membership rides the same per-product adapter read `collect_page_facts`
+            # already makes for tags/vendor/type (issue #80): when the platform surfaces it, the
+            # collection dimension is measured and may be named; when it does not, the plan reports
+            # collections as unavailable rather than as a break that failed.
             pdp_ids=setup_service.scope_for_planning(run, resolution),
             adapter=_adapter_for_store(db, store_id),
         )

@@ -879,34 +879,46 @@ def test_buckets_are_derived_disjoint_and_ordered_from_the_exemplars_bucket(scen
     assert derived.status_code == 200, derived.text
     plan = derived.json()
 
-    # The tags of the fixture products are the natural break pdpd found.
-    assert plan["derivation"] == "tag"
+    # Collections are the natural break pdpd now finds on Shopify (issue #80): products 0-1 are in
+    # the "Braking" department collection, 2-3 in "Filters & Fluids". Collection is the first
+    # candidate dimension, so once membership is ingested it is chosen over tags — exactly the
+    # bucket-quality gain the issue is about (buckets no longer fall back to tags when a better
+    # split, the merchant's own collections, exists in the store).
+    assert plan["derivation"] == "collection"
     assert plan["size_fallback"] is False
+    assert "collection" in plan["dimensions_with_data"]
     assert plan["total_pages"] == 4, "every page in the selection is in exactly one bucket"
     assert sum(b["size"] for b in plan["buckets"]) == 4
     assert all(b["size"] > 0 for b in plan["buckets"])
     assert [b["user_order"] for b in plan["buckets"]] == list(range(len(plan["buckets"])))
     assert plan["announcement"]
 
-    # Default order: the exemplar's own bucket first, then rising measured uncertainty.
-    assert [b["value"] for b in plan["buckets"]] == ["brakes", "filters", "air"]
-    assert [b["uncertainty"] for b in plan["buckets"]] == [0.5, 0.0, 1.0]
+    # Default order: the exemplar's own bucket first, then rising measured uncertainty (a tie here,
+    # both halves being one-of-two off the exemplar's pagefly template → largest/value tiebreak).
+    assert [b["value"] for b in plan["buckets"]] == ["Braking", "Filters & Fluids"]
+    assert [b["uncertainty"] for b in plan["buckets"]] == [0.5, 0.5]
 
     read_back = scenario["client"].get(f"/stores/{store}/bulk-runs/{run_id}/buckets").json()
     assert [b["id"] for b in read_back] == [b["id"] for b in plan["buckets"]]
 
 
-def test_the_bucket_announcement_names_only_dimensions_pdpd_measured(scenario):
-    """pdpd may not report a *finding* about a dimension it never read.
+def test_the_bucket_announcement_may_now_name_measured_collections(scenario):
+    """#75's honesty rule, revisited now that collections are ingested (issue #80).
 
-    The size-fallback copy used to recite the whole candidate list — *"no collection, tag, URL
-    shape, product type, vendor or template splits it cleanly"* — while the route passes no
-    ``collections_by_pdp`` at all (pdpd ingests no collection membership; issue #80). For a Shopify
-    store whose collections are the obvious break, that is a fabricated negative finding, the same
-    defect ``SelectionRuleUnresolvable`` exists to refuse on the rule side.
+    The size-fallback copy once recited the whole candidate list — *"no collection, tag, URL shape,
+    product type, vendor or template splits it cleanly"* — while the route passed no collection
+    membership at all, a fabricated negative finding about a dimension pdpd had never read. #75
+    fixed that by naming *only measured* dimensions. Now that ``collect_page_facts`` reads
+    membership from the adapter, a Shopify page **carries** its collections, so the same honest
+    machinery is allowed to name collection membership — and here it does.
+
+    **Counterfactual:** stop reading collections in ``collect_page_facts`` (drop the adapter branch)
+    and this fails: ``collection`` falls back to ``dimensions_without_data`` and the announcement no
+    longer names collection membership as a measured dimension.
     """
     store = scenario["store_id"]
-    # One page: every dimension has at most one value, so nothing splits it and the plan falls back.
+    # One page (product 0, in the "Braking" collection): every dimension has one value, so nothing
+    # splits it and the plan falls back — but every dimension, collections included, is *measured*.
     action = _put_autosave(scenario, {"kind": "title_pattern", "value": "product 0"}).json()
     run_id = _open_run(scenario, action["id"]).json()["id"]
     plan = (
@@ -916,13 +928,16 @@ def test_the_bucket_announcement_names_only_dimensions_pdpd_measured(scenario):
     )
 
     assert plan["size_fallback"] is True
-    assert "collection" in plan["dimensions_without_data"], "pdpd measured no collection membership"
-    assert "collection" not in plan["dimensions_with_data"]
-    assert plan["dimensions_with_data"], "and it did measure something — this is not vacuous"
+    # Collections are measured now, so the dimension moves out of the "unavailable" list and the
+    # announcement is permitted to name it.
+    assert "collection" in plan["dimensions_with_data"], "collections are ingested now (#80)"
+    assert "collection" not in plan["dimensions_without_data"]
+    assert DIMENSION_LABELS["collection"] in plan["announcement"]
 
     announcement = plan["announcement"]
     assert "no collection, tag, URL shape, product type, vendor or template" not in announcement
-    # Every dimension pdpd had no data for is named ONLY in the sentence that says so.
+    # The invariant #75 established still holds: any dimension pdpd had *no* data for is named ONLY
+    # in the sentence that says so — never as a break that failed.
     for dimension in plan["dimensions_without_data"]:
         label = DIMENSION_LABELS[dimension]
         for sentence in [s for s in announcement.split(". ") if s.strip()]:

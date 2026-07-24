@@ -77,17 +77,20 @@ def compute_dimensions(
 
     Buckets are weighted by ``pdp_count`` (a product with two variants counts twice, matching
     the pdp-row grain of a bulk run) and ordered brand → tag → URL, each group sorted by value,
-    so the snapshot is stable for a given catalog. ``collections`` is present in the taxonomy but
-    empty for platforms whose adapter does not surface collection membership (the mock's case).
+    so the snapshot is stable for a given catalog. ``collections`` enumerates the collection /
+    category membership the adapter surfaced (issue #80); it is empty only for a platform whose
+    adapter declares no collection membership, or a catalog whose products are in none — never a
+    fabricated absence.
     """
     facts = list(facts)
 
     tags = sorted({t for f in facts for t in f.tags})
+    collections = sorted({c for f in facts for c in f.collections})
     product_types = sorted({f.product_type for f in facts if f.product_type})
     vendors = sorted({f.vendor for f in facts if f.vendor})
     taxonomy = {
         "tags": tags,
-        "collections": [],  # not surfaced by every platform (mock: none) — category kept, empty
+        "collections": collections,  # the membership the adapter surfaced (issue #80)
         "product_types": product_types,
         "vendors": vendors,
     }

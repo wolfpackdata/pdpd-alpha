@@ -93,6 +93,17 @@ class AdapterConformanceSuite(ABC):
         """Whether this adapter's fixture serves theme CSS (default: yes)."""
         return True
 
+    def expects_dynamic_collections(self) -> bool:
+        """Whether this platform maintains membership server-side dynamically (default: no).
+
+        Only Shopify (smart collections) does; BigCommerce categories are static (ADR 0003)."""
+        return False
+
+    def multi_collection_product_id(self) -> str | None:
+        """A product id known to be a member of **two or more** collections, or ``None`` if this
+        adapter's fixture has none — the probe for the multi-collection case (issue #80)."""
+        return None
+
     # --- capability declaration ------------------------------------------------------------
 
     def test_exposes_all_twelve_capabilities(self) -> None:
@@ -211,6 +222,36 @@ class AdapterConformanceSuite(ABC):
         assert first.next_cursor is not None
         resumed = adapter.list_catalog(first.next_cursor)
         assert resumed.items and resumed.items[0] not in first.items
+
+    # --- collection membership (issue #80) -------------------------------------------------
+
+    def test_capabilities_declares_collection_membership_semantics(self) -> None:
+        # Both flags are declared, and declared honestly: a platform cannot maintain a *dynamic*
+        # membership it does not surface at all. The dynamic flag matches this adapter's probe —
+        # only Shopify has server-side dynamic membership (ADR 0003).
+        caps = self.make_adapter().capabilities()
+        assert isinstance(caps.surfaces_collection_membership, bool)
+        assert isinstance(caps.dynamic_collection_membership, bool)
+        if caps.dynamic_collection_membership:
+            assert caps.surfaces_collection_membership, "dynamic membership implies surfacing it"
+        assert caps.dynamic_collection_membership is self.expects_dynamic_collections()
+
+    def test_read_product_yields_collection_membership_when_surfaced(self) -> None:
+        adapter = self.make_adapter()
+        surfaces = adapter.capabilities().surfaces_collection_membership
+        product = adapter.read_product(self.sample_product_id())
+        # Always a tuple of names, never None; no duplicates.
+        assert isinstance(product.collections, tuple)
+        assert len(product.collections) == len(set(product.collections))
+        if not surfaces:
+            # A platform that does not surface membership yields none — never a fabricated set.
+            assert product.collections == ()
+            return
+        # A surfaced platform names the collections this product belongs to.
+        multi_id = self.multi_collection_product_id()
+        if multi_id is not None:
+            multi = adapter.read_product(multi_id)
+            assert len(multi.collections) >= 2, "a multi-collection product carries ≥2 collections"
 
     # --- product read ----------------------------------------------------------------------
 

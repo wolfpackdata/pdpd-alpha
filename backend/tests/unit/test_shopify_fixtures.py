@@ -55,6 +55,43 @@ def test_pathologies_present() -> None:
     assert any(not p["metafields"]["edges"] for p in products)
 
 
+def test_collection_membership_is_present_and_shaped() -> None:
+    """Issue #80: the fixture surfaces per-product collection membership.
+
+    Three realities a bucket-derivation test needs off one recorded store: a product in several
+    collections, a collection that splits the catalog along a natural break, and products in no
+    collection at all (the size-fallback pathology).
+    """
+    products = build_fixture()["products"]
+
+    def titles(p: dict) -> list[str]:
+        return [e["node"]["title"] for e in p["collections"]["edges"]]
+
+    # A product in several collections (the multi-collection case).
+    assert any(len(titles(p)) >= 2 for p in products), "no multi-collection product"
+    # Products in no collection at all (the no-taxonomy pathology, mirroring no-tag products).
+    assert any(not titles(p) for p in products), "no product left out of all collections"
+    # A department collection that splits the catalog along a natural break — more than one product,
+    # and not the whole catalog (so it is genuinely a break).
+    from collections import Counter
+
+    membership: Counter[str] = Counter()
+    for p in products:
+        for title in titles(p):
+            membership[title] += 1
+    braking = membership["Braking"]
+    assert 1 < braking < len(products), "Braking is not a splitting collection"
+    # A smart collection carries a rule set; a manual one does not — the honest basis for the
+    # dynamic-membership capability being declarable.
+    rule_sets = {
+        e["node"]["title"]: e["node"]["ruleSet"]
+        for p in products
+        for e in p["collections"]["edges"]
+    }
+    assert rule_sets.get("Sale") is not None, "the smart collection should carry a rule set"
+    assert rule_sets.get("Braking") is None, "a manual collection carries no rule set"
+
+
 def test_raw_shapes_follow_graphql_admin() -> None:
     p = build_fixture()["products"][0]
     assert p["id"].startswith("gid://shopify/Product/")

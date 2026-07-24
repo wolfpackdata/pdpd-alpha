@@ -475,7 +475,13 @@ def test_m6_acceptance_flow(wired_app, migrated_instance, monkeypatch):
     assert set(plan["dimensions_considered"]) | set(plan["dimensions_not_considered"]) == set(
         plan["dimensions_with_data"]
     )
-    assert "collection" in plan["dimensions_without_data"], "pdpd ingests no collections (#80)"
+    # Collections are now ingested per product (#80): the departmental fixture products carry
+    # membership, so the collection dimension is *measured* here rather than reported unavailable.
+    # (It is not the chosen break for this selection: it includes the no-collection pathology
+    # products, so it lacks full coverage — but a finding may now name it, which #75's honesty rule
+    # forbade while pdpd had never read collections.)
+    assert "collection" in plan["dimensions_with_data"], "collections are ingested now (#80)"
+    assert "collection" not in plan["dimensions_without_data"]
 
     # Ordering only. There is no route that redefines a bucket, and a reorder that is not a
     # permutation is refused rather than quietly applied.

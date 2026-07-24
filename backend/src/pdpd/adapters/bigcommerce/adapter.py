@@ -223,6 +223,13 @@ class MockBigCommerceAdapter(PlatformAdapter):
             supports_theme_css_read=self.transport.serves_theme_css(),
             write_scopes=BIGCOMMERCE_WRITE_SCOPES,  # the one source; never a theme-write scope (#3)
             media_append_only=True,
+            # BigCommerce surfaces per-product membership through its **categories** (mapped to the
+            # normalized ``collections``), but category assignment is **static** — no server-side
+            # dynamic set. Only Shopify has dynamic membership (ADR 0003), so this is declared False
+            # while the surfaces flag is True: a caller reads collections here but must re-read to
+            # keep them fresh rather than trusting the platform to maintain a rule (issue #80).
+            surfaces_collection_membership=True,
+            dynamic_collection_membership=False,
         )
 
 

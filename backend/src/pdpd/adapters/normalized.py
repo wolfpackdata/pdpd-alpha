@@ -180,6 +180,14 @@ class NormalizedProduct:
     template_signal: str | None  # e.g. Shopify ``template_suffix`` ("pagefly")
     media: tuple[NormalizedMedia, ...]
     discovered_metafields: tuple[DiscoveredMetafield, ...]
+    #: The collections/categories this product is a member of, normalized to their names — the
+    #: last taxonomy dimension spec 01 §2.4 enumerates (issue #80). A platform surfaces it only when
+    #: :attr:`Capabilities.surfaces_collection_membership` is declared; the tuple is empty otherwise
+    #: (and empty, too, for a product genuinely in no collection). Shopify maps its ``collections``
+    #: connection here; BigCommerce maps its ``category_names`` (its category semantics, ADR 0003).
+    #: Defaulted so a construction site that predates the field yields "no membership", never a
+    #: fabricated one.
+    collections: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -407,6 +415,19 @@ class Capabilities:
     supports_theme_css_read: bool  # theme-read; failure → upload fallback
     write_scopes: tuple[str, ...]  # the write surfaces — never a theme-write scope
     media_append_only: bool  # invariant across pdpd: always True
+    #: Whether :meth:`read_product` yields per-product collection membership
+    #: (:attr:`NormalizedProduct.collections`). A caller that wants collections as a taxonomy /
+    #: bucket dimension gates on this, never on the platform name (ADR 0001, issue #80). Defaulted
+    #: ``False`` so a platform that has not implemented the read declares no membership rather than
+    #: an empty one that reads like "no collections here".
+    surfaces_collection_membership: bool = False
+    #: Whether the platform maintains any collection membership **server-side and dynamically** —
+    #: a rule-based set that auto-updates as the catalog changes (Shopify smart collections). Only
+    #: Shopify has this; BigCommerce categories are static per-product assignments, and WooCommerce
+    #: has no saved dynamic set at all (ADR 0003). Declared, so a caller reasons about freshness
+    #: from the capability. Cannot be ``True`` without ``surfaces_collection_membership`` — a
+    #: platform that surfaces no membership cannot surface a dynamic one.
+    dynamic_collection_membership: bool = False
 
 
 __all__ = [

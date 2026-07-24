@@ -471,6 +471,7 @@ class MockShopifyTransport:
             "templateSuffix": None,
             "media": {"edges": []},
             "metafields": {"edges": []},
+            "collections": {"edges": []},
             "variants": {
                 "edges": [
                     {

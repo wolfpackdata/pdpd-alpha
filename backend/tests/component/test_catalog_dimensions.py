@@ -95,7 +95,12 @@ def test_dimensions_output_shape_through_the_stub(migrated_instance):
 
     tax = dims.taxonomy
     assert tax["tags"] and tax["product_types"] and tax["vendors"]
-    assert tax["collections"] == []
+    # Collections are now enumerated from the adapter's per-product membership (issue #80): the
+    # fixture's departmental collections are surfaced, sorted and de-duplicated.
+    assert "Braking" in tax["collections"] and "Filters & Fluids" in tax["collections"]
+    assert tax["collections"] == sorted(set(tax["collections"]))
+    # The no-collection pathology products contribute none — the list is measured, not padded.
+    assert tax["collections"], "the Shopify fixture surfaces collection membership"
     # Template inventory carries both variants.
     inv = {e["template_ref"] for e in dims.template_inventory}
     assert inv == {"default", "pagefly"}
@@ -168,6 +173,52 @@ def test_metafields_discovered_but_never_read_into_use(migrated_instance):
     bucket_values = {b["value"] for b in dims.proposed_buckets}
     assert taxonomy_values.isdisjoint(_FIXTURE_METAFIELD_VALUES)
     assert bucket_values.isdisjoint(_FIXTURE_METAFIELD_VALUES)
+
+
+# --- collection membership on the production path (issue #80) ---------------------------------
+def test_collect_page_facts_populates_collections_on_a_real_ingest(migrated_instance):
+    """PageFacts.collections must stop being empty on real ingests (issue #80).
+
+    ``collect_page_facts`` is the production path bucket derivation runs on: it reads the store's
+    pages and, through the adapter, their taxonomy. Before #80 it never received collection
+    membership, so ``PageFacts.collections`` was empty on every page. Now it reads membership from
+    the same per-product adapter call and populates it.
+
+    **Counterfactual:** drop the collections branch in ``collect_page_facts`` (or flip the Shopify
+    adapter's ``surfaces_collection_membership`` to False) and every page's ``collections`` is empty
+    again — the pre-#80 state this test exists to forbid.
+    """
+    from pdpd.stores.bulk_buckets import collect_page_facts
+
+    engine = migrated_instance.engine
+    seeded = seed_connected_store(engine)
+    _ingest_catalog(engine, seeded.store_id)
+
+    maker = build_sessionmaker(engine)
+    with maker() as db:
+        rows = db.scalars(select(Pdp).where(Pdp.store_id == seeded.store_id)).all()
+        by_gid = {}
+        for r in rows:
+            by_gid.setdefault(r.platform_product_id, r.id)
+        facts = collect_page_facts(
+            db,
+            store_id=seeded.store_id,
+            pdp_ids=[r.id for r in rows],
+            adapter=MockShopifyAdapter(),
+        )
+
+    by_pdp = {f.pdp_id: f for f in facts}
+    # A page in a department collection carries it — collections are no longer empty.
+    braking_pdp = by_pdp[by_gid["gid://shopify/Product/1000"]]
+    assert braking_pdp.collections == ("Braking",)
+    # The multi-collection fixture product carries all three, sorted.
+    multi = by_pdp[by_gid["gid://shopify/Product/1008"]]
+    assert multi.collections == ("Electrical", "New Arrivals", "Sale")
+    # A no-collection pathology product carries none — measured absence, not a fabricated set.
+    pathology = by_pdp[by_gid["gid://shopify/Product/1007"]]
+    assert pathology.collections == ()
+    # The whole ingest is not empty — at least one page carries membership.
+    assert any(f.collections for f in facts), "no page carried collection membership"
 
 
 # --- wired worker: a full ingest learns CSS + templates + dimensions -------------------------

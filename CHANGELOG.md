@@ -12,6 +12,29 @@ the scannable one.
 
 ### Added
 
+- **Per-PDP collection membership, and `collection` as a real bucket candidate (issue #80):**
+  ingestion now captures each product's collection/category membership, so bucket derivation can
+  use collections — on Shopify the natural break a merchant thinks in — instead of always falling
+  back to tags/URL/type/vendor/template.
+  **The adapter seam:** `NormalizedProduct.collections` carries per-product membership, and
+  `Capabilities` gains two honest declarations — `surfaces_collection_membership` (does the adapter
+  yield membership at all) and `dynamic_collection_membership` (does the platform maintain it
+  server-side, e.g. Shopify smart collections). The **Shopify** mock declares both `True` and ships
+  a realistic multi-collection fixture (department collections that split the catalog, a smart
+  `Sale` collection cutting across them, a product in three collections, and the no-collection
+  pathology products); **BigCommerce** maps its **categories** to the normalized collections and
+  declares `surfaces=True`/`dynamic=False` (categories are static assignments — only Shopify has
+  server-side dynamic membership, ADR 0003). The conformance suite exercises the new capability on
+  **both** adapters.
+  **Persisted at ingest:** the catalog-dimensions scan enumerates `catalog_dimensions.taxonomy`
+  `collections` (no longer hard-coded empty), refreshed whenever the dimensions phase re-learns
+  (connect-time full ingest and the daily reconcile). `collect_page_facts` reads membership from the
+  same per-product adapter call it already makes, so **`PageFacts.collections` stops being empty on
+  real ingests** and the production bucket path measures the collection dimension for real.
+  **#75's honesty rule, honored forward:** now that collections are measured, the bucket
+  announcement may **name** collection membership among the dimensions it examined — and still names
+  a dimension pdpd holds no data for only as *unavailable*, never as a break that failed (D-024).
+
 - **The mobile view — a PWA-lite viewer-and-revert surface, the server-side mobile scope, and
   batch revert (M10):** a dedicated phone surface per ADR 0005 — "view everything, revert anything,
   edit nothing" — its own route group in the one SPA, never a responsive collapse of the desktop

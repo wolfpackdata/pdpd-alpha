@@ -53,6 +53,10 @@ class ProductFacts:
     vendor: str | None
     url: str | None
     pdp_count: int
+    #: The collections/categories this product belongs to (issue #80), read from the adapter when
+    #: the platform surfaces membership. Empty when it does not, or when the product is in none —
+    #: the taxonomy enumeration reports what was measured, never a fabricated absence.
+    collections: tuple[str, ...] = ()
 
 
 def scan_catalog(db: DbSession, store_id, adapter: PlatformAdapter) -> tuple[ProductFacts, ...]:
@@ -69,6 +73,11 @@ def scan_catalog(db: DbSession, store_id, adapter: PlatformAdapter) -> tuple[Pro
         .order_by(Pdp.platform_product_id)
     ).all()
 
+    # Collection membership is read only from a platform that declares it surfaces it (issue #80);
+    # a platform that does not is left with empty membership rather than a guessed one — the same
+    # honesty the taxonomy enumeration owes every dimension.
+    surfaces_collections = adapter.capabilities().surfaces_collection_membership
+
     facts: list[ProductFacts] = []
     for platform_product_id, pdp_count in rows:
         product = adapter.read_product(platform_product_id)
@@ -81,6 +90,7 @@ def scan_catalog(db: DbSession, store_id, adapter: PlatformAdapter) -> tuple[Pro
                 vendor=product.vendor,
                 url=product.identifiers.url,
                 pdp_count=int(pdp_count),
+                collections=tuple(product.collections) if surfaces_collections else (),
             )
         )
     return tuple(facts)

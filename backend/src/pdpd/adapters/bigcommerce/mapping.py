@@ -150,6 +150,11 @@ def product_to_normalized(product: dict, readable_metafields: list[dict]) -> Nor
         template_signal=product.get("layout_file"),  # lossy edge: layout_file → signal
         media=_media(product),
         discovered_metafields=discovered_fields(product, readable_metafields),
+        # BigCommerce has no Shopify-style collection object; its **categories** are the merchant's
+        # own grouping and the platform-neutral collection membership pdpd reads (issue #80, its
+        # "category semantics" per ADR 0003). Category assignment is static per product — there is
+        # no server-side dynamic set — which ``capabilities()`` declares honestly.
+        collections=tuple(dict.fromkeys(str(c) for c in categories if c)),
     )
 
 

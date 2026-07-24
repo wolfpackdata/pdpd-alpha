@@ -42,10 +42,24 @@ the scannable one.
   new adapter by an end-to-end M9 acceptance drive asserted on database rows (append-only versions,
   exactly one credit event per published page, store tenancy).
   **The plugin claim, measured (D-024):** outside `adapters/bigcommerce/`, the conformance suite,
-  and the one-line registry wiring, **zero** M1–M8 production/service/model/migration lines changed —
-  the only existing files touched are `registry.py` (registry wiring) and three *platform-agnostic*
-  test files that iterate every connectable platform (extended to cover the second one). Command in
-  the round report / PR body.
+  and the registry wiring, the only M1–M8 production change is a small, platform-neutralizing edit to
+  the publish pipeline's auto-revert (below); everything else touched is `registry.py` (registry
+  wiring) and *platform-agnostic* test files that iterate every connectable platform (extended to
+  cover the second one). Command in the round report / PR body.
+
+### Fixed
+
+- **Auto-revert now restores *every* native field pdpd wrote, on every platform (spec 04 §5):** the
+  publish pipeline's rollback capture (`pdpd/stores/publish.py`) was keyed off hardcoded Shopify
+  address strings, so on a read-back failure it restored only fields whose address strings a second
+  platform happened to share (`description`). A BigCommerce `seo_description` → `meta_description` or
+  `tags` → `search_keywords` write was left on the live store while the publish recorded
+  `auto_reverted` and committed no version — the live store diverging from pdpd's record, the exact
+  failure §5 exists to prevent. Capture is now driven off the write's **normalized field** and the
+  adapter's **declared** `native_addresses`, so every adapter's native writes roll back the same way
+  and a new platform cannot silently reintroduce the gap. Pinned by unit tests over both platforms'
+  address vocabularies and by an M9-acceptance rung that mangles a BigCommerce publish and asserts
+  `meta_description` **and** `search_keywords` are restored to their pre-read originals (issue #106).
 - **Group rules, the heuristics-first relevance cascade, add-on billing, and the M8 acceptance
   flow (M8 unit 4):** the scale-and-money half of the external-source add-on (spec 01 §16.6–16.7,
   ADR 0003 decisions 1 & 3, issue #99).

@@ -17,8 +17,19 @@ import pdpd
 
 pytestmark = pytest.mark.unit
 
-# Substrings that mean "raw platform API access". Kept small and unambiguous.
-_PLATFORM_API_MARKERS = ("myshopify.com", "graphql.json", "/admin/api/")
+# Substrings that mean "raw platform API access". Kept small and unambiguous. Both platforms are
+# covered (ADR 0001 / spec 04 §1): a Shopify marker (a myshopify domain, a GraphQL Admin endpoint,
+# an admin/api path) and a BigCommerce marker (a mybigcommerce control-plane host, the v3 REST
+# endpoint) — so a future unit that reaches *either* platform API from a service, router, or job
+# fails this and is named. The "exercised" test below proves each marker genuinely exists under
+# ``pdpd/adapters/``, so neither half can rot into a vacuous pass.
+_PLATFORM_API_MARKERS = (
+    "myshopify.com",
+    "graphql.json",
+    "/admin/api/",
+    "mybigcommerce.com",
+    "api.bigcommerce.com",
+)
 
 _PKG_ROOT = Path(pdpd.__file__).resolve().parent
 _ADAPTERS_ROOT = _PKG_ROOT / "adapters"
@@ -44,12 +55,15 @@ def test_platform_api_markers_only_under_adapters() -> None:
 
 
 def test_the_boundary_is_actually_exercised() -> None:
-    # Guard against a vacuous pass: the markers must genuinely exist somewhere under adapters,
-    # otherwise the test above would pass even if the grep were broken.
-    found = any(
-        marker in path.read_text(encoding="utf-8")
+    # Guard against a vacuous pass: **every** marker must genuinely exist somewhere under adapters,
+    # otherwise the test above would pass even if the grep were broken or a platform's real API
+    # markers never landed. Requiring all of them (not any) keeps both platforms' halves honest.
+    adapter_text = "\n".join(
+        path.read_text(encoding="utf-8")
         for path in _ADAPTERS_ROOT.rglob("*.py")
         if "__pycache__" not in path.parts
-        for marker in _PLATFORM_API_MARKERS
     )
-    assert found, "expected platform-API markers to exist under pdpd/adapters/"
+    missing = [marker for marker in _PLATFORM_API_MARKERS if marker not in adapter_text]
+    assert not missing, (
+        f"expected these platform-API markers to exist under pdpd/adapters/: {missing}"
+    )

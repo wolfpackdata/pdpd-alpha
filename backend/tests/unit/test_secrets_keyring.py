@@ -111,3 +111,34 @@ def test_environment_key_roundtrips_across_fresh_instances(tmp_path, monkeypatch
     DataDirKeyring(secrets).set("k", "v-under-env")
     # A brand-new object (no cached key) with the same env secret opens it.
     assert DataDirKeyring(secrets).get("k") == "v-under-env"
+
+
+def test_sidecar_key_with_a_newline_byte_survives_a_reboot(tmp_path, monkeypatch):
+    """A sidecar key containing a ``0x0A`` byte must round-trip a reboot byte-for-byte (D-007).
+
+    The sidecar key is random binary. On Windows a fd opened in **text mode** rewrites every
+    ``0x0A`` (``\\n``) byte to ``0x0D 0x0A`` on write, so a key that happens to contain a newline is
+    persisted a wrong length; the next boot reads ``len != 32``, regenerates a fresh key, and can no
+    longer decrypt any value sealed under the original — a ~1-in-8 reboot failure that a single-boot
+    test never sees. The fix opens the sidecar file with ``O_BINARY``.
+
+    **Counterfactual (D-025):** drop ``_O_BINARY`` from the ``os.open`` flags and, on Windows, the
+    planted key below (which contains ``0x0A`` **and** ``0x0D``) is written 33 bytes long — the
+    on-disk assertion fails and the fresh-instance read regenerates the key and raises, so this test
+    goes red. On POSIX ``_O_BINARY`` is ``0`` and this simply pins that the sidecar key is persisted
+    verbatim.
+    """
+    import pdpd.seams.secrets as secmod
+
+    # A 32-byte key that includes the two bytes text mode would mangle: 0x0A (\n) and 0x0D (\r).
+    planted = bytes([0x0A, 0x0D]) + bytes(30)
+    assert len(planted) == 32
+    monkeypatch.setattr(secmod._secrets, "token_bytes", lambda n: planted[:n])
+
+    secrets = tmp_path / "secrets"
+    DataDirKeyring(secrets).set("pw", "sealed-under-the-sidecar-key")
+
+    # The key is on disk exactly as generated — never inflated by newline translation.
+    assert (secrets / MASTER_KEY_FILE).read_bytes() == planted
+    # A fresh instance (no cached key) reboots and still opens the value under that same key.
+    assert DataDirKeyring(secrets).get("pw") == "sealed-under-the-sidecar-key"

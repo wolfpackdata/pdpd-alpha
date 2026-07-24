@@ -30,7 +30,10 @@ the scannable one.
     from `PDPD_SECRETS_KEY` when set (key never written to disk), else a `0600` per-instance sidecar
     key. The local posture is documented honestly (D-024): the sidecar path is obfuscation +
     integrity, not a boundary against full data-dir access — that boundary remains Azure Key Vault's,
-    and the swap stays a config change. Adds an explicit `cryptography` dependency.
+    and the swap stays a config change. Adds an explicit `cryptography` dependency. The sidecar key
+    is persisted in **binary mode**, so a random key byte of `0x0A` is never rewritten to `0x0D 0x0A`
+    by Windows text-mode newline translation — a corruption that left the next boot unable to open
+    the keyring (a ~1-in-8 reboot failure), now pinned by a shipped test.
   - **D-009 — the OIDC stub had no production guard.** `build_oidc_provider` now refuses to serve
     the offline Google stub on a production-shaped instance (keyed off `is_production_default`, on by
     default): no credentials + production config raises `OidcConfigurationError` instead of silently

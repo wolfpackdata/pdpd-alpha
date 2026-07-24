@@ -44,6 +44,13 @@ MASTER_KEY_FILE = "keyring.key"
 #: outside the data directory — the genuine-encryption-at-rest path.
 SECRETS_KEY_ENV = "PDPD_SECRETS_KEY"
 
+#: Binary-mode flag for :func:`os.open`. On Windows a fd opened without it is in **text mode**, so
+#: ``os.write`` translates every ``0x0A`` byte to ``0x0D 0x0A`` — which silently corrupts the random
+#: binary sidecar key (a key that happens to contain a newline byte is written one-or-more bytes too
+#: long, so the next boot reads a wrong-length file, regenerates the key, and can no longer open the
+#: keyring). Absent on POSIX, where it is ``0`` and a no-op.
+_O_BINARY = getattr(os, "O_BINARY", 0)
+
 #: On-disk envelope version, so the format can evolve without misreading an old file.
 _ENVELOPE_VERSION = 1
 _NONCE_BYTES = 12  # AES-GCM standard nonce width
@@ -117,9 +124,12 @@ class DataDirKeyring:
             pass
         key = _secrets.token_bytes(_KEY_BYTES)
         self.secrets_dir.mkdir(parents=True, exist_ok=True)
-        # Write with owner-only permission where the OS honours it (POSIX). On Windows the mode is
-        # advisory and the data-directory ACL is the control — documented in the module docstring.
-        fd = os.open(self.master_key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        # Write in **binary** mode (``_O_BINARY``) and with owner-only permission where the OS
+        # honours it (POSIX). Binary is not optional: without it Windows text mode inflates any
+        # ``0x0A`` byte in the key to ``0x0D 0x0A``, so the file is written a wrong length and the
+        # next boot cannot open the keyring (the reboot ``InvalidTag`` race). On Windows the 0o600
+        # mode is advisory and the data-directory ACL is the control — see the module docstring.
+        fd = os.open(self.master_key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _O_BINARY, 0o600)
         try:
             os.write(fd, key)
         finally:

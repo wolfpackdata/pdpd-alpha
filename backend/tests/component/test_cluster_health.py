@@ -13,9 +13,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import bring_up_free_ports
 from pdpd import paths
 from pdpd.app.factory import create_app
-from pdpd.runtime import bring_up, tear_down
+from pdpd.runtime import tear_down
 
 pytestmark = pytest.mark.component
 
@@ -25,22 +26,25 @@ def test_cluster_starts_and_health_reports_identity(temp_config, tmp_path):
     prod_existed_before = prod_default.exists()
     cwd_before = set(os.listdir(os.getcwd()))
 
-    runtime = bring_up(temp_config)
+    # ``bring_up_free_ports`` may re-resolve ports on a collision (issue #108), so identity is read
+    # from the brought-up ``runtime.config`` — the data dir is unchanged, only the port can move.
+    runtime = bring_up_free_ports(temp_config)
+    config = runtime.config
     try:
         # the cluster is real and running
         assert runtime.cluster.is_running()
-        assert (temp_config.pgdata / "PG_VERSION").is_file()
+        assert (config.pgdata / "PG_VERSION").is_file()
 
-        app = create_app(temp_config, engine=runtime.engine, seams=runtime.seams)
+        app = create_app(config, engine=runtime.engine, seams=runtime.seams)
         with TestClient(app) as client:
             resp = client.get("/health")
             assert resp.status_code == 200
             body = resp.json()
             assert body["status"] == "ok"
             assert body["database"]["connected"] is True
-            assert body["instance"]["data_dir"] == str(temp_config.data_dir)
-            assert body["instance"]["app_port"] == temp_config.app_port
-            assert body["instance"]["db_port"] == temp_config.db_port
+            assert body["instance"]["data_dir"] == str(config.data_dir)
+            assert body["instance"]["app_port"] == config.app_port
+            assert body["instance"]["db_port"] == config.db_port
             assert body["instance"]["is_production_default"] is False
     finally:
         tear_down(runtime)
@@ -59,7 +63,7 @@ def test_cluster_starts_and_health_reports_identity(temp_config, tmp_path):
 def test_lock_blocks_second_bringup_same_dir(temp_config):
     from pdpd.lockfile import InstanceAlreadyRunning, InstanceLock
 
-    runtime = bring_up(temp_config)
+    runtime = bring_up_free_ports(temp_config)
     try:
         # simulate a *foreign* live holder by rewriting the lock with another live PID
         import subprocess

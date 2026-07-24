@@ -13,15 +13,22 @@ from sqlalchemy import Engine, create_engine
 from pdpd.config import InstanceConfig
 from pdpd.db.cluster import PgCluster
 from pdpd.db.migrate import upgrade_to_head
+from pdpd.db.roles import APP_ROLE, app_role_password, provision_app_role
 from pdpd.layout import first_init
 from pdpd.lockfile import InstanceLock
 from pdpd.seams import Seams, build_seams
 
 
 def make_engine(config: InstanceConfig, seams: Seams) -> Engine:
-    """Build a SQLAlchemy engine for this instance's running cluster."""
-    password = seams.secrets.get_or_create("pg_superuser_password")
-    return create_engine(config.database_url(password), pool_pre_ping=True)
+    """Build a SQLAlchemy engine that serves requests as the **least-privilege runtime role**.
+
+    Request-serving connects as :data:`pdpd.db.roles.APP_ROLE` (``NOSUPERUSER``), never the
+    bootstrap superuser, so the application cannot ``TRUNCATE`` the append-only version tables (the
+    D-008 mitigation). The role is provisioned in :func:`bring_up` right after migrations; its
+    password lives in the same keyring as the superuser's.
+    """
+    password = app_role_password(seams.secrets)
+    return create_engine(config.database_url(password, user=APP_ROLE), pool_pre_ping=True)
 
 
 @dataclass
@@ -61,6 +68,10 @@ def bring_up(config: InstanceConfig) -> Runtime:
         password = seams.secrets.get_or_create("pg_superuser_password")
         # Bring the schema to head before anything reads or writes it — never serve unmigrated.
         upgrade_to_head(config, password)
+        # Provision the least-privilege runtime role *after* migrations, so it can be granted DML
+        # over the full schema (D-008). The app engine below connects as that role, not the
+        # superuser, so request-serving cannot TRUNCATE the append-only version tables.
+        provision_app_role(config, password, seams.secrets)
         engine = make_engine(config, seams)
         return Runtime(config=config, seams=seams, cluster=cluster, lock=lock, engine=engine)
     except Exception:

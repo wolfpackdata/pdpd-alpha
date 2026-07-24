@@ -13,7 +13,7 @@ from sqlalchemy import text
 
 from pdpd.app.factory import create_app
 from pdpd.reset import ResetRefused, reset_instance
-from pdpd.runtime import bring_up, tear_down
+from pdpd.runtime import tear_down
 
 pytestmark = pytest.mark.acceptance
 
@@ -34,17 +34,19 @@ def _table_exists(engine) -> bool:
         return bool(conn.execute(text("SELECT to_regclass('public.isolation_probe')")).scalar())
 
 
-def test_two_instances_are_isolated_and_reset_is_scoped(tmp_path, config_factory):
+def test_two_instances_are_isolated_and_reset_is_scoped(tmp_path, config_factory, instance_factory):
     config_a = config_factory(tmp_path / "A")
     config_b = config_factory(tmp_path / "B")
     assert config_a.data_dir != config_b.data_dir
     assert config_a.db_port != config_b.db_port
     assert config_a.app_port != config_b.app_port
 
-    runtime_a = bring_up(config_a)
+    # ``instance_factory`` (bring_up_free_ports) retries on a port collision (issue #108) — the two
+    # concurrent clusters this test stands up are exactly the scenario the race showed up under.
+    runtime_a = instance_factory(config_a)
     runtime_b = None
     try:
-        runtime_b = bring_up(config_b)
+        runtime_b = instance_factory(config_b)
 
         # --- both instances are up AT THE SAME TIME ---
         assert runtime_a.cluster.is_running()

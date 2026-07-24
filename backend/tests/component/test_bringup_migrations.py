@@ -13,18 +13,23 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, text
 
+from conftest import bring_up_free_ports
 from pdpd.app.factory import create_app
 from pdpd.auth.dependencies import SESSION_COOKIE
-from pdpd.runtime import bring_up, tear_down
+from pdpd.runtime import tear_down
 
 pytestmark = pytest.mark.component
+
+# These call bring-up directly (not the ``migrated_instance`` fixture) to assert bring-up *itself*
+# migrates. ``bring_up_free_ports`` is still bring-up — it wraps it with the issue-#108 port-retry
+# so a concurrent pytest instance can't flake this on a taken port — so the assertion is unchanged.
 
 
 def test_bringup_applies_migrations_and_schema_is_usable(temp_config):
     # Factory-fresh: nothing exists under the data dir yet — bring-up must build it all.
     assert not temp_config.pgdata.exists()
 
-    runtime = bring_up(temp_config)
+    runtime = bring_up_free_ports(temp_config)
     try:
         inspector = inspect(runtime.engine)
         tables = set(inspector.get_table_names())
@@ -54,11 +59,11 @@ def test_bringup_applies_migrations_and_schema_is_usable(temp_config):
 
 def test_bringup_migration_is_idempotent_across_reboots(temp_config):
     # First boot migrates from scratch.
-    runtime = bring_up(temp_config)
+    runtime = bring_up_free_ports(temp_config)
     tear_down(runtime)
 
     # Second boot against the same data dir re-runs ``upgrade head`` as a no-op and still serves.
-    runtime = bring_up(temp_config)
+    runtime = bring_up_free_ports(temp_config)
     try:
         with runtime.engine.connect() as conn:
             version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()

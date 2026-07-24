@@ -249,12 +249,23 @@ def require_fair_use(action: str):
     by the rule's scope — per **user** (one abusive seat, paused alone) or per **store** — so the
     dependency reads both the path's ``store_id`` and the authenticated caller and lets the
     configured rule decide which one keys the count.
+
+    **Membership is proven before the counter moves** (issue #95). The counter is keyed by the
+    path's ``store_id``, so a dependency that counted before authorization let a *non-member*
+    inflate a **victim** store's counter to the pause threshold — a cross-tenant effect on the one
+    invariant this project treats as sacred (the store is the tenant boundary). Depending on
+    :func:`require_membership` here makes the 403 for a non-member fire *before* ``check`` records
+    anything, so the only requests that can ever move a store's counter are ones allowed to reach
+    that store. FastAPI caches the sub-dependency, so a route that also holds ``require_membership``
+    on its handler resolves it exactly once. The ordering is a property of this dependency, so it
+    holds for **every** route that guards an action — not one the call sites must remember.
     """
 
     def _dependency(
         store_id: uuid.UUID,
         request: Request,
         ctx: AuthContext = Depends(current_session),
+        _membership: StoreUser = Depends(require_membership),
         guardrails: FairUseLimiter = Depends(get_guardrails),
     ) -> None:
         rule = guardrails.config_rule(action)

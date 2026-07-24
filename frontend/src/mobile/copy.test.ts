@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   jobStateCopy,
   MOBILE_SCOPE_FORBIDDEN,
+  notificationSummaryCopy,
   revertOutcomeCopy,
   scopeRefusalCopy,
+  seatRoleCopy,
   trackedReasonCopy,
 } from "./copy";
 
@@ -38,5 +40,29 @@ describe("mobile copy (D-023)", () => {
   it("maps job-state codes to labels", () => {
     expect(jobStateCopy("succeeded")).toBe("Done");
     expect(jobStateCopy("running")).toBe("Running");
+  });
+
+  it("maps seat-role codes to labels, never echoing the raw token", () => {
+    expect(seatRoleCopy("admin")).toBe("Admin");
+    expect(seatRoleCopy("regular")).toBe("Member");
+    // "Member" shares no substring with the code, so a raw leak is detectable in the DOM sweep.
+    expect(seatRoleCopy("regular")).not.toContain("regular");
+    // An unknown role still yields a safe, non-code word.
+    expect(seatRoleCopy("some_new_role")).not.toContain("some_new_role");
+  });
+
+  it("authors the digest summary from measured counts, never the raw kind or a placeholder zero", () => {
+    const summary = notificationSummaryCopy("watch_digest", { detections: 3, checked: 12 });
+    expect(summary).toBe("3 changes found across 12 checked");
+    // Singular is handled, and one detection is not "1 changes".
+    expect(notificationSummaryCopy("watch_digest", { detections: 1, checked: 4 })).toContain(
+      "1 change found",
+    );
+    // With no measured `checked`, the clause is dropped rather than rendered as "across 0 checked".
+    expect(notificationSummaryCopy("watch_digest", { detections: 2 })).toBe("2 changes found");
+    expect(notificationSummaryCopy("watch_digest", { detections: 2 })).not.toContain("checked");
+    // An unrecognised kind never renders its raw token.
+    expect(notificationSummaryCopy("watch_digest", {})).not.toContain("watch_digest");
+    expect(notificationSummaryCopy("mystery_kind", {})).not.toContain("mystery_kind");
   });
 });

@@ -81,6 +81,51 @@ def test_dropping_a_noscript_tracking_pixel_hard_fails():
     assert "noscript" in {f.kind for f in verdict.hard_findings}
 
 
+# --- issue #54: owner-scoped manifest keys catch entity mis-attachment ------------------------
+# Two vendor widgets, each masked as an atomic wrapper, each owning a distinct nested script.
+_MISATTACH_ORIGINAL = (
+    '<review-widget-a><script src="https://cdn.example/a.js"></script></review-widget-a>'
+    '<review-widget-b><script src="https://cdn.example/b.js"></script></review-widget-b>'
+)
+# The two config scripts are *swapped* between owners — nothing is lost from the page, so the plain
+# subset (every key still present) is satisfied; only the owner→entity pairing changed.
+_MISATTACH_SWAPPED = (
+    '<review-widget-a><script src="https://cdn.example/b.js"></script></review-widget-a>'
+    '<review-widget-b><script src="https://cdn.example/a.js"></script></review-widget-b>'
+)
+
+
+def test_owner_scoping_adds_keys_without_dropping_the_plain_ones():
+    """Owner-scoping is additive (issue #54): the plain keys the existing subset asserts are still
+    there, and an ``owned:<owner>::<entity>`` key is added for each inside-a-wrapper entity."""
+    manifest = extract_manifest(_MISATTACH_ORIGINAL)
+    # The plain keys the existing subset assertion relies on are untouched.
+    assert "script:src:https://cdn.example/a.js" in manifest.entities
+    assert "script:src:https://cdn.example/b.js" in manifest.entities
+    # ...and each nested script also carries an owner-scoped key.
+    assert "owned:custom:review-widget-a::script:src:https://cdn.example/a.js" in manifest.entities
+    assert "owned:custom:review-widget-b::script:src:https://cdn.example/b.js" in manifest.entities
+
+
+def test_swapping_nested_entities_between_owners_hard_fails():
+    """A config swapped between two owners is detected as (loss at old owner, addition at new).
+
+    **Counterfactual (D-025):** remove the owner-scoping in ``_entities_for_token`` and this swap
+    passes — every plain key is still present, which is exactly the mis-attachment blind spot #54
+    closes. With owner-scoping the original's ``owned:...-a::...a.js`` / ``owned:...-b::...b.js``
+    keys are absent from the candidate, so the subset fails hard.
+    """
+    verdict = judge_tier1(_MISATTACH_ORIGINAL, _MISATTACH_SWAPPED)
+    assert verdict.outcome == HARD_FAIL, [(f.kind, f.detail) for f in verdict.findings]
+
+
+def test_owner_scoping_does_not_flag_an_honest_preservation():
+    """No false positive: keeping each widget verbatim (an edit elsewhere) still passes."""
+    honest = _MISATTACH_ORIGINAL + "<p>Freshly written prose that owns no widget.</p>"
+    verdict = judge_tier1(_MISATTACH_ORIGINAL, honest)
+    assert verdict.outcome == PASS, [(f.kind, f.detail) for f in verdict.findings]
+
+
 def test_losing_a_jsonld_type_hard_fails():
     """Dropping the JSON-LD block loses its @type set — a silent SERP regression (Tier 3)."""
     candidate = ORIGINAL.replace(

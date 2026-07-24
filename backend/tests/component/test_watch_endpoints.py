@@ -412,8 +412,10 @@ def test_a_changed_source_shows_up_in_the_digest_inbox_and_can_be_read(
     note = inbox["notifications"][0]
     assert note["kind"] == "watch_digest"
     assert note["payload"]["entries"][0]["pdp_id"] == pdp_id
-    # The payload is codes and ids — no server-authored sentence for a merchant (D-023).
-    assert set(note["payload"]) == {"trigger", "ran_at", "detections", "entries"}
+    # The payload is codes and ids — no server-authored sentence for a merchant (D-023). It also
+    # carries the measured ``checked`` denominator the digest quotes (issue #112, D-024), so the
+    # exact key set includes it.
+    assert set(note["payload"]) == {"trigger", "ran_at", "checked", "detections", "entries"}
 
     read = client.post(
         f"/stores/{store_id}/notifications/{note['id']}/read", headers={"X-CSRF-Token": csrf}

@@ -10,6 +10,49 @@ the scannable one.
 
 ## [Unreleased]
 
+### Security
+
+- **M11 hardening batch — the security/correctness residuals from M0–M10 (issues #112, #54, #95,
+  #108; residuals D-007/D-008/D-009):**
+  - **#95 — guardrail counts after membership.** `require_fair_use` now depends on
+    `require_membership`, so a non-member's request to `POST /stores/{id}/bulk-runs` is refused
+    **before** the fair-use counter (keyed by the path store) is touched — a non-member can no
+    longer inflate a victim store's counter to the pause threshold. The fix is central to the shared
+    dependency, so it holds for **every** guarded route; a route-by-route sweep confirmed
+    `require_fair_use` is the only path-keyed side-effecting dependency.
+  - **D-008 — TRUNCATE bypassing the append-only triggers.** The application now serves requests as
+    a dedicated **least-privilege runtime role** (`pdpd_app`, `NOSUPERUSER`) provisioned after
+    migrations, holding DML only — never `TRUNCATE` or DDL on the version tables. Because the role
+    owns nothing and is not a superuser, an attempted `TRUNCATE pdp_version` / `audit_log` is refused
+    by Postgres, proven live. The bootstrap superuser stays for cluster/migration/admin work only.
+  - **D-007 — secrets at rest.** The data-dir keyring seals every value with **AES-256-GCM**
+    (authenticated, tamper-evident) under a key resolved from instance config — derived via scrypt
+    from `PDPD_SECRETS_KEY` when set (key never written to disk), else a `0600` per-instance sidecar
+    key. The local posture is documented honestly (D-024): the sidecar path is obfuscation +
+    integrity, not a boundary against full data-dir access — that boundary remains Azure Key Vault's,
+    and the swap stays a config change. Adds an explicit `cryptography` dependency. The sidecar key
+    is persisted in **binary mode**, so a random key byte of `0x0A` is never rewritten to `0x0D 0x0A`
+    by Windows text-mode newline translation — a corruption that left the next boot unable to open
+    the keyring (a ~1-in-8 reboot failure), now pinned by a shipped test.
+  - **D-009 — the OIDC stub had no production guard.** `build_oidc_provider` now refuses to serve
+    the offline Google stub on a production-shaped instance (keyed off `is_production_default`, on by
+    default): no credentials + production config raises `OidcConfigurationError` instead of silently
+    authenticating anyone; a test/dev instance still runs the stub, and real creds always select the
+    real provider.
+  - **#54 — manifest keys are now owner-scoped.** Each entity nested inside a masked wrapper also
+    carries an `owned:<owner>::<entity>` key, so an entity re-parented/swapped between owners reads
+    as *(loss at old owner, addition at new owner)* rather than as unchanged. Strictly **additive** —
+    the existing subset assertion is untouched — defense in depth for future non-fenced surfaces.
+  - **Mobile copy honesty (M10 warts, D-023/D-024):** the watch-digest notification now carries the
+    measured `checked` count, and the mobile inbox renders it instead of a placeholder "across 0
+    checked"; the notification summary and team-role labels are client-authored from machine codes,
+    and the rendered-DOM vocabulary sweep is widened to the notifications and team screens so a raw
+    server token (`watch_digest`, a role) rendered verbatim fails a shipped test.
+  - **#108 — the `free_port` bind-close-rebind race (test infra only).** The test harness now retries
+    cluster start-up on a fresh port when a port collision loses the race (a second pytest instance,
+    a dev's live pdpd), so a busy full run is deterministic. Production port resolution (spec 07) is
+    untouched.
+
 ### Added
 
 - **Per-PDP collection membership, and `collection` as a real bucket candidate (issue #80):**

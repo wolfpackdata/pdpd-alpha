@@ -7,6 +7,7 @@ import {
   type TeamSeat,
   type TeamView,
 } from "../api";
+import { seatRoleCopy } from "../copy";
 
 interface Props {
   storeId: string;
@@ -71,7 +72,7 @@ export function MobileTeam({ storeId, isAdmin, csrf }: Props) {
           <li key={seat.user_id} className="m-card">
             <div className="m-card__head m-card__head--static">
               <span className="m-card__title">{seat.email}</span>
-              <span className="m-tagline">{seat.role}</span>
+              <span className="m-tagline">{seatRoleCopy(seat.role)}</span>
             </div>
             {isAdmin && (
               <div className="m-actions m-actions--wrap">
@@ -82,8 +83,8 @@ export function MobileTeam({ storeId, isAdmin, csrf }: Props) {
                     value={seat.role}
                     onChange={(e) => void changeRole(seat, e.target.value)}
                   >
-                    <option value="regular">regular</option>
-                    <option value="admin">admin</option>
+                    <option value="regular">{seatRoleCopy("regular")}</option>
+                    <option value="admin">{seatRoleCopy("admin")}</option>
                   </select>
                 </label>
                 <label className="m-inline">

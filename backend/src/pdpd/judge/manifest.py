@@ -512,19 +512,57 @@ def _classify_atomic_token(markup: str) -> Entity | None:
     return _token_parts(markup)[0]
 
 
+def _owner_scoped(owner_key: str, entities: list[Entity]) -> list[Entity]:
+    """Owner-scoped duplicates of ``entities``, keyed by their owning wrapper's identity (#54).
+
+    Entity *mis-attachment*: a config block or nested script that is **moved or swapped between
+    owners** — two vendor widgets exchanging their config blocks, a config re-parented to a
+    different mount — is not detected by the plain subset, because nothing is *lost*: every entity
+    is still present on the page, just under a different owner, so its plain key still appears in
+    the candidate. Keying each inside-a-wrapper entity *additionally* by its owner's identity closes
+    the gap: a re-parented entity now reads as **(loss at old owner, addition at new owner)** — the
+    old ``owned:<old>::<entity>`` key vanishes (a detectable loss) while the new one only adds
+    (the subset stays satisfied for it).
+
+    This is strictly **additive**: the plain keys are emitted unchanged alongside these, so the
+    existing subset assertion is never weakened — owner-scoping only *adds* detection. It is defense
+    in depth: on the fenced path the model cannot re-parent a masked entity (its markup is restored
+    by verbatim token replacement), so this guards future non-fenced surfaces and hand-built
+    candidates (M4 stored versions) that never went through fence-and-mask.
+    """
+    scoped: list[Entity] = []
+    for entity in entities:
+        scoped.append(
+            Entity(
+                key=f"owned:{owner_key}::{entity.key}",
+                kind=entity.kind,
+                severity=entity.severity,
+                detail=f"{entity.detail} (under {owner_key})",
+                executable=entity.executable,
+            )
+        )
+    return scoped
+
+
 def _entities_for_token(markup: str) -> list[Entity]:
     """Every manifest entity a single masked token stands for — the wrapper *and* its contents.
 
     ``fence_and_mask`` hands back one token per load-bearing entity; this expands that token into
     the full set of entities the subset assertion must see: the entity itself, its JSON-LD types,
-    every load-bearing thing nested inside its subtree, and every attribute value it carries.
+    every load-bearing thing nested inside its subtree, and every attribute value it carries — plus,
+    for the things *inside* the wrapper, an owner-scoped key so a re-parented entity is detected
+    (issue #54).
     """
     root_entity, tag = _token_parts(markup)
     entities: list[Entity] = [] if root_entity is None else [root_entity]
     if tag is not None:
-        entities.extend(_jsonld_entities(tag))
-        entities.extend(_nested_entities(tag))
-        entities.extend(_attr_value_entities(tag))
+        inside = _jsonld_entities(tag) + _nested_entities(tag) + _attr_value_entities(tag)
+        entities.extend(inside)
+        # Owner-scoped keys for everything nested inside this wrapper (additive; issue #54). Keyed
+        # off the wrapper's own stable identity — which for a masked entity comes back verbatim, so
+        # the owner key is stable under an honest rewrite and only a genuine re-parenting moves it.
+        if root_entity is not None:
+            entities.extend(_owner_scoped(root_entity.key, inside))
     return entities
 
 

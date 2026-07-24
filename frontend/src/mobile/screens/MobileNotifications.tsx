@@ -1,19 +1,16 @@
 import { useEffect, useState } from "react";
 
 import { fetchNotifications, markNotificationRead, type Notification } from "../api";
+import { notificationSummaryCopy } from "../copy";
 
 interface Props {
   storeId: string;
   csrf: string;
 }
 
-/** Digest-shaped notification kinds carry a summary line in their payload. */
+/** The client authors the summary line from the notification's machine payload (D-023/D-024). */
 function notificationSummary(n: Notification): string {
-  const p = n.payload as { checked?: number; detections?: number; trigger?: string };
-  if (typeof p.detections === "number") {
-    return `${p.detections} change${p.detections === 1 ? "" : "s"} found across ${p.checked ?? 0} checked`;
-  }
-  return n.kind.replace(/_/g, " ");
+  return notificationSummaryCopy(n.kind, n.payload as { detections?: number; checked?: number });
 }
 
 /**

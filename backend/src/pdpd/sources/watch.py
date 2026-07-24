@@ -814,6 +814,10 @@ def run_watches(
             payload={
                 "trigger": trigger,
                 "ran_at": now.isoformat(),
+                # The denominator the digest quotes ("N changes across M checked"): the number of
+                # sources this run actually re-read. Carried here so the client renders a *measured*
+                # count, not a placeholder zero (D-024).
+                "checked": len(checks),
                 "detections": detections,
                 "entries": [e.as_payload() for e in entries],
             },

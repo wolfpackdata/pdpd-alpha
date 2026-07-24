@@ -199,6 +199,8 @@ export const pdpMetricsPath = (storeId: string, pdpId: string, windows?: string[
 export const teamPath = (storeId: string): string => `${store(storeId)}/team`;
 export const teamMetricsVisibilityPath = (storeId: string, userId: string): string =>
   `${teamPath(storeId)}/${encodeURIComponent(userId)}/metrics-visibility`;
+export const teamRolePath = (storeId: string, userId: string): string =>
+  `${teamPath(storeId)}/${encodeURIComponent(userId)}/role`;
 
 // --- Bulk actions (M6) ---------------------------------------------------------------------------
 // The staged-rollout surface (spec 01 §12). Note what is NOT here: there is no route that defines
@@ -247,3 +249,23 @@ export const billingUsagePath = (storeId: string): string => `${store(storeId)}/
 export const billingCapsPath = (storeId: string): string => `${store(storeId)}/billing/caps`;
 export const billingCheckoutPath = (storeId: string): string =>
   `${store(storeId)}/billing/credits/checkout`;
+
+// --- Jobs, activity, and notifications (M10) ----------------------------------------------------
+// The jobs queue and the append-only activity log — the same store-scoped reads that back the
+// desktop jobs view (spec 06 §2), and part of the mobile scope (ADR 0005). The notifications
+// inbox is the digest-shaped watch-run surface.
+export const jobsPath = (storeId: string, opts: { state?: string; kind?: string } = {}): string => {
+  const params = new URLSearchParams();
+  if (opts.state) params.set("state", opts.state);
+  if (opts.kind) params.set("kind", opts.kind);
+  const query = params.toString();
+  return `${store(storeId)}/jobs${query ? `?${query}` : ""}`;
+};
+export const activityPath = (storeId: string): string => `${store(storeId)}/activity`;
+export const notificationsPath = (storeId: string): string => `${store(storeId)}/notifications`;
+export const notificationReadPath = (storeId: string, notificationId: string): string =>
+  `${notificationsPath(storeId)}/${encodeURIComponent(notificationId)}/read`;
+
+// The current session — who am I + my CSRF token, needed on the mobile surface's one write (revert)
+// and on mark-read. (Aliased from AUTH_SESSION_PATH so the mobile modules name it locally.)
+export const sessionInfoPath = AUTH_SESSION_PATH;

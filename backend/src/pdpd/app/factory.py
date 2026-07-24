@@ -14,6 +14,7 @@ from sqlalchemy import Engine
 from pdpd.auth.config import load_auth_config
 from pdpd.auth.lockout import LockoutTracker
 from pdpd.auth.oidc import build_oidc_provider
+from pdpd.auth.surface import enforce_mobile_scope
 from pdpd.billing.rebate_config import load_billing_ladders
 from pdpd.config import InstanceConfig
 from pdpd.db.session import build_sessionmaker
@@ -34,6 +35,7 @@ from .routers.context import router as context_router
 from .routers.editor import router as editor_router
 from .routers.free_publish import router as free_publish_router
 from .routers.group_rules import router as group_rules_router
+from .routers.jobs import router as jobs_router
 from .routers.mappings import router as mappings_router
 from .routers.media import router as media_router
 from .routers.metrics import router as metrics_router
@@ -129,7 +131,15 @@ def create_app(
     app.include_router(group_rules_router)
     app.include_router(metrics_router)
     app.include_router(bulk_router)
+    app.include_router(jobs_router)
     app.include_router(billing_router)
     app.include_router(webhooks_router)
+
+    # The server-side mobile scope (ADR 0005, spec 06 §2). Registered **after** the routers so it
+    # resolves against the fully-built route table: a request that declares ``X-PDPD-Surface:
+    # mobile`` is refused, before any endpoint runs, unless its route is in the named allowlist
+    # (:data:`pdpd.auth.surface.MOBILE_SCOPE`). Desktop requests pass through untouched.
+    app.middleware("http")(enforce_mobile_scope)
+
     mount_spa(app)  # serves frontend/dist when built; no-op when absent (see app/spa.py)
     return app

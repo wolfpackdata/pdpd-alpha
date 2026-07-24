@@ -12,6 +12,36 @@ the scannable one.
 
 ### Added
 
+- **The mobile view — a PWA-lite viewer-and-revert surface, the server-side mobile scope, and
+  batch revert (M10):** a dedicated phone surface per ADR 0005 — "view everything, revert anything,
+  edit nothing" — its own route group in the one SPA, never a responsive collapse of the desktop
+  panels (spec 06 §2, issue #109).
+  **The server-side mobile scope** (`pdpd/auth/surface.py`) is a **named, default-deny allowlist**
+  on the session route group, enforced by middleware **before any endpoint runs**: a request that
+  declares `X-PDPD-Surface: mobile` reaches *exactly* session login, the store switcher, metrics
+  read, team settings (admin write), version/PDP browse-and-read, jobs + activity read,
+  notifications read/mark-read, and revert — and every other route (editor, omnibox, publish,
+  bulk create/start, sources, mappings, media, connect, signup, tier, billing) is refused with a
+  machine-readable code (`{"reason":"mobile_scope_forbidden"}`, D-023), writing no rows. This
+  generalizes the old scattered `desktop_only` guard into one auditable scope; the allowlist is
+  pinned against the real route table so moving a route across the boundary fails a test.
+  **Returning login only:** no signup and no store-connect exist on the mobile surface.
+  **New shared jobs + activity endpoints** (`GET /stores/{id}/jobs`, `GET /stores/{id}/activity`)
+  back the jobs view on both surfaces — the store's background-job queue (filterable by state/kind,
+  newest first) and the append-only activity log (newest first), each store-scoped by membership.
+  **The mobile frontend** (`frontend/src/mobile/`): an installable PWA-lite shell (manifest,
+  home-screen icon, standalone display, **online-only — no service worker, so no offline caching
+  and no push**), a returning-login gate, a store switcher, and the viewer screens — catalog
+  reporting over the tracked-SKU population with trailing windows + Δ% vs baseline and per-SKU
+  detail (admin-visibility split honored, no fabricated 0%); the PDP file-browser (live version →
+  new tab, past versions rendered **in-app, view-only**); version history; jobs + activity log;
+  admin-only team settings; and the notifications inbox. A global surface interceptor stamps
+  `X-PDPD-Surface: mobile` on every request so the same endpoints are mobile-scoped rather than a
+  parallel API. All mobile copy is authored client-side from the server's codes (D-023).
+  **Revert — the sole mobile write:** the single-PDP revert and the whole-run batch revert (the
+  existing M4/issue-#56 backend operation) are surfaced on the phone; both carry the full M4
+  semantics (append-only, media stays, **no billable event** — asserted on `credit_ledger`) and are
+  visible in the jobs/activity surface.
 - **The BigCommerce adapter, the F2 connection-proof ladder on platform two, and conformance on
   both platforms (M9):** the second platform through the *same* interface the Shopify adapter
   implements, proving ADR 0001's binding claim that a platform is a plugin — measured by how little

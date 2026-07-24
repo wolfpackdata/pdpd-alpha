@@ -1,0 +1,20 @@
+{
+  "name": "pdpd — mobile",
+  "short_name": "pdpd",
+  "description": "View catalog reporting, browse and revert product pages, and watch jobs — the pdpd viewer-and-revert surface for your phone.",
+  "id": "/m",
+  "start_url": "/m",
+  "scope": "/m",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f1115",
+  "theme_color": "#0f1115",
+  "icons": [
+    {
+      "src": "/pdpd-mobile-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

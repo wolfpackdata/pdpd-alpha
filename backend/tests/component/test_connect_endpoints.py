@@ -204,7 +204,10 @@ def test_connect_is_desktop_only(wired_app):
         headers={"X-CSRF-Token": csrf, "X-PDPD-Surface": "mobile"},
     )
     assert r.status_code == 403
-    assert "desktop" in r.json()["detail"].lower()
+    # Connect is outside the mobile scope (ADR 0005): the server-side scope now refuses it with a
+    # machine-readable code (D-023), not the old ad-hoc "desktop only" sentence. The behavioural
+    # guarantee — a phone cannot reach connect — is unchanged; only the refusal shape is coded.
+    assert r.json()["detail"]["reason"] == "mobile_scope_forbidden"
 
 
 def test_unsupported_platform_is_rejected(wired_app):

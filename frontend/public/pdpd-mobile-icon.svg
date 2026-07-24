@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="pdpd">
+  <rect width="512" height="512" rx="96" fill="#0f1115" />
+  <rect x="96" y="96" width="320" height="320" rx="48" fill="none" stroke="#5b8cff" stroke-width="28" />
+  <text x="256" y="322" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="188" font-weight="700" text-anchor="middle" fill="#e8ecf4">pd</text>
+</svg>

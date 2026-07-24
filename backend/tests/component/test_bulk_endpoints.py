@@ -546,9 +546,11 @@ def test_every_mutating_bulk_route_is_refused_without_csrf(scenario):
 def test_every_mutating_bulk_route_is_refused_on_the_mobile_surface(scenario):
     """Publishing at catalog scale is a desktop action — and the reads stay open to mobile.
 
-    Both halves are asserted: dropping ``desktop_only`` from any one mutating route lets a phone
-    fan out to the whole catalog, and adding it to a read breaks the mobile activity view. The CSRF
-    token is sent on every call here, so the *only* thing that can be refusing is the surface.
+    Both halves are asserted: the mutating bulk routes are outside the server-side mobile scope
+    (``pdpd.auth.surface``, M10) so a phone is refused at each, and the run *reads* are inside it
+    (the mobile activity view watches a run) so they answer. The CSRF token is sent on every call
+    here, so the *only* thing that can be refusing the writes is the surface scope — moving a read
+    out of the scope, or a write into it, flips one of the two halves below.
     """
     store = scenario["store_id"]
     action = _put_autosave(scenario, {"kind": "catalog"}).json()

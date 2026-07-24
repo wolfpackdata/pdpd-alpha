@@ -4,6 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
+    <!-- PWA-lite (ADR 0005): installable, standalone, online-only — no service worker, so no
+         offline caching or push. The manifest's scope/start_url point at the mobile route group. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#0f1115" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="pdpd" />
+    <link rel="apple-touch-icon" href="/pdpd-mobile-icon.svg" />
+    <link rel="icon" type="image/svg+xml" href="/pdpd-mobile-icon.svg" />
     <title>pdpd</title>
   </head>
   <body>

@@ -13,6 +13,10 @@ __pycache__/
 .mypy_cache/
 # uv.lock IS committed — do not ignore it.
 
+# The NFR measurement harness regenerates this raw artifact on every run (D-024 provenance);
+# the committed record is the self-contained report build-notes/reports/v1.0.0-nfr-measurements.md.
+build-notes/reports/nfr-measurements.json
+
 # Build output
 dist/
 build/

@@ -55,6 +55,29 @@ the scannable one.
 
 ### Added
 
+- **The A5 acceptance loop, end to end, and the NFR measurement report (issue #114, M11 unit 3):**
+  - **The A5 loop as one continuous run per (path × platform)** — `tests/acceptance/test_a5_loop.py`
+    drives the whole release-gate sequence (connect → omnibox → single-PDP edit → publish → judge →
+    version history → metrics baseline → a bulk run with staged rollout → an external-source watch →
+    a mobile revert) on **one store's lifecycle**, for all four **(free|paid) × (shopify|bigcommerce)**
+    combinations, against a **factory-fresh test instance running beside a second instance**
+    (spec 07's side-by-side requirement is itself asserted), with **DB-row assertions at every
+    station** (append-only versions, exactly-one-credit-event, detection≠publish, store tenancy). The
+    path splits only at publish (free = clipboard/`verified_paste`; paid = connected write) and at the
+    paid-only stations, where the **free-tier boundary is proven on rows** (bulk fan-out refused 403,
+    platform-write revert degraded to the 402 write-consent moment). **Ry's own run against the live
+    test stores remains the human release gate** — this automated drive is the build's proof of
+    readiness, not a replacement for it.
+  - **The NFR measurement report vs planning 01 §5** —
+    [`build-notes/reports/v1.0.0-nfr-measurements.md`](build-notes/reports/v1.0.0-nfr-measurements.md),
+    the first real measurements Ry ratifies the §5 targets against, each number produced by
+    `tests/acceptance/test_nfr_measurements.py` with its command recorded (D-024): **scale** (all four
+    interactive hot paths index-shaped at synthetic scale, no `Seq Scan`), **judge efficiency**
+    (tier-1 resolves the bulk fixture with 0 model calls, ≥95% floor met), **latency** (NL-turn /
+    publish / omnibox p50/p90, stub-model caveat stated), **bulk throughput** (≈91k PDPs/hr against the
+    mock, ceiling-is-the-platform caveat), and **availability** (the restart drill measured; the 99.5%
+    monthly SLO deferred to deployment). The full go-live batch (§9) is collected in the report, not
+    attempted.
 - **The ROI-calculator page — the GTM wedge as a tool (issue #113, M11 unit 2; PLAN §D5c):**
   a **customer-facing** standalone page at [`tools/roi-calculator/`](tools/roi-calculator/) that
   turns a prospect's own PDP workload into a dollar figure. Five inputs, one prominent

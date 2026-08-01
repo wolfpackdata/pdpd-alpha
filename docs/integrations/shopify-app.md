@@ -10,8 +10,8 @@
 > [spec 04 §2](../spec/04-platform-adapters.md) ·
 > [spec 08 §8](../spec/08-security-and-compliance.md);
 > [planning 01 §3](../planning/01-product-requirements.md);
-> Ry's rulings of 2026-07-31 (boundary, embedded-UI scope, billing) recorded on
-> [#121](https://github.com/wolfpackdata/pdpd-alpha/issues/121).
+> Ry's rulings of 2026-07-31 (boundary, embedded-UI scope, billing, **write scope at install**)
+> recorded on [#121](https://github.com/wolfpackdata/pdpd-alpha/issues/121).
 > **Audience:** anyone — human or agent — working in `pdpd-shopify-app` who has no other pdpd
 > context.
 
@@ -57,7 +57,7 @@ and write**, through its Python adapter. The *direction* of the token handoff is
 
 ```
   merchant
-     │  installs, grants read scopes, later grants write scopes
+     │  installs — grants read AND write scopes in one consent (§6)
      ▼
   pdpd-shopify-app  ──── access token + webhook events ────►  pdpd backend
   (Node · React Router 7 · Prisma)                            (Python · adapters/shopify)
@@ -70,7 +70,7 @@ and write**, through its Python adapter. The *direction* of the token handoff is
 
 | Concern | Owner |
 |---|---|
-| Merchant-facing install / OAuth consent | **app** |
+| Merchant-facing install / OAuth consent — **read + write in one grant** ([§6](#6-what-the-app-does-in-v100)) | **app** |
 | Shopify session of record (offline + refresh token) | **app** — its Prisma `Session` table, which the Shopify library requires; treated as credential storage, not ordinary state (see the app's `docs/database.md`) |
 | The credential the backend uses to call the Admin API | **unspecified — see [§8](#8-open--do-not-treat-as-decided).** The handoff is a security boundary nobody has written yet. |
 | Webhook endpoint + HMAC verification | **app** (verify, then forward) |
@@ -156,19 +156,39 @@ And, specific to this repo:
 
 ## 6. What the app does in v1.0.0
 
-- **Install + read-scope OAuth**, returning the authenticating identity — pdpd requires the
-  connection be authenticated by an **email associated with the official store account** before
-  it will store it ([spec 04 §1](../spec/04-platform-adapters.md), the plagiarism gate).
+> **Decision (Ry, 2026-07-31) — the app needs write permission from the beginning.**
+> `write_products` is **declared in `shopify.app.toml` and granted at install**, in the same
+> consent as the read scopes. There is **no second, staged write authorization in this app**.
+> **Why:** pdpd is building the **paid version first**, so every feature — including publishing
+> to a live store — must be usable the moment a merchant installs. An app that installs
+> read-only is an app whose paid features are dead on arrival. A **free / trial tier** is a later
+> problem, and may well ship as a **separate Shopify app** if that turns out to be the most
+> convenient way to offer a read-only experience; that decision is not made yet and nothing in
+> this repo should be shaped around it.
+> This **supersedes the read-then-write staging** for the Shopify app specifically — see the
+> note under [§7](#7-facts-the-app-must-not-contradict) for what it means for the specs.
+
+- **Install OAuth requesting read *and* write scopes together**, returning the authenticating
+  identity — pdpd requires the connection be authenticated by an **email associated with the
+  official store account** before it will store it
+  ([spec 04 §1](../spec/04-platform-adapters.md), the plagiarism gate).
   `shopify.app.toml` declares `read_products`, `read_content`, `read_reports`, `read_metaobjects`,
   `read_metaobject_definitions`; the reasoning — including why `read_customers` is deliberately
   avoided — lives in the app's `docs/scopes.md` and stays there.
-- **The second, explicit write authorization**, requested only when a merchant upgrades to
-  connected write — never bundled into the install consent. The scope is exactly
-  **`write_products`**, and the authoritative list is `SHOPIFY_WRITE_SCOPES` in
+- **The write scope is exactly `write_products`**, declared alongside the read scopes, and the
+  authoritative list is `SHOPIFY_WRITE_SCOPES` in
   `backend/src/pdpd/adapters/shopify/adapter.py`. A scope declared in this app that isn't in that
-  tuple is a bug. **`write_products` is not yet declared in `shopify.app.toml`** — declaring it
-  is a real change (Shopify re-prompts every merchant to consent, and fires `app/scopes_update`),
-  so it lands with the write path, not ahead of it. **No theme-write scope, ever** (constraint 3).
+  tuple is a bug. **`write_products` is not declared in `shopify.app.toml` yet — adding it is
+  outstanding work**, and it is a real change (Shopify re-prompts every already-installed
+  merchant to consent, and fires `app/scopes_update`), so the app has to handle the re-consent
+  and the event. It no longer waits on the write path shipping. **No theme-write scope, ever**
+  (constraint 3).
+- **A broad grant is not a broad promise.** Holding `write_products` from install does **not**
+  loosen anything in [§5](#5-what-the-app-must-never-do): no product or page is ever created, only
+  mapped fields are written, and the app itself still never calls a write mutation
+  ([§3](#3-the-boundary--the-app-installs-the-backend-calls)). The merchant-facing gate on
+  publishing is pdpd's own — entitlement and explicit approval of each change — not the absence
+  of a scope.
 - **Webhook receipt** — verify HMAC, forward to the backend. Prefer app-specific subscriptions
   declared in `shopify.app.toml` over `afterAuth` registration.
 - **Plan selection and the billing approval redirect** — the merchant-visible half of
@@ -180,10 +200,12 @@ And, specific to this repo:
 
 > **Correction of record (Ry, 2026-07-31).** The app's earlier position — *"`write_*` — never… a
 > permanent property of the app"* (`docs/scopes.md`) — was misspoken and is **superseded**. pdpd
-> writes to existing products and will request `write_products` at a second consent. What is
-> permanent is the narrower and more important promise: **pdpd never creates a product or a
-> page** ([§5](#5-what-the-app-must-never-do)). The app's scope docs are corrected; the declared
-> scope string is not changed yet.
+> writes to existing products, and `write_products` is a **permanent, install-time property of
+> this app**. An earlier revision of this brief also said the write scope would come at a *second*
+> consent; that too is superseded by the decision at the top of this section. What is permanent is
+> the narrower and more important promise: **pdpd never creates a product or a page**
+> ([§5](#5-what-the-app-must-never-do)). The app's scope docs need correcting on both points, and
+> the declared scope string is not changed yet.
 
 ## 7. Facts the app must not contradict
 
@@ -191,11 +213,22 @@ And, specific to this repo:
 |---|---|
 | Shopify Admin API version, pinned `2026-07` | `backend/src/pdpd/adapters/shopify/api_version.py` — the app's `shopify.app.toml` webhook `api_version` and `ApiVersion.July26` in `app/shopify.server.ts` currently agree; **keep them agreeing** |
 | Write scope list (`write_products`, no theme scope) | `SHOPIFY_WRITE_SCOPES`, same package |
-| Two-stage connection: read at connect, write at a second consent | [spec 04 §1](../spec/04-platform-adapters.md) |
+| **Read + write scopes granted together at install** — no staged second consent in this app | [§6](#6-what-the-app-does-in-v100) (Ry, 2026-07-31); **supersedes** the two-stage connection in [spec 04 §1](../spec/04-platform-adapters.md) for Shopify |
 | Write-back safety sequence | [spec 04 §5](../spec/04-platform-adapters.md) |
 | Store-email identity check | [planning 01 §4 FR-1](../planning/01-product-requirements.md) |
 | Shopify merchants bill through Shopify, never Stripe | [§4](#4-billing--shopifys-native-billing-api) → the ADR tracked on [#121](https://github.com/wolfpackdata/pdpd-alpha/issues/121) |
 | Backend stack, secrets, cloud | [ADR 0009](../decisions/0009-v1-application-stack.md) · [ADR 0006](../decisions/0006-azure-as-the-cloud.md) |
+
+**The specs still describe a two-stage connection.** [Spec 04 §1](../spec/04-platform-adapters.md)
+(`connect_write` as "the second, explicit authorization"),
+[spec 03](../spec/03-data-model.md)'s `store_connection` read/write rows,
+[spec 02 §7](../spec/02-technical-architecture.md) ("write scope is a second consent"), and
+[planning 01 §6](../planning/01-product-requirements.md) all predate the ruling above. **For Shopify,
+this brief wins**; those documents need updating (and the change plausibly rises to an ADR, since
+it alters the connection model, not just the app). Until they are updated, do not read them as
+authority for staging the Shopify write grant. The two-stage shape may still be right for the
+other platform connectors and for a future free tier — that is exactly what has not been decided
+([§8](#8-open--do-not-treat-as-decided)).
 
 **Version pinning is a correctness requirement.** If the app ever needs to name an API version,
 it reads it from the backend's pin rather than declaring its own — two pins drift, and the
@@ -203,6 +236,12 @@ round-trip fidelity tests only cover one of them.
 
 ## 8. Open — do not treat as decided
 
+- **How a free / trial tier reaches Shopify merchants.** The paid product comes first and this
+  app carries write scope from install ([§6](#6-what-the-app-does-in-v100)). Whether a read-only
+  free tier is later served by this same app (entitlement-gated, still holding `write_products`)
+  or by a **second, separately listed Shopify app** with read-only scopes is **undecided** — Ry
+  named the separate app as a live possibility on convenience grounds. Do not build toward either
+  answer, and do not re-introduce staged write consent as a way of pre-solving it.
 - **The token handoff channel.** The app already holds the offline and refresh tokens in its
   `Session` table, so the direction is app → backend — but the transport, mutual authentication,
   rotation, and revocation-on-uninstall are **not specified anywhere**. It is a security boundary

@@ -227,9 +227,11 @@ mobile-layout QA (human judgment; no automated visual check).
 - Free tier: 5 seats, 1 store, truly unlimited edits, clipboard hand-off, judge, verified
   version history, partial metrics. One 30-day tier-3 trial per account, never re-offered,
   no card to start; card required at first bulk run. Downgrade keeps everything.
-  **Deferred as a v1.0.0 target** ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)):
-  the terms stand, but pdpd builds the paid product first, and on Shopify a read-only
-  connection is not currently possible because the install grants write.
+  **Unchanged in scope** ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)) — the
+  paid tier is merely built and exercised first. On **Shopify** the free tier's read-only
+  guarantee is enforced by **pdpd's entitlement check**, not by a withheld scope, since the
+  install grants write; that check must refuse a free-tier publish that the token would
+  otherwise succeed at.
 - Spend controls: user-set daily/monthly caps with tier defaults, always-visible spend, a
   Usage section in settings, and the pre-run breach forecast.
 - **Anti-abuse guardrails on free and all paid plans** — bot-signup detection, concurrency
@@ -279,21 +281,19 @@ revert. Platform coverage at ship: Shopify + BigCommerce. Additionally the
 [test instance](../spec/07-test-instance.md) must run factory-fresh beside the production
 instance, per the application-spec SOP.
 
-> ⚠️ **Affected by [ADR 0013](../decisions/0013-paid-first-and-write-at-install.md) — needs
-> Ry's confirmation.** "On free and paid paths both" was ruled when both paths were v1.0.0
-> targets. **The paid path is now the gate**, and the free half of this run is only meaningful
-> where a read-only connection exists — which on Shopify it currently does not. **Proposed
-> reading, pending Ry:** the acceptance run is the **paid** loop on **both platforms**, plus the
-> free clipboard path **on BigCommerce only**, with the Shopify free path deferred with the
-> tier. The rest of the criteria are unchanged. This is written as a proposal because acceptance
-> criteria are Ry's ruling, not Claude's to narrow.
+> **Unchanged by [ADR 0013](../decisions/0013-paid-first-and-write-at-install.md).** Both paths
+> stay in the acceptance run; the ADR sets the **order** work is proven in (paid first, so every
+> feature is exercisable), not what "done" requires. One addition the ruling earns: on Shopify
+> the free path is now guarded by **pdpd's entitlement check** rather than a withheld scope, so
+> the run must confirm a **free-tier store cannot publish even though the stored token would
+> allow it**. That is the free path's new failure mode and the acceptance loop is where it gets
+> caught.
 
 ## Open questions
 
 - [ ] The NFR numbers in §5 are Claude-proposed assumptions under the D2/D3 delegations —
   ratify or adjust when the first real measurements exist.
-- [ ] **The free-tier shape** ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)):
-  same app with entitlement-gating, or a second read-only Shopify listing? And does *"the free
-  trial version"* mean this forever-free tier, the once-ever 30-day trial, or both? They defer
-  differently ([planning 05 §3](05-pricing-and-packaging.md)).
-- [ ] **§7's acceptance criteria** above — confirm the proposed reading or restate it.
+- [ ] **Should a second, read-only Shopify listing exist?**
+  ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)) It would put the free tier's
+  read-only guarantee back under Shopify's enforcement instead of pdpd's entitlement check. Open
+  on convenience grounds; nothing is designed around either answer.

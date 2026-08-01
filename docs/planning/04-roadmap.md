@@ -26,10 +26,12 @@ metrics, and the add-on all consume artifacts only the spine produces.
 > milestones below are the record of what was built and are left as they were. Two rulings now
 > cut across them, and the work they imply is **follow-on work against the shipped code**, not a
 > re-plan:
-> - **[ADR 0013](../decisions/0013-paid-first-and-write-at-install.md) — paid first, write at
->   install.** Touches **M1** (Shopify connect: read *and* `write_products` in one install
->   grant), **M7** (there is no second write authorization on Shopify, and the free→paid ladder
->   it validated is deferred there), and **M11**'s acceptance loop, which ran *"on both paths"*.
+> - **[ADR 0013](../decisions/0013-paid-first-and-write-at-install.md) — paid tier proven first,
+>   write granted at install.** Touches **M1** (Shopify connect: read *and* `write_products` in
+>   one install grant) and **M7** (no second write authorization on Shopify; the free→paid ladder
+>   still ships, but free's read-only guarantee there is now **pdpd's entitlement check**, which
+>   must refuse a publish the stored token would allow — a test M7 and **M11**'s acceptance loop
+>   both owe).
 > - **[ADR 0012](../decisions/0012-shopify-native-billing.md) — Shopify's native Billing API.**
 >   Touches **M6** (credit purchase is Stripe *or* Shopify Billing, with the
 >   `pdpd_cap <= shopify_capped_amount` invariant) and **M7** (subscription lifecycle on two

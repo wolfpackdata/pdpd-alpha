@@ -30,11 +30,9 @@ authorized connection; very basic steps; navy-dark; leave nothing to assumption.
 1. **Welcome / why connect.** Preemptively answers *"why do I need to connect my store?"* —
    the plagiarism gate ("we only work on stores you can prove are yours"), **nothing on your
    store changes until you approve a specific change**, and why reporting access ("SKU-level
-   trends and the ROI of every change you publish — data is power!"). ~~Recommends starting on
-   free.~~ — **the free-start recommendation is deferred with the free tier**
-   ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)) and **must not appear on
-   the Shopify path**, where a read-only connection is not a state that exists. It stands on
-   BigCommerce.
+   trends and the ROI of every change you publish — data is power!"). Recommends starting on
+   free — **unchanged** ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)); what
+   changes is only the sentence below it on Shopify.
    > ⚠️ **The old copy here said *"read-only until your first publish."* On Shopify that is no
    > longer true of the permissions** — `write_products` is granted at install
    > ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)), and the
@@ -124,9 +122,10 @@ re-entry point.
      will be written is doing the whole job on Shopify**, and its copy has to carry that weight
      rather than leaning on a permission prompt that will not appear. Then push → read-back →
      *"Published. Your page carries everything it did before, plus your changes."* → SEO offer.
-   - **Free** (**deferred as a v1.0.0 target**, and **unreachable on Shopify** while the install
-     grants write — [ADR 0013](../decisions/0013-paid-first-and-write-at-install.md); the flow
-     stands as designed for BigCommerce and for whenever the tier lands): judge findings as a
+   - **Free** (unchanged; on Shopify the user lands here because **pdpd's entitlement says so**,
+     not because the permission is missing —
+     [ADR 0013](../decisions/0013-paid-first-and-write-at-install.md), so the copy must not imply
+     pdpd *couldn't* publish): judge findings as a
      warning → copy-to-clipboard (platform-correct format + paste instructions) → the preview
      **greys out** with *keep working* / **"I pasted and launched, now check"** → check pass =
      version marked published, metrics begin; fail or never-checked = stays a draft PDP, said

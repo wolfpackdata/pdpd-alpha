@@ -50,12 +50,13 @@ The full requirement statements live in
   API for Shopify-sourced merchants ([ADR 0012](../decisions/0012-shopify-native-billing.md)) —
   store-scoped seats, email+password / Google OAuth login, anti-abuse guardrails on all plans
   (Ry-editable).
-  > **Amended 2026-07-31.** **v1.0.0 is built and gated on the paid product**, and the **free
-  > tier is deferred** ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)) — in
-  > scope as a product commitment, not as a v1.0.0 target, and not deliverable on Shopify at all
-  > while the install grants write. **Shopify's billing rail is in scope but not necessarily in
-  > v1.0.0:** the rail is mandatory for a *listed* app, and v1.0.0 ships on developer approval
-  > with no listing — **submission is the deadline, not v1.0.0**.
+  > **Amended 2026-07-31.** **The paid tier is built and exercised first**
+  > ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)) — a build order, so every
+  > feature is testable end to end. **The free tier stays in scope, undiminished**; on Shopify
+  > its read-only guarantee is enforced by pdpd's entitlement check rather than by a withheld
+  > scope. **Shopify's billing rail is in scope but not necessarily in v1.0.0:** the rail is
+  > mandatory for a *listed* app, and v1.0.0 ships on developer approval with no listing —
+  > **submission is the deadline, not v1.0.0**.
 - **GTM deliverable:** the ROI-calculator page (summary 06 D5c).
 - **The isolated-profile test instance** ([`spec/07`](../spec/07-test-instance.md)) — an
   architectural requirement, not a feature.

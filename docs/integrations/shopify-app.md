@@ -171,12 +171,17 @@ And, specific to this repo:
 > **Decision (Ry, 2026-07-31) — the app needs write permission from the beginning.**
 > `write_products` is **declared in `shopify.app.toml` and granted at install**, in the same
 > consent as the read scopes. There is **no second, staged write authorization in this app**.
-> **Why:** pdpd is building the **paid version first**, so every feature — including publishing
-> to a live store — must be usable the moment a merchant installs. An app that installs
-> read-only is an app whose paid features are dead on arrival. A **free / trial tier** is a later
-> problem, and may well ship as a **separate Shopify app** if that turns out to be the most
-> convenient way to offer a read-only experience; that decision is not made yet and nothing in
-> this repo should be shaped around it.
+> **Why:** pdpd is building and testing the **paid tier first**, so every feature — including
+> publishing to a live store — must be exercisable the moment a merchant installs. An app that
+> installs read-only cannot exercise most of them.
+> **The free tier is not going away** — it ships as specified
+> ([planning 05 §3](../planning/05-pricing-and-packaging.md)); paid-first is a **build order**,
+> not a scope cut. What this changes is **who enforces read-only** for a free store on Shopify:
+> **pdpd's entitlement check**, since the app now holds a usable write token. That check must
+> refuse a free-tier publish outright — treat it as a safety feature, not a billing detail.
+> Whether a **separate, read-only Shopify app** should hand that guarantee back to the platform
+> is open (Ry named it as a convenience possibility); nothing in this repo is shaped around
+> either answer.
 > This **supersedes the read-then-write staging** for the Shopify app specifically — see the
 > note under [§7](#7-facts-the-app-must-not-contradict) for what it means for the specs.
 
@@ -237,8 +242,9 @@ And, specific to this repo:
 [planning 01 §6](../planning/01-product-requirements.md), and
 [design 04](../design/04-key-flows.md) now describe the write grant as **platform-specific**:
 a second consent on BigCommerce and WooCommerce, one install-time grant on Shopify. **The
-two-stage shape is not wrong — it is simply not Shopify's**, and it is what still serves the
-deferred free tier elsewhere ([§8](#8-open--do-not-treat-as-decided)). If a document still reads
+two-stage shape is not wrong — it is simply not Shopify's**, and elsewhere it is still what keeps
+a free-tier store read-only by construction ([§8](#8-open--do-not-treat-as-decided)). If a
+document still reads
 as though Shopify stages its write consent, that document is stale and
 [ADR 0013](../decisions/0013-paid-first-and-write-at-install.md) wins.
 
@@ -248,12 +254,12 @@ round-trip fidelity tests only cover one of them.
 
 ## 8. Open — do not treat as decided
 
-- **How a free / trial tier reaches Shopify merchants.** The paid product comes first and this
-  app carries write scope from install ([§6](#6-what-the-app-does-in-v100)). Whether a read-only
-  free tier is later served by this same app (entitlement-gated, still holding `write_products`)
-  or by a **second, separately listed Shopify app** with read-only scopes is **undecided** — Ry
-  named the separate app as a live possibility on convenience grounds. Do not build toward either
-  answer, and do not re-introduce staged write consent as a way of pre-solving it.
+- **Whether a second, read-only Shopify listing should exist.** The free tier ships either way
+  ([§6](#6-what-the-app-does-in-v100)); the question is only whether its read-only guarantee is
+  enforced by **this app's entitlement check** (holding `write_products` and declining to use it)
+  or by a **separately listed read-only app** whose scopes make writing impossible. **Undecided** —
+  Ry named the separate app as a live possibility on convenience grounds. Do not build toward
+  either answer, and do not re-introduce staged write consent as a way of pre-solving it.
 - **The token handoff channel.** The app already holds the offline and refresh tokens in its
   `Session` table, so the direction is app → backend — but the transport, mutual authentication,
   rotation, and revocation-on-uninstall are **not specified anywhere**. It is a security boundary

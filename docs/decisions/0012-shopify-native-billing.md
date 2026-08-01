@@ -86,9 +86,9 @@ migrating live subscriptions on a platform that owns the billing relationship.
   — **verify at build**, not assumptions to code against.
 - **The cap re-consent flow**: raising `pdpd_cap` above the approved `shopify_capped_amount`
   needs a merchant approval round trip inside a flow ADR 0010 wrote as immediate.
-- **Trial mapping**: pdpd's once-ever 30-day trial versus Shopify's trial semantics — and see
-  [ADR 0013](0013-paid-first-and-write-at-install.md), which puts the free/trial shape itself in
-  question.
+- **Trial mapping**: pdpd's once-ever 30-day trial versus Shopify's trial semantics. The trial
+  ships as ruled; what needs settling is how it is expressed on a rail that has its own trial
+  primitives.
 
 ## Revisit when
 

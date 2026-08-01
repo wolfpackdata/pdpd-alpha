@@ -212,14 +212,14 @@ your-page-changed event, not an error. Push API failure → no version committed
 offered; never a half-published field set. **[ASSUMPTION]** Multi-field pushes are applied
 in one platform call where the API allows, else ordered with rollback-on-partial-failure.
 
-### 8b. Free publish (clipboard) — **deferred as a v1.0.0 target**
+### 8b. Free publish (clipboard)
 
-> **[ADR 0013](../decisions/0013-paid-first-and-write-at-install.md).** pdpd builds the paid
-> product first. This path is **specified, not withdrawn**, and it still describes the free
-> tier's hand-off — but it is not what v1.0.0 is gated on, and on **Shopify it is currently
-> unreachable**: installing pdpd grants write, so a connected-but-read-only store is not a state
-> that exists there. It remains reachable on **BigCommerce**. The behavior below is unchanged
-> for whenever the free tier lands.
+> **[ADR 0013](../decisions/0013-paid-first-and-write-at-install.md) — unchanged, with one new
+> obligation.** The paid path is built and exercised first; this path ships as specified. On
+> **Shopify**, though, a free-tier store now holds a **usable write token** (granted at install),
+> so what routes a user here is **pdpd's entitlement check, not the platform's refusal**. That
+> check is a safety feature: **`write_fields` must refuse a free-tier store outright**, before
+> the adapter is ever called, rather than relying on a missing scope to fail the call for it.
 
 **Trigger:** the user asks to use their finished option on the free tier.
 

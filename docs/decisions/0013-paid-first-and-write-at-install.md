@@ -1,4 +1,4 @@
-# 0013 — The paid product ships first; the Shopify write grant is part of the install
+# 0013 — The paid tier is proven first; the Shopify write grant is part of the install
 
 | | |
 |---|---|
@@ -20,7 +20,7 @@ written into [spec 04 §1](../spec/04-platform-adapters.md) (`connect_write`),
 The staging exists to serve the **forever-free read-only tier**
 ([planning 05 §3](../planning/05-pricing-and-packaging.md)) and the funnel built on it: a
 front-line user proves pdpd's value with **zero write access**, and asks their boss for a write
-scope only once the tool has earned it ([planning 06 §1](../planning/06-go-to-market.md)). Under
+scope only once the tool has earned it ([planning 06 §3](../planning/06-go-to-market.md)). Under
 that model, an installed pdpd that could not write was a *feature*.
 
 [ADR 0011](0011-the-shopify-app-installs-the-backend-calls.md) then made the merchant's **install
@@ -29,25 +29,31 @@ was never designed for: on Shopify a scope change is not a quiet second OAuth ca
 `write_products` makes Shopify **re-prompt every already-installed merchant** and fire
 `app/scopes_update`.
 
-Ry's direction resolves it by changing what v1.0.0 is aiming at.
+Ry's direction resolves it by settling **what gets built and exercised first**.
 
 ## Decision
 
-**pdpd builds the paid product first, and the Shopify app carries write permission from the
-beginning.**
+**pdpd builds and tests the paid tier first, and the Shopify app carries write permission from
+the beginning.**
 
-1. **v1.0.0 targets the paid product.** Every feature — including publishing to a live store —
-   must be usable the moment a merchant finishes onboarding. An install that cannot write is an
-   install whose paid features are dead on arrival.
+1. **The paid tier is the first build-and-test target.** Every feature — including publishing to
+   a live store — must be exercisable end to end, and an install that cannot write cannot
+   exercise most of them. This is a **sequencing decision about the build**, not a reduction of
+   the product: it says which path is proven first, not which paths exist.
 2. **On Shopify, `write_products` is declared in `shopify.app.toml` and granted in the install
    consent**, alongside the read scopes. **There is no staged second write authorization on the
    Shopify path.** This supersedes the two-stage connection model *for Shopify*.
-3. **The free / trial tier is deferred, not cancelled.** How a read-only experience reaches
-   Shopify merchants — entitlement-gating inside this same app, or a **second, separately listed
-   read-only Shopify app** — is **undecided**, and Ry named the separate app as a live
-   possibility on convenience grounds. **Nothing in v1.0.0 is designed around either answer**,
-   and staged write consent is not to be re-introduced as a way of pre-solving it.
-4. **A broader grant is not a broader promise.** Holding `write_products` from install changes
+3. **The free tier is unchanged as a product commitment** — forever-free, read-only, on the terms
+   in [planning 05 §3](../planning/05-pricing-and-packaging.md). Nothing here removes it, delays
+   its shipping, or reduces its scope. What changes is **what enforces its read-only-ness on
+   Shopify**: previously the platform did, because pdpd held no write scope; now **pdpd's own
+   entitlement does**, because the grant arrives with the install. A free-tier Shopify merchant
+   is one pdpd *will not* write for, rather than one it *cannot* write for.
+4. **Whether to restore platform-enforced read-only is open.** Ry named a **second, separately
+   listed read-only Shopify app** as a live possibility on convenience grounds. It is not
+   decided, and neither answer is designed around here — but staged write consent is **not** to
+   be re-introduced as a way of pre-solving it.
+5. **A broader grant is not a broader promise.** Holding `write_products` from install changes
    **nothing** in pdpd's hard constraints
    ([planning 01 §3](../planning/01-product-requirements.md)): no product or page is ever
    created, only explicitly mapped fields are written, media stays additive, and no theme-write
@@ -63,29 +69,31 @@ write scopes at connect on every platform, but Ry's direction named Shopify, so
 | Option | Why not |
 |---|---|
 | **Keep the second write consent, ship paid on top of it** | The consent is a scope change on an installed app, so Shopify re-prompts every merchant anyway — the staging buys a *worse* version of the same interruption, at first publish, which is the highest-intent and least forgiving moment in the product. |
-| **Ship the free tier first, add write later** | Inverts the direction. It also front-loads the clipboard hand-off — the least defensible surface pdpd has — as the thing v1.0.0 is judged on. |
+| **Prove the free path first, add write later** | Inverts the build order Ry set, and proves the least of the product: most features — publish, bulk, versions in anger, the meter — cannot be exercised at all without write. |
 | **Declare `write_products` but withhold it behind a runtime flag until first publish** | Consent has already been given; the flag is pdpd pretending otherwise. It keeps the two-stage complexity while losing the one thing it bought (an honestly read-only install). |
-| **Decide the free-tier shape now, in this ADR** | It depends on facts nobody has yet: App Store rules for two apps from one developer, whether entitlement-gating is legible to a merchant, and what the trial is even for once the paid product exists. Deciding it now would be guessing under a deadline that does not exist. |
+| **Decide the second-read-only-app question now, in this ADR** | It depends on facts nobody has yet: App Store rules for two apps from one developer, and whether entitlement-enforced read-only is legible enough to a merchant to be worth one listing instead of two. Deciding it now would be guessing under a deadline that does not exist. |
 
 ## Consequences
 
 **What this buys us.** One consent, at the moment a merchant is most willing to grant it — during
 onboarding, when they are already installing something. Publishing works the first time it is
-tried, which is what makes the paid product demonstrable. And the v1.0.0 acceptance run stops
-straddling two products.
+tried, which is what makes every paid feature testable end to end.
 
-**What it costs us — and this is the real price: the funnel's core mechanic goes on hold.**
-"Prove it with zero write access, then ask your boss" ([planning 06 §1](../planning/06-go-to-market.md))
-was the go-to-market wedge, and it is not available to a merchant who must grant `write_products`
-to install at all. **The install consent is now the first hard ask** rather than the last, and
-copy that leaned on *"read-only until your first publish"* is no longer true on Shopify and must
-not be shown there.
+**What it costs us — the free tier's read-only-ness stops being provable by the platform.**
+"Prove it with zero write access, then ask your boss"
+([planning 06 §3](../planning/06-go-to-market.md)) still works as a *motion* — a free-tier
+merchant on Shopify still cannot publish from pdpd — but the guarantee behind it changes
+register, from *"pdpd holds no permission to write"* to *"pdpd holds the permission and does not
+use it."* That is a **weaker claim to a nervous merchant**, and it is the claim onboarding copy
+now has to make well. **The install consent also becomes the first hard ask** rather than the
+last, and copy that leaned on *"read-only until your first publish"* is no longer true on Shopify
+and must not be shown there.
 
 **What it changes downstream.** [Spec 03](../spec/03-data-model.md)'s `store_connection` no longer
 has two rows on the Shopify path; [design 04](../design/04-key-flows.md)'s flow A must say what
-the merchant is actually granting; [planning 01 §7](../planning/01-product-requirements.md)'s
-acceptance criteria ran the loop *"on free and paid paths both"* and the free half now depends on
-a deferred decision.
+the merchant is actually granting; and free-tier enforcement on Shopify becomes an **entitlement
+check pdpd must not get wrong** — the write path has to refuse a free-tier store even though the
+token in hand would succeed. That check deserves a test of its own.
 
 **What it does not change.** The store-email identity check
 ([#123](https://github.com/wolfpackdata/pdpd-alpha/issues/123)) is still unresolved and still
@@ -98,8 +106,8 @@ makes hard constraint #1 (*never create a page or product*) the load-bearing pro
 
 ## Revisit when
 
-- **Ry decides the free / trial tier's shape** — same app or a second listed app. That decision
-  re-opens item 3 and may re-open the funnel argument above.
+- **Ry decides whether a second, read-only Shopify listing is worth it** — that would put
+  platform-enforced read-only back under the free tier, and re-opens item 4.
 - **App Store review objects to the scope breadth at install** — a reviewer asking why an app
   requests write before demonstrating value is a real possibility, and the answer is either the
   narrower promise or a return to staging.

@@ -36,9 +36,9 @@ it arises; the rest still are.
 > - **The rail split is an implementation of this model, not a change to it.** Tiers, meter,
 >   seat bands, and the rebate ladder are **identical on both rails** — if they ever diverge,
 >   pdpd's pricing page stops being true for half its users.
-> - **pdpd builds the paid product first**, and the **free tier is deferred** (§3 below): its
->   terms stand as written, but it is not what v1.0.0 is built and gated on, and on Shopify a
->   read-only install is not currently possible at all.
+> - **pdpd builds and tests the paid tier first** — a build order, so that every feature can be
+>   exercised end to end. **The free tier is not reduced or delayed** (§3 below); on Shopify its
+>   read-only guarantee is enforced by pdpd's entitlement rather than by a withheld scope.
 > - **Not modeled in §10's simulator:** Shopify takes a **revenue share** on Shopify-sourced
 >   revenue. The ruled launch numbers were set without it, so blended margin on that path is
 >   lower than §10 shows by whatever the current terms are — a **verify-at-build** input, not a
@@ -59,20 +59,19 @@ skip would bill the user for the safety feature at the moment it protected them
 
 ## 3. Tiers
 
-### Free — forever · **deferred, not cancelled ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md))**
+### Free — forever
 
-> **What "deferred" means here.** The terms below stand as ruled and nothing in them is
-> withdrawn — but **v1.0.0 is built and gated on the paid product**, and the free tier is not
-> designed around until Ry settles its shape. On **Shopify specifically it is not currently
-> deliverable at all**: installing pdpd there grants write, so "connected but read-only" is not
-> a state the platform can be in. Whether it returns via entitlement-gating inside this app or a
-> **second, read-only Shopify listing** is open. It remains available on **BigCommerce**, where
-> the write grant is still a separate consent.
->
-> ⚠️ **Terminology to settle with Ry:** the direction was given as *"the free trial version"*,
-> which merges **two different things** — this forever-free read-only tier, and the once-ever
-> **30-day tier-3 trial** (§4). They defer differently: the trial is a paid-product mechanic and
-> could ship with v1.0.0; the free tier is the one blocked by the Shopify grant.
+> **Unchanged by [ADR 0013](../decisions/0013-paid-first-and-write-at-install.md).** The paid
+> tier is built and exercised **first** — that is a build order, not a scope change, and nothing
+> below is withdrawn, delayed, or reduced. **One thing does change, on Shopify only:** because
+> the install grants `write_products`, a free-tier store's read-only-ness is enforced by
+> **pdpd's entitlement check** rather than by the absence of a platform permission. The merchant
+> still cannot publish from pdpd; the guarantee is pdpd's promise instead of Shopify's
+> constraint. Two consequences follow, and both are real work rather than caveats: the
+> entitlement check **must refuse a free-tier publish even though the token would succeed**
+> (test it like a safety feature, because it is one), and onboarding copy must make the weaker
+> claim honestly. Whether a **second, read-only Shopify listing** should put the platform back
+> in charge of that guarantee is open.
 
 | | |
 |---|---|

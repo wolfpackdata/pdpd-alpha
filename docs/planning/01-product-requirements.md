@@ -69,7 +69,11 @@ side effect.
   connection must be authenticated by an email associated with the official store account
   (summary 01 §6, R2/R3).
 - Two connection levels: **read-only** (free, forever) and **connected write** (paid), where
-  write is a second, explicit authorization scoped to the designated fields only.
+  write is an explicit authorization scoped to the designated fields only. **On BigCommerce and
+  WooCommerce that authorization is a second, separate consent at first publish; on Shopify it
+  is granted at install alongside read** ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)).
+  The *levels* are a product and entitlement distinction on every platform — what varies is only
+  when the platform grant is obtained.
 - v1.0.0 connects **Shopify and BigCommerce**; WooCommerce is a future build
   (summary 06 A4, [ADR 0007](../decisions/0007-v1-platform-staging.md)). The platform is a
   plugin behind an adapter and a normalized data model
@@ -214,12 +218,18 @@ mobile-layout QA (human judgment; no automated visual check).
   (summary 06 B1).
 - pdpd login: email+password or Google OAuth; the store connection keeps its own store-email
   authentication — two different identities (summary 06 B2).
-- Billing on **Stripe** (summary 06 B3). Tier structure and meter per
-  [`05-pricing-and-packaging.md`](05-pricing-and-packaging.md) (structure ruled; numbers are
-  placeholders pending the financial simulator).
+- Billing runs on **the rail the merchant arrived through**: **Stripe** for direct signups,
+  **Shopify's native Billing API** for Shopify-sourced merchants
+  ([ADR 0012](../decisions/0012-shopify-native-billing.md), superseding summary 06 B3's single
+  rail). Same tiers, same meter, same rebate ladder on both — the rail is plumbing, not a
+  pricing distinction. A Shopify-sourced merchant is **never** sent to an external checkout.
+  Tier structure and meter per [`05-pricing-and-packaging.md`](05-pricing-and-packaging.md).
 - Free tier: 5 seats, 1 store, truly unlimited edits, clipboard hand-off, judge, verified
   version history, partial metrics. One 30-day tier-3 trial per account, never re-offered,
   no card to start; card required at first bulk run. Downgrade keeps everything.
+  **Deferred as a v1.0.0 target** ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)):
+  the terms stand, but pdpd builds the paid product first, and on Shopify a read-only
+  connection is not currently possible because the install grants write.
 - Spend controls: user-set daily/monthly caps with tier defaults, always-visible spend, a
   Usage section in settings, and the pre-run breach forecast.
 - **Anti-abuse guardrails on free and all paid plans** — bot-signup detection, concurrency
@@ -255,8 +265,10 @@ mobile-layout QA (human judgment; no automated visual check).
   seller by units, or a catalog signal; summary 06 F2).
 - WooCommerce (future build): self-hosted variance; the adapter shape is specced in v1.0.0
   ([`spec/04`](../spec/04-platform-adapters.md)) but not shipped.
-- All platforms: rate limits budget the bulk fan-out; scopes are least-privilege (read first;
-  write as a second consent; never theme-write).
+- All platforms: rate limits budget the bulk fan-out; scopes are least-privilege (write limited
+  to the designated surfaces; **never theme-write**). **Read-first staging is per-platform** — a
+  second consent on BigCommerce/WooCommerce, one install-time grant on Shopify
+  ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)).
 
 ## 7. Acceptance criteria — what makes v1.0.0 done
 
@@ -267,7 +279,21 @@ revert. Platform coverage at ship: Shopify + BigCommerce. Additionally the
 [test instance](../spec/07-test-instance.md) must run factory-fresh beside the production
 instance, per the application-spec SOP.
 
+> ⚠️ **Affected by [ADR 0013](../decisions/0013-paid-first-and-write-at-install.md) — needs
+> Ry's confirmation.** "On free and paid paths both" was ruled when both paths were v1.0.0
+> targets. **The paid path is now the gate**, and the free half of this run is only meaningful
+> where a read-only connection exists — which on Shopify it currently does not. **Proposed
+> reading, pending Ry:** the acceptance run is the **paid** loop on **both platforms**, plus the
+> free clipboard path **on BigCommerce only**, with the Shopify free path deferred with the
+> tier. The rest of the criteria are unchanged. This is written as a proposal because acceptance
+> criteria are Ry's ruling, not Claude's to narrow.
+
 ## Open questions
 
 - [ ] The NFR numbers in §5 are Claude-proposed assumptions under the D2/D3 delegations —
   ratify or adjust when the first real measurements exist.
+- [ ] **The free-tier shape** ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)):
+  same app with entitlement-gating, or a second read-only Shopify listing? And does *"the free
+  trial version"* mean this forever-free tier, the once-ever 30-day trial, or both? They defer
+  differently ([planning 05 §3](05-pricing-and-packaging.md)).
+- [ ] **§7's acceptance criteria** above — confirm the proposed reading or restate it.

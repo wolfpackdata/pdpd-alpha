@@ -46,8 +46,16 @@ The full requirement statements live in
   mobile-width preview.
 - **Business plumbing:** free tier + three paid tiers (structure ruled, numbers placeholder),
   the once-only trial, downgrade-keeps-everything, credits that never expire, spend caps and
-  usage visibility, Stripe billing, store-scoped seats, email+password / Google OAuth login,
-  anti-abuse guardrails on all plans (Ry-editable).
+  usage visibility, **billing per rail** — Stripe for direct signups, Shopify's native Billing
+  API for Shopify-sourced merchants ([ADR 0012](../decisions/0012-shopify-native-billing.md)) —
+  store-scoped seats, email+password / Google OAuth login, anti-abuse guardrails on all plans
+  (Ry-editable).
+  > **Amended 2026-07-31.** **v1.0.0 is built and gated on the paid product**, and the **free
+  > tier is deferred** ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)) — in
+  > scope as a product commitment, not as a v1.0.0 target, and not deliverable on Shopify at all
+  > while the install grants write. **Shopify's billing rail is in scope but not necessarily in
+  > v1.0.0:** the rail is mandatory for a *listed* app, and v1.0.0 ships on developer approval
+  > with no listing — **submission is the deadline, not v1.0.0**.
 - **GTM deliverable:** the ROI-calculator page (summary 06 D5c).
 - **The isolated-profile test instance** ([`spec/07`](../spec/07-test-instance.md)) — an
   architectural requirement, not a feature.
@@ -95,7 +103,7 @@ Each of these is a statement of what pdpd *is not*, with the reason on the recor
 | **Marketplace connectors (Amazon/Walmart/eBay)** | Future, maybe | Red ocean; no CSS surface. Treat as a future connector only ([research §13](../research/pdp-nl-editor-competitive-research.md)). |
 | **Exact paid KPI list** | Post-build-1 | *"I won't know until I experiment"* — shape fixed, list open (summary 01 R2). |
 | **Preview / test-store publishing target** | v1.0.0 only if cheap | Still `[EXPLORING]`; nothing depends on it (summary 01 §4.9). |
-| **Per-platform billing-rail workarounds** | As needed | Handled when a platform's rules bite, not designed up front (summary 06 B3). |
+| **Per-platform billing-rail workarounds** | ~~As needed~~ — **Shopify's is now designed for, not deferred** | Summary 06 B3 assumed rails could be handled reactively. Shopify's rule bit: a *listed* app must bill through Shopify's Billing API, and it reaches the meter and the spend cap, not just the checkout ([ADR 0012](../decisions/0012-shopify-native-billing.md)). Other platforms keep the reactive posture. |
 
 ## 4. Mobile hard restrictions (v1.0.0)
 

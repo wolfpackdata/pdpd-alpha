@@ -6,7 +6,9 @@
 > contract, only names it. **Edit here, then check the stub still reads true.**
 > **Built from:** ADRs [0001](../decisions/0001-v1-platform-support.md) ·
 > [0009](../decisions/0009-v1-application-stack.md) ·
-> [0010](../decisions/0010-pre-buy-credit-lifts-the-cap-window.md);
+> [0010](../decisions/0010-pre-buy-credit-lifts-the-cap-window.md) ·
+> **[0011](../decisions/0011-the-shopify-app-installs-the-backend-calls.md)** — which is the
+> ADR for §3 and §6 of this brief, and now the authority for both;
 > [spec 04 §2](../spec/04-platform-adapters.md) ·
 > [spec 08 §8](../spec/08-security-and-compliance.md);
 > [planning 01 §3](../planning/01-product-requirements.md);
@@ -50,10 +52,18 @@ its own.
 
 ## 3. The boundary — the app installs, the backend calls
 
-**Decision (Ry, 2026-07-31).** The app owns install, OAuth, and webhook receipt, and passes the
-offline access token to the pdpd backend. **The pdpd backend makes every Shopify Admin API read
-and write**, through its Python adapter. The *direction* of the token handoff is settled; the
-*mechanism* is not — see [§8](#8-open--do-not-treat-as-decided) before building it.
+**Decision (Ry, 2026-07-31), now recorded as
+[ADR 0011](../decisions/0011-the-shopify-app-installs-the-backend-calls.md).** The app owns
+install, OAuth, and webhook receipt, and passes the offline access token to the pdpd backend.
+**The pdpd backend makes every Shopify Admin API read and write**, through its Python adapter.
+The *direction* of the token handoff is settled; the *mechanism* is not — see
+[§8](#8-open--do-not-treat-as-decided) before building it.
+
+**The install is also the merchant's authorization step**, not a prerequisite they arrange
+beforehand: pdpd's onboarding wizard hands them off to install this app and resumes where they
+left off once it completes ([§6](#6-what-the-app-does-in-v100),
+[design 04 flow A](../design/04-key-flows.md),
+[#126](https://github.com/wolfpackdata/pdpd-alpha/issues/126)).
 
 ```
   merchant
@@ -103,9 +113,11 @@ Store*, and a listing is what makes Shopify's Billing API mandatory. v1.0.0 itse
 **Submission is the deadline, not v1.0.0.** If the listing were ever abandoned, this decision
 would be worth revisiting; nothing else here depends on it.
 
-It **supersedes the billing row of [ADR 0009](../decisions/0009-v1-application-stack.md)** and
-needs its own ADR. [#121](https://github.com/wolfpackdata/pdpd-alpha/issues/121) carries the
-work, the rulings, and the design problems.
+It is recorded as **[ADR 0012](../decisions/0012-shopify-native-billing.md)**, which **supersedes
+the billing row of [ADR 0009](../decisions/0009-v1-application-stack.md)** — that row now reads
+"Stripe, for direct signups." [#121](https://github.com/wolfpackdata/pdpd-alpha/issues/121)
+carries the remaining mechanics (revenue-share terms, whether Billing needs its own scope, the
+cap re-consent flow, trial mapping).
 
 **The split:**
 
@@ -213,22 +225,22 @@ And, specific to this repo:
 |---|---|
 | Shopify Admin API version, pinned `2026-07` | `backend/src/pdpd/adapters/shopify/api_version.py` — the app's `shopify.app.toml` webhook `api_version` and `ApiVersion.July26` in `app/shopify.server.ts` currently agree; **keep them agreeing** |
 | Write scope list (`write_products`, no theme scope) | `SHOPIFY_WRITE_SCOPES`, same package |
-| **Read + write scopes granted together at install** — no staged second consent in this app | [§6](#6-what-the-app-does-in-v100) (Ry, 2026-07-31); **supersedes** the two-stage connection in [spec 04 §1](../spec/04-platform-adapters.md) for Shopify |
+| **Read + write scopes granted together at install** — no staged second consent in this app | **[ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)** — which supersedes the two-stage connection *for Shopify*; [spec 04 §1](../spec/04-platform-adapters.md) now reflects it |
 | Write-back safety sequence | [spec 04 §5](../spec/04-platform-adapters.md) |
 | Store-email identity check | [planning 01 §4 FR-1](../planning/01-product-requirements.md) |
-| Shopify merchants bill through Shopify, never Stripe | [§4](#4-billing--shopifys-native-billing-api) → the ADR tracked on [#121](https://github.com/wolfpackdata/pdpd-alpha/issues/121) |
+| Shopify merchants bill through Shopify, never Stripe | **[ADR 0012](../decisions/0012-shopify-native-billing.md)** · [§4](#4-billing--shopifys-native-billing-api); remaining mechanics on [#121](https://github.com/wolfpackdata/pdpd-alpha/issues/121) |
 | Backend stack, secrets, cloud | [ADR 0009](../decisions/0009-v1-application-stack.md) · [ADR 0006](../decisions/0006-azure-as-the-cloud.md) |
 
-**The specs still describe a two-stage connection.** [Spec 04 §1](../spec/04-platform-adapters.md)
-(`connect_write` as "the second, explicit authorization"),
-[spec 03](../spec/03-data-model.md)'s `store_connection` read/write rows,
-[spec 02 §7](../spec/02-technical-architecture.md) ("write scope is a second consent"), and
-[planning 01 §6](../planning/01-product-requirements.md) all predate the ruling above. **For Shopify,
-this brief wins**; those documents need updating (and the change plausibly rises to an ADR, since
-it alters the connection model, not just the app). Until they are updated, do not read them as
-authority for staging the Shopify write grant. The two-stage shape may still be right for the
-other platform connectors and for a future free tier — that is exactly what has not been decided
-([§8](#8-open--do-not-treat-as-decided)).
+**The specs have been brought into line** (2026-07-31). [Spec 04 §1–§2](../spec/04-platform-adapters.md),
+[spec 03](../spec/03-data-model.md)'s `store_connection`,
+[spec 02 §7](../spec/02-technical-architecture.md), [spec 08 §1](../spec/08-security-and-compliance.md),
+[planning 01 §6](../planning/01-product-requirements.md), and
+[design 04](../design/04-key-flows.md) now describe the write grant as **platform-specific**:
+a second consent on BigCommerce and WooCommerce, one install-time grant on Shopify. **The
+two-stage shape is not wrong — it is simply not Shopify's**, and it is what still serves the
+deferred free tier elsewhere ([§8](#8-open--do-not-treat-as-decided)). If a document still reads
+as though Shopify stages its write consent, that document is stale and
+[ADR 0013](../decisions/0013-paid-first-and-write-at-install.md) wins.
 
 **Version pinning is a correctness requirement.** If the app ever needs to name an API version,
 it reads it from the backend's pin rather than declaring its own — two pins drift, and the

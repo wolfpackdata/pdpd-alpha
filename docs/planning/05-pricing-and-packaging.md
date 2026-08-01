@@ -23,8 +23,26 @@ pass-through breeds distrust. Those are constraints, not suggestions.
 **A forever-free read-only tier, and paid tiers defined by write access**, priced **flat per
 store** (never per account, never by GMV), seat-banded, with a **usage meter on bulk** whose
 unit is *one PDP successfully published*. The paid line sits precisely where pdpd takes on
-cost and risk: post-to-site and bulk. Billing runs on **Stripe** (summary 06 B3); platform
-billing-rail constraints are handled as they arise, not designed around up front.
+cost and risk: post-to-site and bulk. **Billing runs on the rail the merchant arrived through:
+Stripe for direct signups, Shopify's native Billing API for Shopify-sourced merchants**
+([ADR 0012](../decisions/0012-shopify-native-billing.md), superseding summary 06 B3's
+one-rail assumption). One platform's rail is therefore now designed for rather than handled as
+it arises; the rest still are.
+
+> ⚠️ **Amended 2026-07-31 — two rulings land on this document
+> ([ADR 0012](../decisions/0012-shopify-native-billing.md) ·
+> [ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)), and neither changes a
+> price.**
+> - **The rail split is an implementation of this model, not a change to it.** Tiers, meter,
+>   seat bands, and the rebate ladder are **identical on both rails** — if they ever diverge,
+>   pdpd's pricing page stops being true for half its users.
+> - **pdpd builds the paid product first**, and the **free tier is deferred** (§3 below): its
+>   terms stand as written, but it is not what v1.0.0 is built and gated on, and on Shopify a
+>   read-only install is not currently possible at all.
+> - **Not modeled in §10's simulator:** Shopify takes a **revenue share** on Shopify-sourced
+>   revenue. The ruled launch numbers were set without it, so blended margin on that path is
+>   lower than §10 shows by whatever the current terms are — a **verify-at-build** input, not a
+>   re-pricing.
 
 ## 2. The unit of value — the meter
 
@@ -41,7 +59,20 @@ skip would bill the user for the safety feature at the moment it protected them
 
 ## 3. Tiers
 
-### Free — forever
+### Free — forever · **deferred, not cancelled ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md))**
+
+> **What "deferred" means here.** The terms below stand as ruled and nothing in them is
+> withdrawn — but **v1.0.0 is built and gated on the paid product**, and the free tier is not
+> designed around until Ry settles its shape. On **Shopify specifically it is not currently
+> deliverable at all**: installing pdpd there grants write, so "connected but read-only" is not
+> a state the platform can be in. Whether it returns via entitlement-gating inside this app or a
+> **second, read-only Shopify listing** is open. It remains available on **BigCommerce**, where
+> the write grant is still a separate consent.
+>
+> ⚠️ **Terminology to settle with Ry:** the direction was given as *"the free trial version"*,
+> which merges **two different things** — this forever-free read-only tier, and the once-ever
+> **30-day tier-3 trial** (§4). They defer differently: the trial is a paid-product mechanic and
+> could ship with v1.0.0; the free tier is the one blocked by the Shopify grant.
 
 | | |
 |---|---|
@@ -60,8 +91,11 @@ quota (summary 06 E2).
 
 ### Paid — three tiers, month-to-month, per store
 
-All three unlock write access (behind a second, explicit authorization), post-to-site, and
-bulk. **No annual option.**
+All three unlock write access, post-to-site, and bulk. **No annual option.** *(Write access is
+gated by pdpd's entitlement in every case. Whether the platform grant behind it is a second,
+explicit authorization — BigCommerce, WooCommerce — or comes with the install — Shopify, [ADR
+0013](../decisions/0013-paid-first-and-write-at-install.md) — is a platform mechanic, not a tier
+distinction.)*
 
 | | Subscription | Seats (per store) | Meter | Credits |
 |---|---|---|---|---|

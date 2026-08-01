@@ -28,7 +28,11 @@ semantics that schema must express.
   settings.
 - **The store connection's identity is separate** from app auth — connection routes drive
   the platform OAuth flows and enforce the store-email identity check
-  ([spec 04 §1](04-platform-adapters.md)).
+  ([spec 04 §1](04-platform-adapters.md)). **On Shopify the connection routes no longer drive
+  the flow** — the merchant installs the registered app and the grant arrives from it
+  ([ADR 0011](../decisions/0011-the-shopify-app-installs-the-backend-calls.md); the surface is
+  §3a below). The identity check's source under that path is unresolved
+  ([#123](https://github.com/wolfpackdata/pdpd-alpha/issues/123)).
 
 ## 2. Core endpoints by resource
 
@@ -47,7 +51,7 @@ Semantics per [spec 01](01-functional-specification.md); the families:
 | **sources** (add-on) | source CRUD + attestation; usability verdict; bindings; "look for changes now" (single/bulk); watches CRUD; watch-run digests; needs-review queue actions | Blocklist enforced at create. |
 | **jobs & activity** | job list/status; activity log | Same endpoints back the mobile jobs view. |
 | **notifications** | list, mark read; email preference | Digest-shaped for watch runs. |
-| **usage & billing** | usage dashboard (today / month-to-date vs. caps); caps CRUD; credit balance/ledger; pre-buy (Stripe checkout); Stripe webhooks; tier change; trial pull | Card is demanded at first bulk run, not before. |
+| **usage & billing** | usage dashboard (today / month-to-date vs. caps); caps CRUD; credit balance/ledger; pre-buy and tier change **on the store's rail** — Stripe checkout for direct signups, Shopify Billing confirmation redirect for Shopify-sourced stores ([ADR 0012](../decisions/0012-shopify-native-billing.md)); rail webhooks; trial pull | Card is demanded at first bulk run, not before — **and never on the Shopify path**, where there is no card and no external checkout, only a Shopify approval. **A caps write must reject `pdpd_cap > shopify_capped_amount`** rather than accept a cap the outer ceiling will not honour. |
 
 **Mobile scope:** the PWA-lite consumes: session login, stores list, metrics read, team
 settings (admin write), version browse/read, jobs/activity read, notifications read, and
@@ -62,11 +66,47 @@ streams]**. Jobs expose per-item outcomes (the review bucket, sample, failures).
 state transition (`paused_between_buckets`, `stopped_at_cap`) — never data loss; a stopped
 run's remainder materializes as a saved bulk action.
 
+## 3a. The app-facing surface (Shopify) — **specified, not yet designed**
+
+[ADR 0011](../decisions/0011-the-shopify-app-installs-the-backend-calls.md) puts a second
+process in front of Shopify: the merchant installs
+[`pdpd-shopify-app`](https://github.com/wolfpackdata/pdpd-shopify-app), and that app has things
+to tell the backend. **This surface does not exist yet**
+([#125](https://github.com/wolfpackdata/pdpd-alpha/issues/125)); it is named here so it is
+designed rather than accreted.
+
+It is a **distinct trust domain** from everything else in this document. The routes above are
+called by a browser carrying a user session; these are called by a *server* carrying an app
+credential, and they must refuse anything they cannot attribute to **both** a known app instance
+and a known pdpd account. **The store remains the tenant boundary on every one of them** — the
+invariant [#102](https://github.com/wolfpackdata/pdpd-alpha/issues/102) was filed for violating.
+
+| Arrival | What it carries | The open question |
+|---|---|---|
+| **Grant intake** | A completed install: shop domain + offline access token | Where merchant identity comes from, since the token carries none ([#123](https://github.com/wolfpackdata/pdpd-alpha/issues/123)). The token itself lands in the secrets seam, never an ordinary column. |
+| **Forwarded webhook** | A Shopify event the app has already HMAC-verified | Whether the app forwards the **raw signed payload** so the backend verifies independently, or the backend authenticates *the app* instead. **Double verification is the safer default and costs almost nothing.** |
+| **Connection status** | *"Is this account's store connected yet?"* | Consumed by the onboarding wizard on return from the install ([#126](https://github.com/wolfpackdata/pdpd-alpha/issues/126)); it is what makes resume-where-you-left-off possible. |
+
+**How these authenticate is unspecified** and is the subject of
+[#124](https://github.com/wolfpackdata/pdpd-alpha/issues/124). An unauthenticated grant-intake
+endpoint is a store-takeover primitive — anyone who can reach it could attach a store they do not
+own, or overwrite the token for one already connected — so the channel is specified **before the
+first token crosses it**.
+
 ## 4. Webhooks & events
 
 - **Inbound platform webhooks** (per adapter): catalog changes → identifier index + rule
-  caches; signature-verified, idempotent, replay-safe.
-- **Stripe webhooks:** payment/subscription lifecycle.
+  caches; signature-verified, idempotent, replay-safe. **On Shopify these arrive via the app**
+  (§3a) rather than direct from the platform, because app-specific subscriptions are delivered
+  to the app's endpoints.
+- **`app/uninstalled` is not an ordinary catalog event.** It is the merchant revoking consent,
+  and the backend must act on it — destroy the stored credential, mark the store disconnected,
+  stop scheduled work — rather than continue calling a store that has removed pdpd
+  ([#127](https://github.com/wolfpackdata/pdpd-alpha/issues/127)). Distinct from `shop/redact`,
+  which is a GDPR deletion obligation with its own semantics ([spec 08 §8](08-security-and-compliance.md)).
+- **Stripe webhooks:** payment/subscription lifecycle. **Shopify-sourced merchants bill through
+  Shopify's Billing API instead** ([#121](https://github.com/wolfpackdata/pdpd-alpha/issues/121)),
+  so its subscription lifecycle events land here too once that lands.
 - **No outbound webhooks in v1.0.0** — that is public-API surface (E1, later).
 
 ## 5. Rate limits & quotas — the anti-abuse guardrails

@@ -22,6 +22,20 @@ metrics, and the add-on all consume artifacts only the spine produces.
 
 **Ruled 2026-07-17** (Ry confirmed the packaging, Pre-Development Questions A3; the dependency order was already ruled).
 
+> ⚠️ **Amended 2026-07-31 — the direction changed *after* this plan was executed.** The
+> milestones below are the record of what was built and are left as they were. Two rulings now
+> cut across them, and the work they imply is **follow-on work against the shipped code**, not a
+> re-plan:
+> - **[ADR 0013](../decisions/0013-paid-first-and-write-at-install.md) — paid first, write at
+>   install.** Touches **M1** (Shopify connect: read *and* `write_products` in one install
+>   grant), **M7** (there is no second write authorization on Shopify, and the free→paid ladder
+>   it validated is deferred there), and **M11**'s acceptance loop, which ran *"on both paths"*.
+> - **[ADR 0012](../decisions/0012-shopify-native-billing.md) — Shopify's native Billing API.**
+>   Touches **M6** (credit purchase is Stripe *or* Shopify Billing, with the
+>   `pdpd_cap <= shopify_capped_amount` invariant) and **M7** (subscription lifecycle on two
+>   rails). Not required for v1.0.0's developer-approval ship; **required before App Store
+>   submission**.
+
 | # | Milestone | Contents | The riskiest assumption it tests |
 |---|---|---|---|
 | **M0** | **Foundations** | The data-directory seam + test instance ([spec 07](../spec/07-test-instance.md)); Postgres schema with the four fixed version-store properties (ADR 0002); stack scaffold on Azure ([ADR 0009](../decisions/0009-v1-application-stack.md)); auth (email+password / Google OAuth); store-scoped seat model. | That the seams (data dir, append-only versions, store tenancy) are right — everything after is expensive to re-cut. |

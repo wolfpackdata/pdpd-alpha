@@ -28,6 +28,20 @@ WooCommerce in a later build** (ADR 0007).
 The claims in that sentence are all product facts (hard constraints, meter, free tier), which
 is what makes it a wedge and not copywriting.
 
+> ⚠️ **Amended 2026-07-31 —
+> [ADR 0013](../decisions/0013-paid-first-and-write-at-install.md).** pdpd builds the **paid
+> product first**, and on Shopify the merchant grants `write_products` **at install**. Two
+> sentences above are affected, and they fail differently:
+> - *"Free until it touches your store"* is a **pricing** claim and stays true — pdpd bills at
+>   publish, and holding a scope costs nothing. Keep it.
+> - *"read-only until your first publish"* — used in onboarding copy
+>   ([design 04 flow A](../design/04-key-flows.md)) — is a **permissions** claim and is **false
+>   on Shopify**. It must not be shown there.
+>
+> The free tier itself is **deferred, not cancelled**; whether it reaches Shopify merchants
+> through this app or a second read-only listing is undecided. Until it is, the motion below
+> describes the product pdpd intends to have, not the one v1.0.0 ships.
+
 ## 2. Distribution, per platform
 
 | Platform | Rail | v1.0.0 posture |
@@ -41,10 +55,19 @@ is what makes it a wedge and not copywriting.
 The ICP's buying process is already expressed as product (summary 01 §3, §10.5):
 
 1. **Free tier is the funnel.** A skeptical front-line user proves value with zero write
-   access; the judge's warning is the best free advertisement pdpd has.
+   access; the judge's warning is the best free advertisement pdpd has. **On hold for Shopify**
+   — a merchant cannot install pdpd there without granting write
+   ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)), so "prove it with zero
+   write access" is a motion pdpd does not currently have on its lead platform. It survives
+   intact on BigCommerce.
 2. **The trial is a lever, not a countdown** — pulled by the user, once ever, no card.
 3. **The two scary asks are separated** — write access and the card each land at the moment
-   their value is most obvious (write scope at first publish; card at first bulk).
+   their value is most obvious (write scope at first publish; card at first bulk). **The first
+   half no longer holds on Shopify:** the write ask moves to install, which is the *earliest*
+   moment rather than the most-earned one. The card ask is unchanged, and the honest
+   compensation is that the install screen must carry the hard constraints
+   ([planning 01 §3](01-product-requirements.md)) plainly — the promise is doing the work the
+   withheld scope used to do.
 4. **The spend-approval door** ("save the bulk action, go get permission, come back") turns
    a budget ceiling into a purchase conversation with the boss.
 5. **Downgrade keeps everything** — every day a downgraded user doesn't pay, their ROI

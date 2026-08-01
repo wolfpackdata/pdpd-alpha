@@ -26,7 +26,7 @@ The signals that matter, by what they protect:
 | **The safety story** | Judge outcomes by tier (pass / soft / hard); **tier-2 escalation rate** (the D2 NFR watch-metric — the one number that silently breaks the economics); judge overrides (each is an event to read); **read-back failures** (each is a near-miss: platform mangled preserved content → auto-revert fired) |
 | **Publishes** | Publish success/failure by cause; containment refusals by kind (builder vs. can't-verify); free-tier check pass/fail |
 | **Bulk** | Queue depth + oldest-job age; runs by state; per-run published/skipped/failed by bucket; platform rate-budget consumption; resume events |
-| **Money** | Token spend per operation/store (from `usage_event`); meter events vs. version commits (must be 1:1 — an invariant check, not a dashboard); cap-forecast doors taken; Stripe webhook failures |
+| **Money** | Token spend per operation/store (from `usage_event`); meter events vs. version commits (must be 1:1 — an invariant check, not a dashboard); cap-forecast doors taken; **billing-rail failures on both rails** — Stripe webhook failures *and* Shopify usage-record / subscription mutation failures ([ADR 0012](../decisions/0012-shopify-native-billing.md)), reported **per rail** so one rail's outage is never averaged away by the other's health; **`pdpd_cap <= shopify_capped_amount` violations** (an invariant, not a metric — a breach means metered work pdpd cannot bill) |
 | **Platform edges** | Adapter API error/429 rates per platform + pinned version; webhook lag; ingest freshness |
 | **The product's own metrics** | Metrics-sweep success per store; baseline-capture failures (**irreplaceable** — page on these, §3); report-fidelity mismatches |
 | **Abuse** | Guardrail trips (bot-signup, concurrency, fair-use) — with Ry-editable thresholds alongside ([spec 06 §5](06-api-surface.md)) |
@@ -50,7 +50,10 @@ distrust).
 
 **[ASSUMPTION — thresholds at build; the set is the spec]:** page-worthy — any read-back
 failure/auto-revert; baseline-capture failure; judge hard-fail spike on a bulk run;
-meter/version-commit mismatch; Stripe webhook failures; watch-run failures across stores;
+meter/version-commit mismatch; **billing-rail failures on either rail** — Stripe webhooks or
+Shopify usage records ([ADR 0012](../decisions/0012-shopify-native-billing.md)), the latter
+because an unrecorded usage charge is revenue that silently does not exist; watch-run failures
+across stores;
 queue stall (oldest job age); platform auth revocations. Notify-later — tier-2 escalation
 rate above the D2 ceiling; adapter 429 pressure; cost-per-page drift; guardrail trip
 clusters. Merchant-facing failures always speak in the two-register voice: what is safe

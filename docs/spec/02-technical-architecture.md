@@ -43,14 +43,46 @@ natural-language request to live page.
               │ media, page   │    │  implementation later — ADR    │
               │ snapshots)    │    │  0007)                         │
               └───────────────┘    └─────┬──────────────────────────┘
-                                         │ OAuth · REST/GraphQL · webhooks
+                                         │ REST · GraphQL Admin API
                                    ┌─────▼───────────┐
                                    │ Merchant stores │
-                                   └─────────────────┘
+                                   └─────▲───────────┘
+                                         │ install · OAuth consent · webhooks
+                        ┌────────────────┴───────────────────────────────┐
+                        │  pdpd-shopify-app — Node · React Router 7       │
+                        │  SEPARATE DEPLOYABLE · separate repo (ADR 0011) │
+                        │  install/OAuth · webhook receipt                │
+                        │  thin embedded admin UI · Prisma sessions       │
+                        └────────────────┬───────────────────────────────┘
+                                         │ offline access token + forwarded
+                                         ╵ webhooks → the FastAPI app above
+                                           (channel unspecified — #124)
 ```
 
-One deployable application; the **workers are the same codebase** run in worker mode —
+**One deployable for pdpd itself** — the **workers are the same codebase** run in worker mode,
 which is what keeps the local/self-contained requirement (§6) honest.
+
+**Shopify adds a second, separately-deployed process** that pdpd owns but does not run in the
+same image: the registered app
+[`pdpd-shopify-app`](https://github.com/wolfpackdata/pdpd-shopify-app). It exists because
+Shopify grants install/OAuth surfaces, app-specific webhooks, and App Store distribution only to
+a registered app. **It never calls the Admin API and never writes to a store** — it installs,
+receives, and hands off; the adapter does the rest
+([ADR 0011](../decisions/0011-the-shopify-app-installs-the-backend-calls.md), full contract in
+the [role brief](../integrations/shopify-app.md)).
+
+Two consequences worth stating where the topology is drawn, because they are properties of the
+*boundary* rather than of either process:
+
+- **A credential crosses a process boundary on every install.** The direction is app → backend;
+  the transport, mutual authentication, rotation, and revocation are **unspecified**
+  ([#124](https://github.com/wolfpackdata/pdpd-alpha/issues/124)). Until they are, the arrow in
+  the diagram is a decision, not a design.
+- **The local/self-contained requirement now has an edge.** A factory-fresh pdpd on a laptop can
+  run everything in this diagram *except* a real Shopify install, which needs a publicly
+  reachable HTTPS origin Shopify can redirect to and POST webhooks at. Local development uses
+  the Shopify CLI's dev tunnel; **[spec 07](07-test-instance.md)'s guarantee is untouched** —
+  the test instance still runs beside production against mock transports.
 
 ## 2. Components and boundaries
 
@@ -60,6 +92,7 @@ which is what keeps the local/self-contained requirement (§6) honest.
 | **API service** | Auth/sessions, request handling, the editor loop's orchestration, enqueueing jobs. | Stateless; all state in Postgres/objects. |
 | **Job workers** | Ingest, bulk runs, watch runs, metrics sweeps, notification digests. | Pull from the Postgres queue (`FOR UPDATE SKIP LOCKED`); every job idempotent per item; per-store rate budgets enforced here. |
 | **Platform adapters** | Auth, ingestion, write-back, reports, webhooks — one per platform behind one interface ([spec 04](04-platform-adapters.md)). | Nothing outside an adapter touches a platform API. The normalized model (spec 03) is the only currency crossing the boundary. |
+| **`pdpd-shopify-app`** (separate repo + deployable) | Shopify install and OAuth consent, webhook receipt and HMAC verification, the thin embedded admin page. Holds the Shopify session of record in Prisma. | **Never calls the Admin API; never writes to a store; never becomes a second source of truth** — no catalog, PDP content, or version history in Prisma (ADR 0011). Acting on a webhook is the backend's job; the app verifies and forwards. |
 | **Model gateway** | One internal interface over Claude on Azure AI Foundry, with the Anthropic API (from Azure compute) as the version-lag fallback (ADR 0006). | Nothing outside the gateway calls a model. Token accounting hangs here. |
 | **Judge & containment** | Deterministic tier-1 extractors + the containment primitive; tier-2 escalation goes through the model gateway. | The publish veto is deterministic code — a model result can never pass a page (judge research). |
 | **Postgres** | Accounts, stores, versions (ADR 0002's four fixed properties), metrics events, credits/usage, jobs, audit log. | The sole primary datastore (C3). |
@@ -131,8 +164,11 @@ desktop; no signup or store-connect flows exist on the route.
 ## 7. Cross-cutting concerns
 
 - **Identity:** app login (email+password / Google OIDC) is distinct from store identity
-  (store-email OAuth); both modeled in [spec 03](03-data-model.md); write scope is a second
-  consent.
+  (store-email OAuth); both modeled in [spec 03](03-data-model.md). **Write scope is a second
+  consent on BigCommerce/WooCommerce, but is granted at install on Shopify**
+  ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)). Store identity
+  itself is unresolved on the Shopify install path — the offline token carries none
+  ([#123](https://github.com/wolfpackdata/pdpd-alpha/issues/123)).
 - **Tenancy:** the store is the tenant boundary in every table (ADR 0002) even while the
   deployment is single-tenant — the isolation the data model enforces is what makes
   multi-tenant later a deployment change, not a redesign.

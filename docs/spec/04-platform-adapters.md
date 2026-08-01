@@ -7,6 +7,10 @@
 > [0007](../decisions/0007-v1-platform-staging.md) ·
 > [0009](../decisions/0009-v1-application-stack.md); summaries 01/05/06; the
 > [field-access research](../research/external-source-group-rules-and-field-access.md).
+> **Amended 2026-07-31** by [ADR 0011](../decisions/0011-the-shopify-app-installs-the-backend-calls.md)
+> (the Shopify grant comes from the app install; the adapter still makes every API call) and
+> [ADR 0013](../decisions/0013-paid-first-and-write-at-install.md) (no staged second write
+> consent on Shopify). **The two-stage connection still holds on BigCommerce and WooCommerce.**
 
 ## Purpose
 
@@ -22,8 +26,8 @@ Capabilities (all operating in normalized-model terms, [spec 03](03-data-model.m
 
 | Capability | Contract |
 |---|---|
-| `connect_read(oauth)` | Complete the read-scope OAuth **and return the authenticating identity** — pdpd verifies it is an email associated with the official store account before storing the connection. |
-| `connect_write(oauth)` | The second, explicit authorization; same identity requirement; scopes limited to the designated write surfaces — **never a theme-write scope, on any platform**. |
+| `connect_read(oauth)` | Complete the read-scope OAuth **and return the authenticating identity** — pdpd verifies it is an email associated with the official store account before storing the connection. **The adapter consumes a grant; it does not necessarily obtain one** — see the note below. |
+| `connect_write(oauth)` | The explicit write authorization; same identity requirement; scopes limited to the designated write surfaces — **never a theme-write scope, on any platform**. **When it happens is platform-specific:** a *second*, separate consent at first publish on BigCommerce and WooCommerce; **granted together with read at install on Shopify** ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)). The capability and its scope-limiting guarantees are identical either way. |
 | `list_catalog(cursor)` | Paged catalog read yielding normalized identifiers (variant id, parent id, SKU, UPC, title, URL). Resumable. |
 | `read_product(pdp)` | Full product: fields, discovered metafields/custom fields (offered, not read into use), media list with positions, template signal. |
 | `read_public_page(url)` | The rendered public page (for containment, baselines, read-back). Plain GET, self-rate-limited. |
@@ -35,6 +39,27 @@ Capabilities (all operating in normalized-model terms, [spec 03](03-data-model.m
 | `webhooks(subscribe/verify/handle)` | Catalog-change events keeping the identifier index and rule caches fresh. |
 | `capabilities()` | Static declaration: KPI set, metafield semantics, rate-limit model, proof-query support — how the product degrades per platform (e.g. the F2 proof ladder) without `if platform ==` scattered upstream. |
 
+**Where the grant comes from is platform-specific, and the interface hides that.** `connect_*`
+takes a grant and returns a connection; **who ran the browser flow that produced it is not the
+adapter's business.** On **BigCommerce** pdpd runs the flow itself. On **Shopify** the merchant
+installs the registered [`pdpd-shopify-app`](https://github.com/wolfpackdata/pdpd-shopify-app),
+Shopify shows the consent screen, and the app hands the resulting offline token to the backend
+([ADR 0011](../decisions/0011-the-shopify-app-installs-the-backend-calls.md) ·
+[role brief](../integrations/shopify-app.md)). This asymmetry is exactly what the adapter
+boundary exists to absorb: **everything above `connect_*` is identical on both platforms.**
+
+Two consequences the interface does not resolve, both tracked:
+
+- **The hand-off channel** — how a token crosses from the Node app to the Python backend, with
+  mutual authentication, rotation, and revocation — is a security boundary that is **specified
+  before the first token crosses it**, not discovered during integration
+  ([#124](https://github.com/wolfpackdata/pdpd-alpha/issues/124)).
+- **`connect_read` promises to return the authenticating identity**, but a Shopify offline token
+  is shop-scoped and carries none. Under the install path the identity check has no stated
+  source ([#123](https://github.com/wolfpackdata/pdpd-alpha/issues/123)). The contract above is
+  written as it should be; **the Shopify adapter cannot yet honour it**, and that gap is a
+  blocker, not a detail.
+
 **Rate budgets:** every adapter call passes through a per-store budget the workers enforce —
 the bulk fan-out's throttle lives at this seam.
 
@@ -44,12 +69,22 @@ gate a new adapter must pass ([spec 09](09-testing-strategy.md)).
 
 ## 2. Shopify adapter (v1.0.0)
 
-- **Auth:** OAuth app. **Developer approval at minimum is a build-1 requirement** (the app
-  must work for Ry's store without an App Store listing — summary 06 D5a). Read scopes at
-  connect; write scopes at the second consent. **Build-time verification:** exact scope list
-  for products/metafields/media/reports on the pinned API version; theme-**read** scope
-  justification for CSS (a reviewer will ask; upload is the fallback if the answer is
-  unfriendly).
+- **Auth:** the registered app [`pdpd-shopify-app`](https://github.com/wolfpackdata/pdpd-shopify-app)
+  — **the merchant installs it, and the install is the authorization**
+  ([ADR 0011](../decisions/0011-the-shopify-app-installs-the-backend-calls.md)). The app runs
+  OAuth and receives webhooks; **this adapter makes every Admin API call** and never runs a
+  browser flow. Onboarding hands the merchant off to the install and resumes afterward
+  ([design 04 flow A](../design/04-key-flows.md)). **Developer approval at minimum is a build-1
+  requirement** (the app must work for Ry's store without an App Store listing — summary 06
+  D5a). **Read scopes *and* `write_products` are granted together at install** — there is no
+  staged second write consent on Shopify
+  ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)). Adding a scope to
+  a live app re-prompts every installed merchant, so the scope set is settled at declaration
+  time; the gate on publishing is pdpd's own entitlement and per-change approval, not the
+  absence of a grant.
+  **Build-time verification:** exact scope list for products/metafields/media/reports on the
+  pinned API version; theme-**read** scope justification for CSS (a reviewer will ask; upload is
+  the fallback if the answer is unfriendly).
 - **APIs:** GraphQL Admin API (pinned version) via the thin httpx client (ADR 0009);
   Shopify's Python library where it genuinely helps (OAuth/session verification).
 - **Fields:** description = `descriptionHtml` **or a user-mapped metafield**; SEO fields;

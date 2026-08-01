@@ -193,9 +193,13 @@ images (additive), SEO fields, tags — never the title.
 
 ### 8a. Paid publish
 
-**Trigger:** the user approves the WIP PDP for publish; **write authorization** (the second,
-explicit OAuth consent, same store-email identity) must exist — requested at this moment on
-first use.
+**Trigger:** the user approves the WIP PDP for publish; **write authorization** (same
+store-email identity) must exist. **Where it comes from is platform-specific**
+([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)): on **BigCommerce** it is a
+second, explicit OAuth consent requested at this moment on first use; on **Shopify** it already
+exists — `write_products` was granted at install — so there is no consent step here, and the
+only gate is pdpd's own entitlement plus this approval. **Entitlement is checked either way:**
+the platform grant is never what makes a publish allowed.
 
 **Behavior:** read the whole live page (source of truth) → run the judge (§6) → push **only
 the mapped fields** via the adapter → read the page back → containment + read-back manifest
@@ -209,6 +213,13 @@ offered; never a half-published field set. **[ASSUMPTION]** Multi-field pushes a
 in one platform call where the API allows, else ordered with rollback-on-partial-failure.
 
 ### 8b. Free publish (clipboard)
+
+> **[ADR 0013](../decisions/0013-paid-first-and-write-at-install.md) — unchanged, with one new
+> obligation.** The paid path is built and exercised first; this path ships as specified. On
+> **Shopify**, though, a free-tier store now holds a **usable write token** (granted at install),
+> so what routes a user here is **pdpd's entitlement check, not the platform's refusal**. That
+> check is a safety feature: **`write_fields` must refuse a free-tier store outright**, before
+> the adapter is ever called, rather than relying on a missing scope to fail the call for it.
 
 **Trigger:** the user asks to use their finished option on the free tier.
 
@@ -359,7 +370,10 @@ Per summary 02 / ADRs 0003–0004; the behaviors:
    uncertainties to a needs-review queue, never silently skips; gated on published evidence
    like any bulk action.
 7. **Billing:** add-on subscription per store (⚠️ $10/store/mo placeholder, bundled in tier
-   3); detection included, publishes meter normally — never both on one event.
+   3); detection included, publishes meter normally — never both on one event. **Charged on the
+   store's own rail** — Stripe for direct signups, Shopify's Billing API for Shopify-sourced
+   merchants ([ADR 0012](../decisions/0012-shopify-native-billing.md)); the add-on is one more
+   subscription line either way, never a second checkout.
 
 ## 17. Store context memory
 

@@ -6,6 +6,11 @@
 > [06 (E2/E3/C1)](../pre-planning/summaries/06-build1-gating-rulings.md); ADRs
 > [0004](../decisions/0004-external-source-ingestion-and-legal-posture.md) /
 > [0006](../decisions/0006-azure-as-the-cloud.md).
+> **Amended 2026-07-31:** [ADR 0011](../decisions/0011-the-shopify-app-installs-the-backend-calls.md)
+> adds an unwritten credential boundary (§1a) and [ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)
+> removes the staged write grant on Shopify (§1). **Two items in §1 are open blockers, not
+> polish:** the token hand-off channel ([#124](https://github.com/wolfpackdata/pdpd-alpha/issues/124))
+> and the store-email identity source ([#123](https://github.com/wolfpackdata/pdpd-alpha/issues/123)).
 
 ## Purpose
 
@@ -18,14 +23,60 @@ sentence, and it sets the bar for everything below.
   **Azure Key Vault** in the cloud and the data-directory keyring locally (ADR 0009 /
   spec 07). Tokens are referenced (`token_ref`), never inlined in app tables, logs, or
   prompts.
-- **Two connections, two consents:** the read connection is mandatory (the plagiarism
-  gate); **write is a separate, explicit authorization**, requested at first publish —
-  never at signup. Both must authenticate as an **email associated with the official store
-  account**; a token from an unaffiliated identity is rejected and never stored.
+- **Two connections — and, on most platforms, two consents:** the read connection is mandatory
+  (the plagiarism gate); **write is a separate, explicit authorization**, requested at first
+  publish — never at signup. Both must authenticate as an **email associated with the official
+  store account**; a token from an unaffiliated identity is rejected and never stored.
+  > **Shopify is the exception.** `write_products` is granted **at install, together with the
+  > read scopes** ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)) —
+  > adding a scope to a live app re-prompts every installed merchant, so the scope set is
+  > settled at declaration time. **The security properties are unchanged and now rest entirely
+  > on pdpd's own enforcement**: never create or delete, mapped fields only, no theme scope,
+  > explicit per-change approval. The staged grant used to be an externally visible proof of
+  > that restraint; on Shopify it no longer is, which raises rather than lowers the bar on the
+  > enforcement itself.
+  > ⚠️ **Unresolved on Shopify.** Under
+  > [ADR 0011](../decisions/0011-the-shopify-app-installs-the-backend-calls.md) the merchant
+  > authorizes by installing the registered app, and Shopify's **offline access token is
+  > shop-scoped — it carries no user identity and no email**. The requirement above is
+  > therefore **stated but unenforceable on the Shopify path today**. It is not softened here;
+  > it is resolved by [#123](https://github.com/wolfpackdata/pdpd-alpha/issues/123), which must
+  > either supply a real identity source or restate the requirement. Shipping the connect path
+  > without settling it would mean pdpd claiming a check it does not perform.
+
 - Stripe keys and webhook secrets: Key Vault; webhook signatures verified.
 - App passwords: argon2; Google OIDC as the alternative. No password ever logged.
   **[ASSUMPTION]** Standard lockout/rate-limits on auth endpoints, under the E2 guardrail
   config.
+
+### 1a. The app → backend token hand-off (Shopify) — **an unwritten security boundary**
+
+[ADR 0011](../decisions/0011-the-shopify-app-installs-the-backend-calls.md) means every Shopify
+install ends with the **Node app holding a credential the Python backend needs**. That credential
+crosses a network boundary between two processes, in two languages, in two repos.
+
+**The direction is settled (app → backend); the mechanism is not**
+([#124](https://github.com/wolfpackdata/pdpd-alpha/issues/124)). What has to be decided, and
+why each matters:
+
+- **Transport.** Push from the app, pull by the backend, or via a shared secret store. Not
+  equivalent: the pull model gives the backend standing credentials on the app's session
+  database, which is the concentration of access this boundary exists to avoid.
+- **Mutual authentication, both directions.** An endpoint that accepts *"here is a shop domain
+  and a token"* without proving the caller is **a store-takeover primitive** — it would let
+  anyone who can reach it attach a store they do not own, or overwrite the token for one already
+  connected. This is the single highest-risk item in this document.
+- **Rotation.** Re-installs and scope changes issue new tokens; the backend must converge on the
+  current one with no human in the loop.
+- **Revocation.** Uninstall must destroy the backend's copy
+  ([#127](https://github.com/wolfpackdata/pdpd-alpha/issues/127)) — a credential that outlives
+  the merchant's consent is the failure this boundary is meant to prevent.
+- **Storage on arrival.** The token is credential material: it lands in the secrets seam behind
+  a `token_ref` like any other platform token, never an ordinary column.
+
+**The specification lands before the first token crosses**, not during integration. The app's own
+Prisma `Session` table is likewise credential storage, not ordinary state, and is treated as such
+in that repo.
 
 ## 2. Least-privilege scopes, per platform
 
@@ -104,7 +155,18 @@ requirement** (summary 03 §3.5). Retention: life of the store + the §5 window.
   the App Store listing — and its full review (scope justifications, data-use disclosures,
   GDPR webhooks **[ASSUMPTION — verify at listing time]**) — is post-build-1 (D5a). The
   security story above (separate write consent, no theme scope, field-scoped writes,
-  additive-only media) is written to be the answer an app reviewer wants.
+  additive-only media) is written to be the answer an app reviewer wants. The **registered app
+  is `pdpd-shopify-app`** and the merchant installs it as part of onboarding
+  ([ADR 0011](../decisions/0011-the-shopify-app-installs-the-backend-calls.md)); its mandatory
+  compliance webhooks (`customers/data_request`, `customers/redact`, `shop/redact`) are
+  subscribed and return 2xx today. **`customers/redact` no-ops, which is correct only while pdpd
+  holds no customer data** — adding `read_orders` or `read_customers` would make that handler a
+  live obligation.
+- **Shopify billing:** Shopify-sourced merchants are billed through **Shopify's native Billing
+  API**, not Stripe ([#121](https://github.com/wolfpackdata/pdpd-alpha/issues/121)), which
+  *simplifies* the PCI story on that path — charges land on the merchant's own Shopify invoice
+  and pdpd sees no payment instrument at all. A Shopify-sourced merchant must never be sent to
+  an external checkout; reviewers reject that.
 - **BigCommerce:** marketplace requirements deferred with the listing; API-credential
   operation until then (spec 04 §3).
 - **Stripe:** PCI stays Stripe's — pdpd never touches card numbers (Checkout/Elements).

@@ -12,6 +12,8 @@
 > [06](../pre-planning/summaries/06-build1-gating-rulings.md) · the
 > [sketches](references/sketches/README.md) · behaviors per
 > [spec 01](../spec/01-functional-specification.md).
+> **Amended 2026-07-31:** flow A's authorize step is now the **Shopify app install**
+> ([ADR 0011](../decisions/0011-the-shopify-app-installs-the-backend-calls.md)).
 
 ## Purpose
 
@@ -26,14 +28,62 @@ and empty states are drawn. Copy shown here is register-setting, not final.
 authorized connection; very basic steps; navy-dark; leave nothing to assumption.
 
 1. **Welcome / why connect.** Preemptively answers *"why do I need to connect my store?"* —
-   the plagiarism gate ("we only work on stores you can prove are yours"), **read-only
-   until your first publish**, and why reporting access ("SKU-level trends and the ROI of
-   every change you publish — data is power!"). Recommends starting on free.
-2. **Pick platform** (Shopify · BigCommerce). Shopify may require installing the app —
-   framed as the normal, preferable path.
-3. **Authorize (read).** Platform OAuth; the store-email identity check.
-   *Failure:* denied → back with the reason; unaffiliated email → "that login isn't
-   associated with this store" (no partial connection stored).
+   the plagiarism gate ("we only work on stores you can prove are yours"), **nothing on your
+   store changes until you approve a specific change**, and why reporting access ("SKU-level
+   trends and the ROI of every change you publish — data is power!"). Recommends starting on
+   free — **unchanged** ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)); what
+   changes is only the sentence below it on Shopify.
+   > ⚠️ **The old copy here said *"read-only until your first publish."* On Shopify that is no
+   > longer true of the permissions** — `write_products` is granted at install
+   > ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)), and the
+   > merchant will see it on Shopify's own consent screen moments later. Promising read-only and
+   > then showing a write permission is the exact shape of thing this product cannot afford to
+   > do. The replacement promises what remains true and is what merchants actually care about:
+   > **pdpd will not change anything without their approval.**
+2. **Pick platform** (Shopify · BigCommerce). The two platforms authorize differently from
+   here, and the wizard says so rather than pretending they're the same.
+3. **Authorize.** **The step's shape depends on the platform**
+   ([ADR 0011](../decisions/0011-the-shopify-app-installs-the-backend-calls.md)).
+
+   **Shopify — install the pdpd app.** The merchant installs
+   [`pdpd-shopify-app`](https://github.com/wolfpackdata/pdpd-shopify-app) on their store, and
+   **that install is the authorization**. The step is a hand-off, a wait, and a return:
+
+   - **Before they go — friendly instructions, not a bare button.** A prominent *Install pdpd
+     on your store* link, and beneath it what they're about to see: that **Shopify**, not
+     pdpd, shows the permission screen; which permissions are being asked for and why (the
+     same "why connect" reasons from step 1, restated where they're about to be acted on).
+     **Name the write permission before Shopify does.** The consent screen will ask for
+     permission to update products ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)),
+     and a merchant who meets that unprepared — on the screen where they are already nervous —
+     is the one who abandons. Say it plainly and say what bounds it: pdpd updates existing
+     products only, **never creates or deletes anything**, and **never changes a page until
+     they approve that specific change**. If they haven't given the shop domain yet, this is
+     where it's asked, because the install link needs it.
+   - **While they're gone.** They are on Shopify's domain and pdpd cannot see what they're
+     doing. The wizard holds an honest waiting state — *"Finish the install in the Shopify tab.
+     We'll pick up here as soon as it's done."* — never a bare spinner, and never a claim about
+     progress pdpd can't observe. It must survive the merchant closing the tab, taking an hour,
+     or coming back in a different browser session.
+   - **The return.** They come back and **continue where they left off** — the connection
+     proof, step 4 — not the wizard from the top. The wizard re-enters by asking the backend
+     whether this account's store is connected yet, so a resumed session and a fresh login land
+     the same way.
+
+   **BigCommerce — platform OAuth in place.** No app to install; the merchant authorizes
+   directly and stays on pdpd.ai throughout.
+
+   *Failure (both paths):* denied → back with the reason and a way to retry, **not** a dead
+   end; a store that's already connected to another pdpd account → said plainly. No partial
+   connection is ever stored.
+
+   > **Open — the identity check.** Flow A has always carried the store-email identity check
+   > ("we only work on stores you can prove are yours"). A Shopify offline token is
+   > shop-scoped and **carries no user identity**, so under the install path this step has no
+   > stated source for that email. Where it comes from — or whether the install itself is
+   > sufficient proof — is unresolved and tracked on
+   > [#123](https://github.com/wolfpackdata/pdpd-alpha/issues/123). **The copy above
+   > deliberately does not promise a check pdpd cannot yet perform.**
 4. **Connection proof.** *"Here's a best seller PDP to show you we're connected"* — the
    90-day #1 by revenue; on thinner reporting, by units, else a catalog signal (F2), with
    copy honest about which it used.
@@ -64,13 +114,22 @@ re-entry point.
    Hard fail → the **Preservation Report** card (business consequence first, grouped by
    cause, Fix automatically / Edit / Skip).
 5. **Publish forks by tier:**
-   - **Paid:** first time → the second write authorization (its own OAuth moment, framed as
-     the deliberate act it is). Then push → read-back → *"Published. Your page carries
-     everything it did before, plus your changes."* → SEO offer.
-   - **Free:** judge findings as a warning → copy-to-clipboard (platform-correct format +
-     paste instructions) → the preview **greys out** with *keep working* / **"I pasted and
-     launched, now check"** → check pass = version marked published, metrics begin; fail or
-     never-checked = stays a draft PDP, said plainly.
+   - **Paid:** first time → the write authorization, **where the platform still requires one**.
+     On **BigCommerce** this is a second, explicit OAuth moment, framed as the deliberate act it
+     is. On **Shopify there is no second consent** — `write_products` was granted at install
+     ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)), so the merchant
+     goes straight to the approval step. **The screen that states exactly which mapped fields
+     will be written is doing the whole job on Shopify**, and its copy has to carry that weight
+     rather than leaning on a permission prompt that will not appear. Then push → read-back →
+     *"Published. Your page carries everything it did before, plus your changes."* → SEO offer.
+   - **Free** (unchanged; on Shopify the user lands here because **pdpd's entitlement says so**,
+     not because the permission is missing —
+     [ADR 0013](../decisions/0013-paid-first-and-write-at-install.md), so the copy must not imply
+     pdpd *couldn't* publish): judge findings as a
+     warning → copy-to-clipboard (platform-correct format + paste instructions) → the preview
+     **greys out** with *keep working* / **"I pasted and launched, now check"** → check pass =
+     version marked published, metrics begin; fail or never-checked = stays a draft PDP, said
+     plainly.
 6. **Failure states:** page-builder detection → the refusal naming the builder if known,
    with the clipboard path offered; headless → *"we can't verify this page"* (different
    words, ruled distinction); live-page-changed → the mismatch event (show both, reality

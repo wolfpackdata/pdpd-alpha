@@ -27,6 +27,7 @@ stage is the source material for the next, and nothing skips a stage.
   decisions/        ADRs — the record of choices made along the way
   research/         standing background research (market, competitors, platforms)
   test-sites/       the three storefronts we build and test pdpd against
+  integrations/     role briefs for sibling repos that are part of pdpd but built elsewhere
 ```
 
 ## The folders
@@ -41,6 +42,7 @@ stage is the source material for the next, and nothing skips a stage.
 | [`decisions/`](decisions/) | Architecture Decision Records — one file per decision, append-only. | Whoever makes the call |
 | [`research/`](research/) | Standing background research that informs everything above. | Ry / Claude |
 | [`test-sites/`](test-sites/) | The three storefronts we run — one per supported platform — to build and test pdpd against. Standing reference, plus a build plan per site. | Ry / Claude |
+| [`integrations/`](integrations/) | Role briefs for **sibling repos** that are part of pdpd but built outside `pdpd-alpha` — what each one is for, where its boundary sits, what it may never do. This repo holds the canonical copy; the sibling carries a pointer stub. | Claude + Ry |
 
 ## Rules
 

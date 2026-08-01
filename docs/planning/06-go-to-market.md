@@ -28,6 +28,21 @@ WooCommerce in a later build** (ADR 0007).
 The claims in that sentence are all product facts (hard constraints, meter, free tier), which
 is what makes it a wedge and not copywriting.
 
+> ⚠️ **Amended 2026-07-31 —
+> [ADR 0013](../decisions/0013-paid-first-and-write-at-install.md).** pdpd builds and tests the
+> **paid tier first** (a build order — **the free tier is unchanged**), and on Shopify the
+> merchant grants `write_products` **at install**. Two sentences above are affected, and they
+> fail differently:
+> - *"Free until it touches your store"* is a **pricing** claim and stays true — pdpd bills at
+>   publish, and holding a scope costs nothing. Keep it.
+> - *"read-only until your first publish"* — used in onboarding copy
+>   ([design 04 flow A](../design/04-key-flows.md)) — is a **permissions** claim and is **false
+>   on Shopify**. It must not be shown there.
+>
+> The motion below still stands. What it must survive on Shopify is a **weaker guarantee**:
+> pdpd holds write permission and declines to use it, rather than lacking it. Whether a second,
+> read-only Shopify listing should restore the stronger version is open.
+
 ## 2. Distribution, per platform
 
 | Platform | Rail | v1.0.0 posture |
@@ -40,11 +55,21 @@ is what makes it a wedge and not copywriting.
 
 The ICP's buying process is already expressed as product (summary 01 §3, §10.5):
 
-1. **Free tier is the funnel.** A skeptical front-line user proves value with zero write
-   access; the judge's warning is the best free advertisement pdpd has.
+1. **Free tier is the funnel.** A skeptical front-line user proves value without publishing
+   anything; the judge's warning is the best free advertisement pdpd has. **The motion holds on
+   both platforms** — but on Shopify the phrase *"zero write access"* is no longer literally
+   true ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)): the install grants
+   `write_products`, and it is **pdpd's entitlement check** that keeps a free store read-only.
+   Sell what remains true and provable — *pdpd never publishes anything you did not approve* —
+   rather than a permission pdpd no longer lacks.
 2. **The trial is a lever, not a countdown** — pulled by the user, once ever, no card.
 3. **The two scary asks are separated** — write access and the card each land at the moment
-   their value is most obvious (write scope at first publish; card at first bulk).
+   their value is most obvious (write scope at first publish; card at first bulk). **The first
+   half no longer holds on Shopify:** the write ask moves to install, which is the *earliest*
+   moment rather than the most-earned one. The card ask is unchanged, and the honest
+   compensation is that the install screen must carry the hard constraints
+   ([planning 01 §3](01-product-requirements.md)) plainly — the promise is doing the work the
+   withheld scope used to do.
 4. **The spend-approval door** ("save the bulk action, go get permission, come back") turns
    a budget ceiling into a purchase conversation with the boss.
 5. **Downgrade keeps everything** — every day a downgraded user doesn't pay, their ROI

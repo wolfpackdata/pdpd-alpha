@@ -29,11 +29,11 @@ content hash, metadata here (the one argued deviation, ADR 0009).
 
 | Entity | Key fields | Notes |
 |---|---|---|
-| **account** | id, created_at | The thin identity layer — exists for store switching only (B1). Carries the Stripe customer reference **[ASSUMPTION: customer per account, subscription per store]** and the once-ever trial flag. |
+| **account** | id, created_at | The thin identity layer — exists for store switching only (B1). Carries the **billing-rail reference** and the once-ever trial flag. **Two rails exist** ([ADR 0012](../decisions/0012-shopify-native-billing.md)): a Stripe customer reference **[ASSUMPTION: customer per account, subscription per store]** for direct signups, and, for Shopify-sourced stores, a **Shopify subscription reference that hangs off the *store*, not the account** — Shopify bills a shop, so an account with stores on both rails is a supported shape and neither reference may be assumed present. |
 | **user** | id, account_id, email, auth (argon2 hash \| google_oidc_subject), created_at | pdpd login (B2). No global roles — roles are per store. |
 | **store** | id, account_id, platform (`shopify` \| `bigcommerce` \| `woocommerce`-reserved), name, public_base_url, **tier**, trial/tier dates, settings | The tenant. Tier, seats, caps, settings all hang here (B1). |
 | **store_user** | store_id, user_id, **role** (`admin` \| `regular`), metrics_visibility (bool, default false for regular), created_at | The seat. Seat-band enforcement counts these per store. |
-| **store_connection** | store_id, scope (`read` \| `write`), platform identity (store-email), token_ref (encrypted; Key Vault/keyring pointer), granted_by user, granted_at, status | Two rows max — read (mandatory, the plagiarism gate) and write (the second consent). A connection whose identity check failed is never stored. |
+| **store_connection** | store_id, scope (`read` \| `write`), platform identity (store-email), token_ref (encrypted; Key Vault/keyring pointer), granted_by user, granted_at, status | Two rows max — read (mandatory, the plagiarism gate) and write. **The two rows are the model on every platform; what varies is *when* the write row appears** — at a second consent on BigCommerce/WooCommerce, at install on Shopify, where both scopes are granted together ([ADR 0013](../decisions/0013-paid-first-and-write-at-install.md)) and the two rows are written from one grant. A connection whose identity check failed is never stored. |
 
 ## 2. Catalog & PDP
 

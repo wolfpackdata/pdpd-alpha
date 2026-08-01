@@ -50,6 +50,16 @@ its own.
 offline access token to the pdpd backend over a trusted channel. **The pdpd backend makes every
 Shopify Admin API read and write**, through its Python adapter.
 
+**Billing (Ry, 2026-07-31).** Shopify-sourced merchants are billed through **Shopify's native
+Billing API**, not Stripe — no friction from app review, and each platform gets its own billing
+rail as its connector ships rather than Stripe being forced across all three. Stripe stays for
+direct signups. This **supersedes the billing row of
+[ADR 0009](../decisions/0009-v1-application-stack.md)** and needs its own ADR;
+[#121](https://github.com/wolfpackdata/pdpd-alpha/issues/121) carries the work and the design
+problems (chiefly: Shopify's merchant-approved usage cap vs. pdpd's own spend caps, which must
+never disagree). Billing mutations are Admin GraphQL, so the **backend** makes them — but the
+merchant approval redirect (`confirmationUrl`) is an **app-side** flow.
+
 **Correction of record (Ry, 2026-07-31).** The app's earlier position — *"`write_*` — never… a
 permanent property of the app"* (`docs/scopes.md`) — was misspoken and is **superseded**. pdpd
 needs to **write to existing products** and will request `write_products` at a second consent.
@@ -82,6 +92,8 @@ not changed yet (§5).
 | Embedded admin UI | **app** (thin — §5) |
 | Read-scope list | **app** — `shopify.app.toml` + its `docs/scopes.md`, which carry the reasoning |
 | Write-scope list (`write_products`) | **backend** — `SHOPIFY_WRITE_SCOPES` |
+| Billing mutations (`appSubscriptionCreate`, usage records, one-time purchases) | **backend** — Admin GraphQL, so the adapter owns them |
+| The merchant's billing approval redirect (`confirmationUrl`) | **app** |
 
 **Why this way.** [Spec 04 §1](../spec/04-platform-adapters.md) is binding: *nothing outside an
 adapter touches a platform API.* The write-back safety sequence (pre-read → conflict detection →
@@ -160,12 +172,6 @@ round-trip fidelity tests only cover one of them.
 
 ## 7. Open — do not treat as decided
 
-- **Billing conflict.** [ADR 0009](../decisions/0009-v1-application-stack.md) rules **Stripe**
-  for pdpd billing. A **Shopify App Store listing is generally required to use Shopify's Billing
-  API** for the merchant's subscription. These cannot both be true for a Shopify-sourced
-  merchant. v1.0.0 does not hit it: build-1 requires only **developer approval** — the app
-  working for Ry's store, no listing ([spec 08 §8](../spec/08-security-and-compliance.md), D5a).
-  **A listing forces this decision and it needs its own ADR.** Do not resolve it in code.
 - **The token handoff channel.** The app already holds the offline and refresh tokens in its
   `Session` table, so the direction is app → backend — but the transport, mutual authentication,
   rotation, and revocation-on-uninstall are **not specified anywhere**. It is a security boundary

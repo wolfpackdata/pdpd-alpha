@@ -54,3 +54,6 @@ test-results/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Codex review evidence packs (wp-github-sop topic 08) - never committed
+.code-review-runs/

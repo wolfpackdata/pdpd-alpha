@@ -10,6 +10,9 @@ This repo follows the Wolfpack GitHub SOP (the `github-gitflow` and `create-gith
 skills + the [`wolfpackdata/wp-github-sop`](https://github.com/wolfpackdata/wp-github-sop)
 repo). Nothing here overrides it — see those
 for branching, commits, PRs, labels, versioning, and releases.
+Risk-tiered changes — auth, data migration, security, release tooling, CI/rulesets, or the
+SOP and skills other agents obey — and every release PR take the **AI-review stage** (Codex
+as the AI Reviewer) before merge; see `docs/sop/10-ai-review.md` in that repo.
 
 ### Repo specifics
 - **Build/test surface:** the backend is a [`uv`](https://docs.astral.sh/uv/)-managed Python
